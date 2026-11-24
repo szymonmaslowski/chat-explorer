@@ -242,16 +242,6 @@ async function onDrop(columnId: string | null, cards: Fork[]) {
         :can-move-up="false"
         :can-move-down="false"
       />
-      <button
-        v-if="!archivedOnly && !offline"
-        type="button"
-        class="icon-button add-column"
-        aria-label="New group"
-        title="New group"
-        @click="startAdding"
-      >
-        <MediaIcon name="plus" />
-      </button>
     </section>
     <hr class="divider" />
 
@@ -383,6 +373,16 @@ async function onDrop(columnId: string | null, cards: Fork[]) {
           </div>
         </section>
 
+        <button
+          v-if="!archivedOnly && !offline && !addingColumn"
+          type="button"
+          class="icon-button add-column"
+          aria-label="New group"
+          title="New group"
+          @click="startAdding"
+        >
+          <MediaIcon name="plus" />
+        </button>
         <section v-if="addingColumn" class="column new-column">
           <form class="rename" @submit.prevent="addColumn">
             <input
@@ -589,7 +589,8 @@ async function onDrop(columnId: string | null, cards: Fork[]) {
 }
 
 .add-column {
-  margin-left: auto;
+  flex: none;
+  align-self: flex-start;
 }
 
 .form-buttons {

@@ -106,6 +106,31 @@ test('files forks into columns by menu and by drag, and keeps the board after a 
   );
 });
 
+test('the New group button sits under the divider, after the last column', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await chatWithTwoForks(request);
+  await page.goto(`/e/${explorationId}/map`);
+  await page.getByRole('button', { name: 'Board view' }).click();
+  const button = page.getByRole('button', { name: 'New group' });
+  const divider = (await page.locator('.divider').boundingBox())!;
+  expect((await button.boundingBox())!.y).toBeGreaterThan(divider.y);
+
+  for (const name of ['system', 'UX']) {
+    await button.click();
+    await expect(button).toHaveCount(0);
+    await page.getByLabel('New column name').fill(name);
+    await page.getByLabel('New column name').press('Enter');
+    await expect(page.locator('.column-heading h2', { hasText: name })).toBeVisible();
+  }
+
+  const lastColumn = (await page.locator('[data-column="UX"]').boundingBox())!;
+  const placed = (await button.boundingBox())!;
+  expect(placed.y).toBeGreaterThan(divider.y);
+  expect(placed.x).toBeGreaterThanOrEqual(lastColumn.x + lastColumn.width);
+});
+
 test('saves or cancels a column name with buttons, with no error after Enter', async ({
   page,
   request,
