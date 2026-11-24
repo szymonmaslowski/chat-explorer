@@ -113,13 +113,19 @@ Ask the fork to run these checks and report the output:
 These rules are also in `AGENTS.md`:
 
 - **Push only branches named `fork/<fork id>/<topic>`.** Never push `main` or another fork's branch, and never force-push a branch you didn't create.
-- **Push over SSH.** The clone fetches over HTTPS, so point only pushes at SSH, once:
+- **Push over SSH.** A fork that has the key from the start clones over SSH, and its fetches and pushes then both use the key:
+
+  ```sh
+  git clone git@github.com:<owner>/<repo>.git
+  ```
+
+  A clone made over HTTPS, for example by a fork that cloned before it got the key, keeps fetching over HTTPS and points only its pushes at SSH, once:
 
   ```sh
   git remote set-url --push origin git@github.com:<owner>/<repo>.git
   ```
 
-  After that, `git push -u origin HEAD:fork/<fork id>/<topic>` works.
+  Either way, `git push -u origin HEAD:fork/<fork id>/<topic>` then works.
 - **Another fork picks a branch up** with `git fetch origin`, then works on `origin/fork/<fork id>/<topic>`. Fetching a public repository needs no credential.
 - **Merging into `main` stays with the main fork,** after review.
 
