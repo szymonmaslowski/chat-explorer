@@ -151,6 +151,8 @@ const codingPrompt = (workspace: string, spec: EngineRunSpec) => `
 
 This fork is a coding fork. You run in a Linux container with Bash and file tools. Your workspace is ${workspace}: a real folder on the user's computer, kept between sessions, and the only folder that is. Work there: clone repositories into it or start projects in it, several side by side if needed.
 
+Claude Code starts in the workspace, above any repository in it, so it doesn't load a repository's own instructions by itself. Before you work in a repository, read its AGENTS.md and CLAUDE.md, when it has them, and follow them.
+
 The network goes out only through a proxy, over HTTPS or SSH, to the hosts the user allowed for this fork. At the start of this session those were: ${shownHosts(spec.network)}. A connection the proxy refuses fails with a 403 or "Blocked by the sandbox". When you need a host that isn't allowed, tell the user which host:port to add under the fork's allowed hosts in Chat settings. Don't try to get around the proxy.
 
 The image has git, pnpm, Node, Python, make, g++ and Chromium. Run the e2e tests with CHAT_EXPLORER_CHROME already set (the Playwright config reads it), after pnpm build; don't download browsers. When tests are skipped, name them in your report, so skipped isn't read as passed.
