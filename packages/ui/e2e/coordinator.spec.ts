@@ -14,6 +14,13 @@ test("approves a fork the coordinator requested, with the user's edit", async ({
   const coordination = requestSettings.getByRole('checkbox', { name: 'Coordination' });
   await coordination.check();
   await expect(coordination).toBeChecked();
+  // The setting goes out through the outbox, and the runner reads it when it claims the turn.
+  await expect
+    .poll(async () => {
+      const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
+      return snapshot.forks.find((fork: { id: string }) => fork.id === mainForkId).coordination;
+    })
+    .toBe(true);
 
   const runner = fakeRunner(request);
   const { lease } = await runner.call('claim', {
