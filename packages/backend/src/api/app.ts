@@ -324,14 +324,14 @@ export function createApp(options: AppOptions) {
   });
   registerJobTools(app, { store, runs: options.runs, requests });
 
-  // The user's decision on a card of requested actions: approve the ticked items, edited, or
-  // reject them all.
   // The user's edits on a waiting card, saved as they type, for a reload or another device.
   app.put('/api/requests/:id/draft', async (context) => {
     const draft = requestDraftSchema.parse(await context.req.json());
     return context.json(requests.saveDraft(context.req.param('id'), draft));
   });
 
+  // The user's decision on a card of requested actions: approve the ticked items, edited, or
+  // reject them all.
   app.post('/api/requests/:id/decide', async (context) => {
     const decision = requestDecisionSchema.parse(await context.req.json());
     return context.json(requests.decide(context.req.param('id'), decision));
