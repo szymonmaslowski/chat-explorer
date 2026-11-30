@@ -90,22 +90,23 @@ test('moves the files of the reply box to the comment made from it', async ({ pa
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('keeps Cancel and Save on the first line, with the play button last', async ({
-    page,
-    request,
-  }) => {
-    const explorationId = await answeredChat(request);
-    await page.goto(`/e/${explorationId}`);
-    await selectAnswer(page);
-    await page.getByRole('button', { name: 'Comment', exact: true }).click();
-    const editor = page.locator('.comment-editor');
-    await editor.locator('textarea').fill('Why?');
-    const top = async (name: string | RegExp) =>
-      (await editor.getByRole('button', { name, exact: true }).boundingBox())!.y;
-    expect(await top('Save')).toBe(await top('Cancel'));
-    expect(await top('Save')).toBe(await top(/^Type:/));
-    await expect(editor.locator('.tools > :last-child')).toHaveAttribute('aria-label', 'Listen');
-  });
+  test(
+    'keeps Cancel and Save on the first line, with the play button last',
+    { tag: '@speech' },
+    async ({ page, request }) => {
+      const explorationId = await answeredChat(request);
+      await page.goto(`/e/${explorationId}`);
+      await selectAnswer(page);
+      await page.getByRole('button', { name: 'Comment', exact: true }).click();
+      const editor = page.locator('.comment-editor');
+      await editor.locator('textarea').fill('Why?');
+      const top = async (name: string | RegExp) =>
+        (await editor.getByRole('button', { name, exact: true }).boundingBox())!.y;
+      expect(await top('Save')).toBe(await top('Cancel'));
+      expect(await top('Save')).toBe(await top(/^Type:/));
+      await expect(editor.locator('.tools > :last-child')).toHaveAttribute('aria-label', 'Listen');
+    },
+  );
 });
 
 test('changes the type of a comment while editing it, on Save', async ({ page, request }) => {

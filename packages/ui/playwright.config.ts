@@ -50,9 +50,14 @@ writeToneWav(microphoneAudio, 5);
 // there. Its sandbox needs privileges the container drops, and /dev/shm is small.
 const containerChrome = process.env.CHAT_EXPLORER_CHROME;
 
+// Tests tagged @speech read aloud with macOS speech, which Linux (CI, coding fork containers) lacks.
+const hasMacSpeech = process.platform === 'darwin';
+
 export default defineConfig({
   testDir: 'e2e',
   workers: 1,
+  ...(hasMacSpeech ? {} : { grepInvert: /@speech/ }),
+  forbidOnly: Boolean(process.env.CI),
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     ...(containerChrome ? {} : { channel: 'chrome' as const }),
