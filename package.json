@@ -10,7 +10,9 @@
     "build": "pnpm --filter ui build && pnpm --filter @chat-explorer/shared build && pnpm --filter @chat-explorer/runner build && pnpm --filter @chat-explorer/mcp build && pnpm --filter @chat-explorer/backend build && pnpm --filter chat-explorer build",
     "check:imports": "node scripts/check-imports.mjs",
     "check:offline-writes": "node scripts/check-offline-writes.mjs",
-    "test": "pnpm check:imports && pnpm check:offline-writes && pnpm -r test",
+    "test": "pnpm check:imports && pnpm check:offline-writes && pnpm test:scripts && pnpm -r test",
+    "test:scripts": "node --test 'scripts/*.test.mjs'",
+    "github:settings": "node scripts/github-settings.mjs",
     "typecheck": "pnpm -r typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
