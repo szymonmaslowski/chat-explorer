@@ -192,49 +192,50 @@ test.describe('on a phone', () => {
       .toBe(true);
   });
 
-  test('puts the block buttons between the text and full-width comments', async ({
-    page,
-    request,
-  }) => {
-    const answer = [
-      'Use Redis.',
-      '- Keep the cache keys short and expire them after an hour.',
-      ...Array.from(
-        { length: 8 },
-        () => 'A later paragraph keeps the reply box away from the card.',
-      ),
-    ].join('\n\n');
-    const explorationId = await startAnsweredChat(request, answer);
-    const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
-    const message = snapshot.messages.at(-1);
-    const quote = 'expire them after an hour.';
-    const startOffset = answer.replaceAll('\n\n', '').indexOf(quote);
-    await request.post(`/api/explorations/${explorationId}/comments`, {
-      data: {
-        messageId: message.id,
-        viewForkId: message.forkId,
-        quote,
-        startOffset,
-        endOffset: startOffset + quote.length,
-        body: 'Why an hour?',
-      },
-    });
+  test(
+    'puts the block buttons between the text and full-width comments',
+    { tag: '@speech' },
+    async ({ page, request }) => {
+      const answer = [
+        'Use Redis.',
+        '- Keep the cache keys short and expire them after an hour.',
+        ...Array.from(
+          { length: 8 },
+          () => 'A later paragraph keeps the reply box away from the card.',
+        ),
+      ].join('\n\n');
+      const explorationId = await startAnsweredChat(request, answer);
+      const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
+      const message = snapshot.messages.at(-1);
+      const quote = 'expire them after an hour.';
+      const startOffset = answer.replaceAll('\n\n', '').indexOf(quote);
+      await request.post(`/api/explorations/${explorationId}/comments`, {
+        data: {
+          messageId: message.id,
+          viewForkId: message.forkId,
+          quote,
+          startOffset,
+          endOffset: startOffset + quote.length,
+          body: 'Why an hour?',
+        },
+      });
 
-    await page.goto(`/e/${explorationId}`);
-    await expect(page.locator('.comment-outlines path')).toHaveCount(1);
-    await tapQuotedText(page, quote);
-    const messageBox = (await page.locator('[data-anchor-root]').last().boundingBox())!;
-    const card = (await page.locator('.opened-comments .comment-card').boundingBox())!;
-    const actions = page.locator('.opened-comments .selection-actions');
-    const actionsBox = (await actions.boundingBox())!;
-    expect(actionsBox.y + actionsBox.height).toBeLessThanOrEqual(card.y);
-    expect(card.x).toBeCloseTo(messageBox.x, 0);
-    expect(card.width).toBeCloseTo(messageBox.width, 0);
-    const labels = await actions
-      .getByRole('button')
-      .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
-    expect(labels).toEqual(['Bookmark', 'Copy this block', 'Read aloud from here', 'Comment']);
-  });
+      await page.goto(`/e/${explorationId}`);
+      await expect(page.locator('.comment-outlines path')).toHaveCount(1);
+      await tapQuotedText(page, quote);
+      const messageBox = (await page.locator('[data-anchor-root]').last().boundingBox())!;
+      const card = (await page.locator('.opened-comments .comment-card').boundingBox())!;
+      const actions = page.locator('.opened-comments .selection-actions');
+      const actionsBox = (await actions.boundingBox())!;
+      expect(actionsBox.y + actionsBox.height).toBeLessThanOrEqual(card.y);
+      expect(card.x).toBeCloseTo(messageBox.x, 0);
+      expect(card.width).toBeCloseTo(messageBox.width, 0);
+      const labels = await actions
+        .getByRole('button')
+        .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
+      expect(labels).toEqual(['Bookmark', 'Copy this block', 'Read aloud from here', 'Comment']);
+    },
+  );
 });
 
 async function startAnsweredChat(request: APIRequestContext, answer: string) {

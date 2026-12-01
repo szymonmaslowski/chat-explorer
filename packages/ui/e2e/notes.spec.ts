@@ -375,99 +375,100 @@ test('shows the topic Claude writes, and deletes a note once its request is appr
   await expect(topics(page)).toHaveText(['Bread', 'Keeper']);
 });
 
-test('reads an expanded note aloud, from the start or from a tapped block', async ({
-  page,
-  request,
-}) => {
-  const explorationId = await newChat(request);
-  const group = await (
-    await request.post(`/api/explorations/${explorationId}/note-groups`, { data: {} })
-  ).json();
-  const note = await (
-    await request.post(`/api/explorations/${explorationId}/notes`, {
-      data: {
-        groupId: group.id,
-        topic: 'Read me',
-        description: 'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.',
-      },
-    })
-  ).json();
-  await page.goto(`/e/${explorationId}/notes`);
-  const item = page.locator(`#n-${note.id}`);
-  const player = page.getByRole('region', { name: 'Reading aloud' });
-  const paragraph = (text: string) => item.locator('.description p', { hasText: text });
+test(
+  'reads an expanded note aloud, from the start or from a tapped block',
+  { tag: '@speech' },
+  async ({ page, request }) => {
+    const explorationId = await newChat(request);
+    const group = await (
+      await request.post(`/api/explorations/${explorationId}/note-groups`, { data: {} })
+    ).json();
+    const note = await (
+      await request.post(`/api/explorations/${explorationId}/notes`, {
+        data: {
+          groupId: group.id,
+          topic: 'Read me',
+          description: 'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.',
+        },
+      })
+    ).json();
+    await page.goto(`/e/${explorationId}/notes`);
+    const item = page.locator(`#n-${note.id}`);
+    const player = page.getByRole('region', { name: 'Reading aloud' });
+    const paragraph = (text: string) => item.locator('.description p', { hasText: text });
 
-  await item.click();
-  await expect(item.getByRole('button', { name: 'Expand' })).toHaveCount(0);
-  await item.getByRole('button', { name: 'Listen' }).click();
-  await expect(player.locator('.block-count')).toHaveText('1/3');
-  await expect(paragraph('First')).toHaveClass(/speaking/);
-  await expect(item.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
+    await item.click();
+    await expect(item.getByRole('button', { name: 'Expand' })).toHaveCount(0);
+    await item.getByRole('button', { name: 'Listen' }).click();
+    await expect(player.locator('.block-count')).toHaveText('1/3');
+    await expect(paragraph('First')).toHaveClass(/speaking/);
+    await expect(item.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
 
-  await paragraph('Third').click();
-  await expect(item).toHaveClass(/selected/);
-  await expect(paragraph('Third')).toHaveClass(/picked/);
-  await item.getByRole('button', { name: 'Read aloud from here' }).click();
-  await expect(player.locator('.block-count')).toHaveText('3/3');
-  await expect(paragraph('Third')).toHaveClass(/speaking/);
+    await paragraph('Third').click();
+    await expect(item).toHaveClass(/selected/);
+    await expect(paragraph('Third')).toHaveClass(/picked/);
+    await item.getByRole('button', { name: 'Read aloud from here' }).click();
+    await expect(player.locator('.block-count')).toHaveText('3/3');
+    await expect(paragraph('Third')).toHaveClass(/speaking/);
 
-  await player.getByRole('button', { name: 'Pause' }).click();
-  await expect(item).toHaveClass(/selected/);
-  await page.getByRole('link', { name: 'Chat', exact: true }).click();
-  await expect(player).toHaveCount(0);
-});
+    await player.getByRole('button', { name: 'Pause' }).click();
+    await expect(item).toHaveClass(/selected/);
+    await page.getByRole('link', { name: 'Chat', exact: true }).click();
+    await expect(player).toHaveCount(0);
+  },
+);
 
-test('copies a tapped block or a selection of a note as a quote naming the note', async ({
-  page,
-  context,
-  request,
-}) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const explorationId = await newChat(request);
-  const group = await (
-    await request.post(`/api/explorations/${explorationId}/note-groups`, { data: {} })
-  ).json();
-  const note = await (
-    await request.post(`/api/explorations/${explorationId}/notes`, {
-      data: {
-        groupId: group.id,
-        topic: 'Quote me',
-        description: 'First paragraph.\n\nSecond paragraph with **bold** words.',
-      },
-    })
-  ).json();
-  await page.goto(`/e/${explorationId}/notes`);
-  const item = page.locator(`#n-${note.id}`);
-  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+test(
+  'copies a tapped block or a selection of a note as a quote naming the note',
+  { tag: '@speech' },
+  async ({ page, context, request }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const explorationId = await newChat(request);
+    const group = await (
+      await request.post(`/api/explorations/${explorationId}/note-groups`, { data: {} })
+    ).json();
+    const note = await (
+      await request.post(`/api/explorations/${explorationId}/notes`, {
+        data: {
+          groupId: group.id,
+          topic: 'Quote me',
+          description: 'First paragraph.\n\nSecond paragraph with **bold** words.',
+        },
+      })
+    ).json();
+    await page.goto(`/e/${explorationId}/notes`);
+    const item = page.locator(`#n-${note.id}`);
+    const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
 
-  await item.click();
-  await item.locator('.description p', { hasText: 'Second' }).click();
-  await item.getByRole('button', { name: 'Copy as a quote' }).click();
-  await expect(item.getByRole('button', { name: 'Copied' })).toBeVisible();
-  await expect
-    .poll(clipboard)
-    .toBe(`From the note "Quote me" (id ${note.id}):\n\n> Second paragraph with bold words.`);
+    await item.click();
+    await item.locator('.description p', { hasText: 'Second' }).click();
+    await item.getByRole('button', { name: 'Copy as a quote' }).click();
+    await expect(item.getByRole('button', { name: 'Copied' })).toBeVisible();
+    await expect
+      .poll(clipboard)
+      .toBe(`From the note "Quote me" (id ${note.id}):\n\n> Second paragraph with bold words.`);
 
-  await item.locator('.description p', { hasText: 'First' }).evaluate((paragraph) => {
-    const range = document.createRange();
-    range.setStart(paragraph.firstChild!, 6);
-    range.setEnd(paragraph.firstChild!, 15);
-    window.getSelection()!.removeAllRanges();
-    window.getSelection()!.addRange(range);
-  });
-  const first = (await item.locator('.description p', { hasText: 'First' }).boundingBox())!;
-  const copyButton = (await item.getByRole('button', { name: 'Copy as a quote' }).boundingBox())!;
-  const playButton = (await item
-    .getByRole('button', { name: 'Read aloud from here' })
-    .boundingBox())!;
-  expect(copyButton.y).toBeGreaterThanOrEqual(first.y + first.height);
-  expect(playButton.y).toBe(copyButton.y);
-  expect(playButton.x).toBeGreaterThan(copyButton.x);
-  await item.getByRole('button', { name: 'Copy as a quote' }).click();
-  await expect.poll(clipboard).toBe(`From the note "Quote me" (id ${note.id}):\n\n> paragraph`);
-});
+    await item.locator('.description p', { hasText: 'First' }).evaluate((paragraph) => {
+      const range = document.createRange();
+      range.setStart(paragraph.firstChild!, 6);
+      range.setEnd(paragraph.firstChild!, 15);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+    });
+    const first = (await item.locator('.description p', { hasText: 'First' }).boundingBox())!;
+    const copyButton = (await item.getByRole('button', { name: 'Copy as a quote' }).boundingBox())!;
+    const playButton = (await item
+      .getByRole('button', { name: 'Read aloud from here' })
+      .boundingBox())!;
+    expect(copyButton.y).toBeGreaterThanOrEqual(first.y + first.height);
+    expect(playButton.y).toBe(copyButton.y);
+    expect(playButton.x).toBeGreaterThan(copyButton.x);
+    await item.getByRole('button', { name: 'Copy as a quote' }).click();
+    await expect.poll(clipboard).toBe(`From the note "Quote me" (id ${note.id}):\n\n> paragraph`);
+  },
+);
 
-test('starts a fork about a note from the note', async ({ page, request }) => {
+test('starts a fork about a note from the note', { tag: '@speech' }, async ({ page, request }) => {
   const explorationId = await answeredChat(request);
   const group = await (
     await request.post(`/api/explorations/${explorationId}/note-groups`, { data: {} })

@@ -13,7 +13,8 @@ This file is for coding agents: Claude Code (through `CLAUDE.md`), Codex, and an
   - `pnpm typecheck`
   - `pnpm test`: the import and offline-write checks, unit tests, and the runner's container checks
   - the e2e suite: `pnpm --filter ui test:e2e`
-- **Report the test counts,** and name every failing test. In a coding fork's container, the 13 read-aloud e2e tests fail because there is no macOS speech, and `CHAT_EXPLORER_DOCKER_TESTS=0` skips the container checks.
+  - CI runs the same checks on every pull request. Run them first anyway.
+- **Report the test counts,** and name every failing test. Off macOS, the read-aloud e2e tests (tagged `@speech`) are left out because there is no macOS speech. In a coding fork's container, `CHAT_EXPLORER_DOCKER_TESTS=0` skips the container checks.
 - **Make each new test fail without its change.** Check that by reverting the change and running the test, and say that you did.
 - **Format the files you change** with `npx prettier --write`. `pnpm format:check` may flag files you didn't touch. Leave those alone.
 
@@ -24,13 +25,13 @@ This file is for coding agents: Claude Code (through `CLAUDE.md`), Codex, and an
 
 ## Rules no check enforces yet
 
-- **Push only branches named `fork/<fork id>/<topic>`.**
-  - Never push `main` or another fork's branch, and never force-push a branch you didn't create.
-  - Merging into `main` is the main fork's job, after review.
+- **Changes reach `main` through a pull request,** and only the owner approves it: see [docs/development-process.md](docs/development-process.md).
+  - Push only branches named `fork/<fork id>/<topic>`. Never push `main` or another fork's branch, and never force-push a branch you didn't create.
+  - Never approve a PR or merge one by hand: turn on auto-merge, and the PR merges once the owner approves it. Never change `.github/workflows` from a fork.
   - Pushing needs the GitHub credential: see [docs/runner-github-credential.md](docs/runner-github-credential.md).
 
 - **Every delete button asks to confirm.** Use `ConfirmButton`.
-- **Database changes are migrations** in `packages/backend/src/db/schema.ts`. Add them; never edit an old one. Whoever merges backs up the database before the daemon runs a new migration.
+- **Database changes are migrations** in `packages/backend/src/db/schema.ts`. Add them; never edit an old one. The deploy backs up the database before the daemon runs a new migration.
 - **Never print or commit a token or key.** That includes the Claude token in `~/.chat-explorer/runner/` and anything under `~/.ssh`.
 - **Don't override the machine's own settings** for npm, Docker, git or the shell to get past a block. Report the block instead.
 

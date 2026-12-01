@@ -14,7 +14,7 @@ async function playFrom(page: Page, block: Locator) {
   await page.getByRole('button', { name: 'Read aloud from here' }).click();
 }
 
-test('reads an answer aloud block by block', async ({ page }) => {
+test('reads an answer aloud block by block', { tag: '@speech' }, async ({ page }) => {
   await openSeededExploration(page);
   const answer = page.locator('.message.assistant').first();
   const player = page.getByRole('region', { name: 'Reading aloud' });
@@ -82,21 +82,25 @@ test('reads an answer aloud block by block', async ({ page }) => {
   );
 });
 
-test('continues into the next block and stops at the end of the answer', async ({ page }) => {
-  await openSeededExploration(page);
-  const answer = page.locator('.message.assistant').first();
-  const player = page.getByRole('region', { name: 'Reading aloud' });
+test(
+  'continues into the next block and stops at the end of the answer',
+  { tag: '@speech' },
+  async ({ page }) => {
+    await openSeededExploration(page);
+    const answer = page.locator('.message.assistant').first();
+    const player = page.getByRole('region', { name: 'Reading aloud' });
 
-  await playFrom(page, answer.locator('.content p').nth(3));
-  await expect(player.locator('.time')).not.toHaveText('Preparing…');
-  const duration = Number((await player.getByRole('slider').getAttribute('max')) ?? 0);
-  await player.getByRole('slider').fill(Math.max(0, duration - 1).toFixed(1));
-  await expect(player.locator('.block-count')).toHaveText('5/5', { timeout: 10_000 });
-  await expect(answer.locator('.content p').last()).toHaveClass('speaking');
-  await expect(player).toHaveCount(0, { timeout: 20_000 });
-});
+    await playFrom(page, answer.locator('.content p').nth(3));
+    await expect(player.locator('.time')).not.toHaveText('Preparing…');
+    const duration = Number((await player.getByRole('slider').getAttribute('max')) ?? 0);
+    await player.getByRole('slider').fill(Math.max(0, duration - 1).toFixed(1));
+    await expect(player.locator('.block-count')).toHaveText('5/5', { timeout: 10_000 });
+    await expect(answer.locator('.content p').last()).toHaveClass('speaking');
+    await expect(player).toHaveCount(0, { timeout: 20_000 });
+  },
+);
 
-test('a tapped block offers a comment on the whole block', async ({ page }) => {
+test('a tapped block offers a comment on the whole block', { tag: '@speech' }, async ({ page }) => {
   await openSeededExploration(page);
   const block = page.locator('.message.assistant [data-anchor-root] > p', {
     hasText: 'HTTP caching.',
@@ -144,7 +148,7 @@ test('a tapped paragraph after a nested list is a block of its own', async ({ pa
   await detachFakeSession(request);
 });
 
-test('announces code instead of reading it', async ({ page }) => {
+test('announces code instead of reading it', { tag: '@speech' }, async ({ page }) => {
   await openSeededExploration(page);
   const speech = await page.request.post('/api/speech', {
     data: {
@@ -156,43 +160,51 @@ test('announces code instead of reading it', async ({ page }) => {
   expect((await speech.body()).subarray(4, 8).toString('ascii')).toBe('ftyp');
 });
 
-test('reads aloud what is typed in the reply and in a comment', async ({ page }) => {
-  await openSeededExploration(page);
-  const player = page.getByRole('region', { name: 'Reading aloud' });
-  const reply = page.getByPlaceholder('Reply to Claude');
-  const replyBar = page.locator('form', { has: reply });
-  await expect(replyBar.getByRole('button', { name: 'Listen' })).toHaveCount(0);
+test(
+  'reads aloud what is typed in the reply and in a comment',
+  { tag: '@speech' },
+  async ({ page }) => {
+    await openSeededExploration(page);
+    const player = page.getByRole('region', { name: 'Reading aloud' });
+    const reply = page.getByPlaceholder('Reply to Claude');
+    const replyBar = page.locator('form', { has: reply });
+    await expect(replyBar.getByRole('button', { name: 'Listen' })).toHaveCount(0);
 
-  await reply.fill('First paragraph.\n\nSecond paragraph.');
-  await replyBar.getByRole('button', { name: 'Listen' }).click();
-  await expect(player.locator('.block-count')).toHaveText('1/2');
-  await expect(replyBar.getByRole('button', { name: 'Pause' })).toBeVisible();
-  await expect(reply).toBeFocused();
-  await player.getByRole('button', { name: 'Stop reading' }).click();
+    await reply.fill('First paragraph.\n\nSecond paragraph.');
+    await replyBar.getByRole('button', { name: 'Listen' }).click();
+    await expect(player.locator('.block-count')).toHaveText('1/2');
+    await expect(replyBar.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect(reply).toBeFocused();
+    await player.getByRole('button', { name: 'Stop reading' }).click();
 
-  const paragraph = page.locator('.message.assistant .content p').first();
-  await paragraph.click();
-  await page.getByRole('button', { name: 'Comment', exact: true }).click();
-  await page.getByPlaceholder('Your comment').fill('Which one is fastest?');
-  await page.locator('.comment-editor').getByRole('button', { name: 'Listen' }).click();
-  await expect(player.locator('.block-count')).toHaveText('1/1');
-});
+    const paragraph = page.locator('.message.assistant .content p').first();
+    await paragraph.click();
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await page.getByPlaceholder('Your comment').fill('Which one is fastest?');
+    await page.locator('.comment-editor').getByRole('button', { name: 'Listen' }).click();
+    await expect(player.locator('.block-count')).toHaveText('1/1');
+  },
+);
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('reads aloud a saved comment and the comment being edited', async ({ page }) => {
-    await openSeededExploration(page);
-    const player = page.getByRole('region', { name: 'Reading aloud' });
-    await tapQuotedText(page, seededDraftQuote);
-    const card = page.locator('.opened-comments .comment-card.draft');
-    await card.getByRole('button', { name: 'Listen' }).click();
-    await expect(player.locator('.block-count')).toHaveText('1/1');
-    await player.getByRole('button', { name: 'Stop reading' }).click();
+  test(
+    'reads aloud a saved comment and the comment being edited',
+    { tag: '@speech' },
+    async ({ page }) => {
+      await openSeededExploration(page);
+      const player = page.getByRole('region', { name: 'Reading aloud' });
+      await tapQuotedText(page, seededDraftQuote);
+      const card = page.locator('.opened-comments .comment-card.draft');
+      await card.getByRole('button', { name: 'Listen' }).click();
+      await expect(player.locator('.block-count')).toHaveText('1/1');
+      await player.getByRole('button', { name: 'Stop reading' }).click();
 
-    await card.getByRole('button', { name: 'Edit' }).click();
-    await card.locator('textarea').fill('First question.\n\nSecond question.');
-    await card.getByRole('button', { name: 'Listen' }).click();
-    await expect(player.locator('.block-count')).toHaveText('1/2');
-  });
+      await card.getByRole('button', { name: 'Edit' }).click();
+      await card.locator('textarea').fill('First question.\n\nSecond question.');
+      await card.getByRole('button', { name: 'Listen' }).click();
+      await expect(player.locator('.block-count')).toHaveText('1/2');
+    },
+  );
 });

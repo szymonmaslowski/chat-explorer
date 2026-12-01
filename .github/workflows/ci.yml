@@ -1,0 +1,53 @@
+# Checks every pull request and every push to main. The ruleset on main requires the `checks` job.
+# Not covered here: the runner's Docker security checklist (it expects Docker Desktop) and the
+# read-aloud e2e tests (they need macOS speech). See docs/development-process.md.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A new push to a PR cancels its older run. Runs on main queue, so every merge is checked.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CHAT_EXPLORER_DOCKER_TESTS: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build
+
+      - run: pnpm typecheck
+
+      - run: pnpm test
+
+      # Ubuntu runners ship Google Chrome, which the Playwright config uses.
+      - run: pnpm --filter ui test:e2e
+
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            packages/ui/playwright-report
+            packages/ui/test-results
+          retention-days: 7

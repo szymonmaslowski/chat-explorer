@@ -127,7 +127,7 @@ These rules are also in `AGENTS.md`:
 
   Either way, `git push -u origin HEAD:fork/<fork id>/<topic>` then works.
 - **Another fork picks a branch up** with `git fetch origin`, then works on `origin/fork/<fork id>/<topic>`. Fetching a public repository needs no credential.
-- **Merging into `main` stays with the main fork,** after review.
+- **Changes reach `main` through a pull request** that the owner approves: see [development-process.md](development-process.md). A deploy key can push branches, but it can't open a PR.
 
 ## Revoking it
 
