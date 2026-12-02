@@ -99,3 +99,14 @@ test('repository settings compare only the fields the file names', () => {
   const live = { name: 'chat-explorer', allow_squash_merge: true, delete_branch_on_merge: true };
   assert.deepEqual(differences(wanted, live), ['allow_squash_merge: true → false']);
 });
+
+test('a list of objects with no identity is compared at every depth, in any order', () => {
+  assert.deepEqual(differences([{ key: { value: 1 } }], [{ key: { value: 1 } }]), []);
+  assert.deepEqual(
+    differences([{ a: 1 }, { b: { c: 2, d: 3 } }], [{ b: { d: 3, c: 2 } }, { a: 1 }]),
+    [],
+  );
+  assert.deepEqual(differences([{ key: { value: 1 } }], [{ key: { value: 9 } }]), [
+    ': [{"key":{"value":9}}] → [{"key":{"value":1}}]',
+  ]);
+});

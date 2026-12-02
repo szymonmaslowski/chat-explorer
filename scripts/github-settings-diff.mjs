@@ -3,8 +3,16 @@
 // list must match in full, whatever its order: a rule or a bypass actor GitHub has and the file
 // lacks is a difference.
 
+// JSON with every object's keys sorted, at every depth, so equal values give equal text.
 function sortKey(value) {
-  return JSON.stringify(value, Object.keys(value ?? {}).sort());
+  if (Array.isArray(value)) return `[${value.map(sortKey).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${sortKey(value[key])}`);
+    return `{${entries.join(',')}}`;
+  }
+  return String(JSON.stringify(value));
 }
 
 function normalised(value) {
