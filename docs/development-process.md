@@ -60,6 +60,8 @@ pnpm github:settings           # shows what differs; exits 1 if anything does
 pnpm github:settings --apply   # makes GitHub match the files
 ```
 
+Always run the dry run first, and read every `delete` line before `--apply`. `--apply` makes one change at a time: the repository settings, then each ruleset. If one fails, the earlier ones stay applied. Run the dry run again to see what is left.
+
 Run the first one before each deploy as well, to spot changes made by hand. No workflow runs it: a workflow would need an admin token, and could then loosen `main`'s protection.
 
 `.github/CODEOWNERS` names the paths that decide how code reaches `main` and what a coding fork's container may do. A PR touching them gets the `repo-config` label, from `.github/labeler.yml`.
