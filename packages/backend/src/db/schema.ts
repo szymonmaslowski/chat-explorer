@@ -528,4 +528,8 @@ export const migrations = [
   -- The user's edits on a waiting card, as JSON, so a reload or another device shows them.
   ALTER TABLE action_requests ADD COLUMN draft TEXT;
   `,
+  `
+  -- An attempt that died mid-turn: the next one tells Claude its last turn was cut off.
+  ALTER TABLE fork_runs ADD COLUMN cut_off INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

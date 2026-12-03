@@ -176,6 +176,7 @@ export class RunStore {
         failedAttempts += 1;
         this.interrupt(row);
       }
+      const cutOff = died || row.cut_off === 1;
       if (failedAttempts >= maxFailedAttempts) {
         this.update(forkId, {
           ...noLease,
@@ -194,6 +195,7 @@ export class RunStore {
         tools_token: toolsToken,
         attempt: row.attempt + 1,
         failed_attempts: failedAttempts,
+        cut_off: cutOff ? 1 : 0,
         status: 'answering',
         status_detail: null,
       });
@@ -204,6 +206,7 @@ export class RunStore {
         attempt: row.attempt + 1,
         sessionId: row.session_id,
         toolsToken,
+        cutOff,
       };
     });
     this.publishRun(forkId);
@@ -281,6 +284,7 @@ export class RunStore {
       ...noLease,
       ...(handled ? { input_cursor: handled } : {}),
       failed_attempts: 0,
+      cut_off: 0,
       status: 'idle',
       status_detail: null,
     });
@@ -313,13 +317,16 @@ export class RunStore {
     this.publishRun(forkId);
   }
 
-  // Every message handed to the engine up to `upToMessageId` is answered once its turn ends.
-  finishTurn(forkId: string, leaseId: string, upToMessageId: string) {
+  // Every message handed to the engine up to `upToMessageId` is answered once its turn ends. With
+  // `more`, messages sent after the turn began are still to be answered, by a turn that follows:
+  // the fork keeps answering, and they stay unhandled until that turn ends.
+  finishTurn(forkId: string, leaseId: string, upToMessageId: string, more = false) {
     this.requireLease(forkId, leaseId);
     this.update(forkId, {
       input_cursor: upToMessageId,
       failed_attempts: 0,
-      status: 'idle',
+      cut_off: 0,
+      status: more ? 'answering' : 'idle',
       status_detail: null,
     });
     this.publishRun(forkId);
@@ -450,7 +457,7 @@ export class RunStore {
   // The runner let the fork go after its turn, for example when its process went idle.
   release(forkId: string, leaseId: string) {
     this.requireLease(forkId, leaseId);
-    this.update(forkId, { ...noLease, status: 'idle', status_detail: null });
+    this.update(forkId, { ...noLease, cut_off: 0, status: 'idle', status_detail: null });
     this.publishRun(forkId);
   }
 
@@ -462,6 +469,7 @@ export class RunStore {
     this.update(forkId, {
       ...noLease,
       failed_attempts: failedAttempts,
+      cut_off: this.hasUnanswered(forkId) ? 1 : 0,
       status: failedAttempts >= maxFailedAttempts ? 'failed' : 'idle',
       status_detail: failedAttempts >= maxFailedAttempts ? reason : null,
     });
@@ -636,6 +644,17 @@ export class RunStore {
       if (error instanceof StoreError) return false;
       throw error;
     }
+  }
+
+  private hasUnanswered(forkId: string) {
+    return (
+      this.db.get<unknown>(
+        `SELECT 1 FROM messages JOIN forks ON forks.id = messages.fork_id
+         LEFT JOIN fork_runs ON fork_runs.fork_id = forks.id
+         WHERE forks.id = ? AND messages.role = 'user' AND messages.rowid > ${unansweredAfter}`,
+        forkId,
+      ) !== undefined
+    );
   }
 
   private interrupt(row: ForkRunRow) {
