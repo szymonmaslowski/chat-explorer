@@ -711,7 +711,7 @@ describe('archiving a fork', () => {
     return store.snapshot(explorationId).forks.find((fork) => fork.summary === message)!;
   }
 
-  it('makes a fork and the forks below it read only until it is restored', () => {
+  it('makes only that fork read only until it is restored', () => {
     const { store, clock, explorationId, mainForkId, answer } = setup();
     const child = forkFrom(store, explorationId, mainForkId, 'Child');
     const grandchild = forkFrom(store, explorationId, child.id, 'Grandchild');
@@ -719,21 +719,43 @@ describe('archiving a fork', () => {
 
     clock.now += 1000;
     expect(store.archiveFork(child.id).archivedAt).toBe(clock.now);
-    expect(store.listExplorations()[0]!.forkCount).toBe(1);
-    for (const forkId of [child.id, grandchild.id]) {
-      expect(() => store.submit(explorationId, forkId, 'more')).toThrow(
-        expect.objectContaining({ code: 'archived' }),
-      );
-      expect(() =>
-        draft(store, explorationId, { messageId: answer.id, viewForkId: forkId, body: 'x' }),
-      ).toThrow(expect.objectContaining({ code: 'archived' }));
-    }
-    store.saveReplyDraft(grandchild.id, { text: 'Typed just before', newFork: false, fileIds: [] });
+    expect(store.listExplorations()[0]!.forkCount).toBe(2);
+    expect(() => store.submit(explorationId, child.id, 'more')).toThrow(
+      expect.objectContaining({ code: 'archived' }),
+    );
+    expect(() =>
+      draft(store, explorationId, { messageId: answer.id, viewForkId: child.id, body: 'x' }),
+    ).toThrow(expect.objectContaining({ code: 'archived' }));
+    store.saveReplyDraft(child.id, { text: 'Typed just before', newFork: false, fileIds: [] });
     store.submit(explorationId, mainForkId, 'Main goes on');
+    // The fork below keeps its own state: it is neither archived nor read only.
+    store.submit(explorationId, grandchild.id, 'Grandchild goes on');
+    const after = store.snapshot(explorationId).forks;
+    expect(after.find((fork) => fork.id === grandchild.id)!.archivedAt).toBeNull();
 
     expect(store.unarchiveFork(child.id).archivedAt).toBeNull();
     expect(store.listExplorations()[0]!.forkCount).toBe(3);
-    store.submit(explorationId, grandchild.id, 'more');
+    store.submit(explorationId, child.id, 'more');
+  });
+
+  it('archives a fork below without touching the fork above', () => {
+    const { store, explorationId, mainForkId } = setup();
+    const child = forkFrom(store, explorationId, mainForkId, 'Child');
+    const grandchild = forkFrom(store, explorationId, child.id, 'Grandchild');
+
+    store.archiveFork(grandchild.id);
+    const forks = store.snapshot(explorationId).forks;
+    expect(forks.find((fork) => fork.id === child.id)!.archivedAt).toBeNull();
+    expect(store.listExplorations()[0]!.forkCount).toBe(2);
+    store.submit(explorationId, child.id, 'Child goes on');
+  });
+
+  it('archives a fork whose child has a queued message', () => {
+    const { store, explorationId, mainForkId } = setup();
+    const child = forkFrom(store, explorationId, mainForkId, 'Child');
+    const grandchild = forkFrom(store, explorationId, child.id, 'Grandchild');
+    store.submit(explorationId, grandchild.id, 'Still waiting');
+    expect(store.archiveFork(child.id).archivedAt).not.toBeNull();
   });
 
   it('refuses the main fork and a fork with a queued message', () => {

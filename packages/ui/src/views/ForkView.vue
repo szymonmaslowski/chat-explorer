@@ -35,7 +35,6 @@ import { useStickyHeaderHeight } from '../composables/useStickyHeaderHeight';
 import {
   answeredPartLookup,
   sentMessageComment,
-  archivingFork,
   forkPath,
   forkTitle,
   mainFork,
@@ -75,10 +74,7 @@ const state = computed(() => openExploration(props.explorationId));
 const fork = computed(() =>
   props.forkId ? (state.value.forks.get(props.forkId) ?? null) : mainFork(state.value.forks),
 );
-const archivedBy = computed(() =>
-  fork.value ? archivingFork(fork.value, state.value.forks) : null,
-);
-const archived = computed(() => archivedBy.value !== null);
+const archived = computed(() => (fork.value?.archivedAt ?? null) !== null);
 const parentFork = computed(() =>
   fork.value?.parentForkId ? (state.value.forks.get(fork.value.parentForkId) ?? null) : null,
 );
@@ -441,16 +437,8 @@ watch(
       class="top"
       data-sticky-header
     >
-      <template v-if="fork && archivedBy" #title-badge>
-        <span class="archived-label">
-          <template v-if="archivedBy.id === fork.id">Archived</template>
-          <template v-else>
-            Archived with
-            <RouterLink :to="`/e/${explorationId}/f/${archivedBy.id}`">{{
-              forkTitle(archivedBy)
-            }}</RouterLink>
-          </template>
-        </span>
+      <template v-if="fork && archived" #title-badge>
+        <span class="archived-label">Archived</span>
       </template>
       <template v-if="fork" #title-actions>
         <button
@@ -494,12 +482,7 @@ watch(
         >
           <MediaIcon name="unread" />
         </button>
-        <ForkArchiveControl
-          v-if="fork.parentForkId"
-          :exploration-id="explorationId"
-          :fork="fork"
-          :archived-by="archivedBy"
-        />
+        <ForkArchiveControl v-if="fork.parentForkId" :exploration-id="explorationId" :fork="fork" />
         <button
           v-if="mapColumn"
           type="button"
@@ -770,10 +753,6 @@ watch(
 .archived-label {
   font-size: 0.75rem;
   color: var(--warning);
-}
-
-.archived-label a {
-  color: inherit;
 }
 
 .bookmarks-button {

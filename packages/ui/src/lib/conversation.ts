@@ -31,12 +31,6 @@ export function forkLineage(fork: Fork, forks: Map<string, Fork>) {
   return lineage;
 }
 
-// Archiving a fork covers the forks below it, so this finds the fork itself or the nearest
-// archived one above it.
-export function archivingFork(fork: Fork, forks: Map<string, Fork>) {
-  return forkLineage(fork, forks).findLast((each) => each.archivedAt !== null) ?? null;
-}
-
 export const commentLink = (comment: Comment) =>
   `/e/${comment.explorationId}/f/${comment.viewForkId}#c-${comment.id}`;
 

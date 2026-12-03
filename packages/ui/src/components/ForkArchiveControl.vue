@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import type { Fork } from '@shared/types';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { api, ApiError } from '../api';
-import { forkTitle } from '../lib/conversation';
 import ConfirmButton from './ConfirmButton.vue';
 import MediaIcon from './MediaIcon.vue';
 import { notOffline, offline } from '../lib/online';
 
-const props = defineProps<{ explorationId: string; fork: Fork; archivedBy: Fork | null }>();
+const props = defineProps<{ explorationId: string; fork: Fork }>();
 
+const archived = computed(() => props.fork.archivedAt !== null);
 const error = ref('');
 
 async function setArchived(archive: boolean) {
   error.value = '';
   try {
-    await (archive ? api.archiveFork(props.fork.id) : api.unarchiveFork(props.archivedBy!.id));
+    await (archive ? api.archiveFork(props.fork.id) : api.unarchiveFork(props.fork.id));
   } catch (failure) {
     error.value = failure instanceof ApiError ? failure.message : 'Something went wrong.';
   }
@@ -25,7 +25,7 @@ async function setArchived(archive: boolean) {
   <div class="fork-archive">
     <span v-if="error" class="error" role="alert">{{ error }}</span>
     <ConfirmButton
-      v-if="!archivedBy"
+      v-if="!archived"
       label="Archive fork"
       :title="offline ? notOffline : 'Archive fork'"
       :disabled="offline"
@@ -40,13 +40,7 @@ async function setArchived(archive: boolean) {
       class="icon-button"
       aria-label="Restore"
       :disabled="offline"
-      :title="
-        offline
-          ? notOffline
-          : archivedBy.id === fork.id
-            ? 'Restore this fork'
-            : `Restore ${forkTitle(archivedBy)}`
-      "
+      :title="offline ? notOffline : 'Restore this fork'"
       @click="setArchived(false)"
     >
       <MediaIcon name="unarchive" />
