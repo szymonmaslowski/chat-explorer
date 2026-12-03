@@ -270,6 +270,7 @@ describe("the runner's ceilings and credentials", () => {
       { ...signing, file: key },
       { ...signing, committer: { name: 'Ada', email: 'not an email' } },
       { ...signing, committer: { name: 'Ada "the first"', email: 'ada@example.com' } },
+      { ...signing, committer: { name: 'Ada\\', email: 'ada@example.com' } },
     ]) {
       write({ credentials: [credential] });
       expect(() => readRunnerConfig(runnerPath), JSON.stringify(credential)).toThrow(

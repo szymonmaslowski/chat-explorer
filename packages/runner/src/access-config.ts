@@ -191,7 +191,7 @@ export function readAccessConfig(
       if (given !== null) {
         const name = given.name;
         const email = given.email;
-        if (typeof name !== 'string' || !/^[^\n"<>]{1,100}$/.test(name)) {
+        if (typeof name !== 'string' || !/^[^\n"<>\\]{1,100}$/.test(name)) {
           throw new AccessConfigError(`${where}: "committer.name" is not a valid name.`);
         }
         if (typeof email !== 'string' || !/^[^\s@"<>]+@[^\s@"<>]+$/.test(email)) {

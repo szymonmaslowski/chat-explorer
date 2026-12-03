@@ -153,7 +153,7 @@ function credentialsPrompt(spec: EngineRunSpec) {
     return `- ${kind} for ${hosts || 'a host the user keeps unnamed'}`;
   });
   const githubApp = spec.credentials.some((credential) => credential.type === 'github-app')
-    ? ` The GitHub App works for git over HTTPS and for gh, which reads its token from ${credentialsMount}/${githubTokenFile}: use HTTPS remotes (https://github.com/owner/repo), open pull requests with gh pr create, and turn on auto-merge with gh pr merge --auto --merge. Never merge or approve a pull request yourself. The token is replaced every 30 minutes, so never copy it.`
+    ? ` The GitHub App works for git over HTTPS and for gh, which reads its token from ${credentialsMount}/${githubTokenFile}: use HTTPS remotes (https://github.com/owner/repo), open pull requests with gh pr create, and turn on auto-merge with gh pr merge --auto --merge, so it merges once the user approves it. Never merge or approve a pull request yourself. The token is replaced every 30 minutes, so never copy it.`
     : '';
   return `The user gave this fork these credentials:
 ${listed.join('\n')}
