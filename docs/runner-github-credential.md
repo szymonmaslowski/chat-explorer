@@ -135,7 +135,3 @@ Close the pull request afterwards and delete its branch.
 
 - **The App:** on its page, delete its key under **Private keys**, or uninstall the App from the repository. Then remove its entry from the runner config, delete the `.pem` file, and restart the daemon. Tokens already given out end within the hour.
 - **The signing key:** delete it under **Settings → SSH and GPG keys**. Commits it signed then show as unverified. Remove its entry from the runner config, delete the key files, and restart the daemon.
-
-## Before the App: a deploy key
-
-Forks used to push with an SSH deploy key (`"type": "ssh-key"` with `"hosts": ["github.com:22"]`). A deploy key can push but can't open a pull request. Once the App works, delete the key under **Settings → Deploy keys**, remove its entry from the runner config, and restart the daemon.

@@ -78,7 +78,3 @@ Merging doesn't change the running app. The daemon runs the build in the reposit
 6. restarts the daemon and checks `/api/health`.
 
 If a step fails, it stops and reports. A broken change is undone by a revert PR.
-
-## Not in place yet
-
-- **Forks on the GitHub App.** The runner supports it ([runner-github-credential.md](runner-github-credential.md)): it pushes, opens PRs and turns on auto-merge, with no permission to change workflows, and an optional signing key signs every commit. Until forks use it, the owner opens PRs from branches pushed with the deploy key.
