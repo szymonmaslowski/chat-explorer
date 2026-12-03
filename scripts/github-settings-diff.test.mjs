@@ -110,3 +110,29 @@ test('a list of objects with no identity is compared at every depth, in any orde
     ': [{"key":{"value":9}}] → [{"key":{"value":1}}]',
   ]);
 });
+
+test('a create lists every setting of the new ruleset, and a delete every setting it removes', () => {
+  const old = {
+    id: 7,
+    name: 'Main Protection',
+    source_type: 'Repository',
+    node_id: 'RRS_7',
+    enforcement: 'active',
+    rules: [{ type: 'update' }, { type: 'deletion' }],
+  };
+  const [create, remove] = rulesetPlan([wantedMain], [old]);
+  assert.equal(create.action, 'create');
+  assert.ok(create.lines.includes('target: "branch"'));
+  assert.ok(create.lines.includes('bypass_actors[RepositoryRole:5].bypass_mode: "pull_request"'));
+  assert.ok(create.lines.includes('rules[deletion]'));
+  assert.ok(
+    create.lines.includes('rules[pull_request].parameters.allowed_merge_methods: ["merge"]'),
+  );
+  assert.ok(
+    create.lines.includes(
+      'rules[required_status_checks].parameters.required_status_checks[checks].integration_id: 15368',
+    ),
+  );
+  assert.equal(remove.action, 'delete');
+  assert.deepEqual(remove.lines, ['enforcement: "active"', 'rules[update]', 'rules[deletion]']);
+});
