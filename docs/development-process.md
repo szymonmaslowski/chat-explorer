@@ -64,7 +64,7 @@ Always run the dry run first, and read every `delete` line before `--apply`. `--
 
 Run the first one before each deploy as well, to spot changes made by hand. No workflow runs it: a workflow would need an admin token, and could then loosen `main`'s protection.
 
-`.github/CODEOWNERS` names the paths that decide how code reaches `main` and what a coding fork's container may do. A PR touching them gets the `repo-config` label, from `.github/labeler.yml`.
+`.github/CODEOWNERS` names the paths that decide how code reaches `main` and what a coding fork's container may do. GitHub requests the owner's review on any PR that touches them, unless the owner opened it.
 
 ## 5. Deploy
 
