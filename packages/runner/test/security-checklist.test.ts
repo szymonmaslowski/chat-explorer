@@ -45,6 +45,7 @@ const lease: Lease = {
   attempt: 1,
   sessionId: null,
   toolsToken: 'job-token',
+  cutOff: false,
 };
 const context: RunContext = {
   model: 'sonnet',

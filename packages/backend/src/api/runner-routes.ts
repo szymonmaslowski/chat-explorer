@@ -29,7 +29,8 @@ const claimBody = waitBody.extend({
 const leaseBody = z.object({ leaseId: z.string() });
 const contextBody = leaseBody.extend({ resume: z.boolean() });
 const inputBody = leaseBody.extend({ ...waitBody.shape, after: z.string().optional() });
-const finishBody = leaseBody.extend({ upToMessageId: z.string() });
+// `more`: messages handed to the engine after the turn began are still to be answered.
+const finishBody = leaseBody.extend({ upToMessageId: z.string(), more: z.boolean().optional() });
 const answerBody = leaseBody.extend({ content: z.string().min(1) });
 const activityBody = leaseBody.extend({
   afterMessageId: z.string(),
@@ -211,8 +212,8 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
   });
 
   app.post('/api/runner/forks/:forkId/turn/finish', async (context) => {
-    const { leaseId, upToMessageId } = finishBody.parse(await context.req.json());
-    runs.finishTurn(context.req.param('forkId'), leaseId, upToMessageId);
+    const { leaseId, upToMessageId, more } = finishBody.parse(await context.req.json());
+    runs.finishTurn(context.req.param('forkId'), leaseId, upToMessageId, more);
     return context.json({ ok: true });
   });
 
