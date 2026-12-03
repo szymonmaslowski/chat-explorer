@@ -188,7 +188,7 @@ Restart the daemon after changing the file, so the runner reads it again.
 }
 ```
 
-**Credentials.** Git credentials live in the runner's config, never in the backend. Each one has a name, a type (`token` or `ssh-key`), the file holding the secret (readable by you only: `chmod 600`) and the hosts it may be used for. A fork's settings show the names, and a fork that picks one may reach its hosts too:
+**Credentials.** Git credentials live in the runner's config, never in the backend. Each one has a name, a type (`token`, `ssh-key`, `github-app` or `signing`), the file holding the secret (readable by you only: `chmod 600`) and the hosts it may be used for. A fork's settings show the names, and a fork that picks one may reach its hosts too:
 
 ```json
 {
@@ -213,6 +213,8 @@ Restart the daemon after changing the file, so the runner reads it again.
 ```
 
 Git uses them by itself: a token over HTTPS through a credential helper (sent as user `x-access-token`; set `"username"` for another host, such as `"oauth2"` for GitLab), an SSH key through a generated SSH config that tunnels through the proxy. SSH checks host keys: GitHub's are built in, and for any other host the runner refuses the credential until you add its `known_hosts` line, from `ssh-keyscan -p <port> <host>` after checking the fingerprint. **Claude can read a credential it is given**, and can use it anywhere on its hosts: prefer a fine-grained token or a deploy key for one repository, never your personal SSH key. A credential marked `"hidden": true` isn't shown to the backend; type its name in the fork's settings instead.
+
+A `github-app` credential holds a GitHub App's private key, with its `appId` and `installationId`. The key stays with the runner: a container gets an installation token that the runner replaces every 30 minutes, used by git over HTTPS and by `gh`. A `signing` credential holds an SSH key that signs every commit and tag, with an optional `committer` name and email; without one, commits are unsigned. A fork can use one of each. [docs/runner-github-credential.md](docs/runner-github-credential.md) sets both up for GitHub.
 
 To let forks push branches to GitHub, follow [docs/runner-github-credential.md](docs/runner-github-credential.md): a deploy key for one repository, and a ruleset that keeps forks off `main`.
 

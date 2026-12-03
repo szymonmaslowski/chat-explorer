@@ -1,53 +1,60 @@
-# Let coding forks push branches to GitHub
+# Let coding forks push and open pull requests on GitHub
 
-A coding fork can clone a public repository without any credential. To push, it needs one. Once it can push, one fork can push a branch and another can fetch it, without anyone copying branches between workspaces by hand.
+A coding fork can clone a public repository without any credential. To push a branch and open a pull request, it needs one. This guide sets up a **GitHub App** for one repository, and optionally a **signing key** so the fork's commits show as Verified. Everything here is done by you, the owner. The App, the keys and the runner config are yours to create and edit; Claude doesn't create them for you.
 
-This guide sets up an **SSH deploy key** for one repository, plus a rule on GitHub so that forks can push branches but never `main`. Everything here is done by you, the owner. The key and the runner config are yours to create and edit; Claude doesn't create them for you.
+How the changes then reach `main` is in [development-process.md](development-process.md).
 
-## Why a deploy key
+## Why a GitHub App
 
-- **It's limited to one repository.** A deploy key opens nothing else in your account. A fine-grained token can be limited the same way.
-- **It's a key of its own, not your personal SSH key.** Claude can read any credential it's given, so it should hold one that can do little, and that you can revoke on its own.
-- **A ruleset can keep it off `main`.** A deploy key isn't a user, so GitHub only lets it past a ruleset if you add it to the ruleset's bypass list. A token acts as you, so a rule that you can bypass, the token can bypass too.
+- **Its key never enters a container.** The runner keeps the App's private key and signs in as the App itself. A container gets only an installation token, which GitHub ends after an hour. The runner writes a fresh one every 30 minutes, into the container's `/credentials` folder.
+- **It does what a fork needs and no more.** It pushes branches over HTTPS and opens pull requests through GitHub's API, with `git` and `gh`. It has no permission to change workflows, so a fork can't weaken CI.
+- **Its pull requests are its own.** They show the App as the author, so you can approve them. GitHub never lets an author approve their own pull request, so a token acting as you couldn't do this.
+- **It can't merge on its own.** The ruleset on `main`, in `.github/settings`, doesn't list it as a bypass, so a merge waits for CI and the approval the ruleset asks for.
 
-## 1. Make the key
+## 1. Create the App
 
-Run this in your own terminal:
-
-```sh
-mkdir -p ~/.chat-explorer/runner/secrets
-chmod 700 ~/.chat-explorer/runner/secrets
-ssh-keygen -t ed25519 -N '' -C 'chat-explorer forks' -f ~/.chat-explorer/runner/secrets/github-deploy-key
-chmod 600 ~/.chat-explorer/runner/secrets/github-deploy-key
-```
-
-The key has no passphrase. Nobody would be there to type one when a container starts. The folder and the file are readable by you only.
-
-## 2. Add it to the repository
-
-1. On GitHub, open the repository, then **Settings → Deploy keys → Add deploy key**.
+1. On GitHub: **Settings → Developer settings → GitHub Apps → New GitHub App**.
 2. Fill it in:
-   - **Title:** `chat-explorer forks`.
-   - **Key:** the output of `cat ~/.chat-explorer/runner/secrets/github-deploy-key.pub`. That's the `.pub` file, never the private one.
-   - **Allow write access:** ticked.
-3. Save.
+   - **Name:** anything free on GitHub, such as `chat-explorer-forks`. Pull requests show it as their author.
+   - **Homepage URL:** the repository's URL.
+   - **Webhook:** untick **Active**.
+   - **Repository permissions:**
+     - **Contents:** Read and write. It pushes branches, and auto-merge needs it.
+     - **Pull requests:** Read and write.
+     - **Checks:** Read, and **Actions:** Read, so a fork can see CI's results.
+     - **Workflows:** No access.
+   - **Where can this GitHub App be installed?** Only on this account.
+3. Create it, and note the **App ID** on its page.
+4. **Generate a private key.** A `.pem` file downloads. Move it next to the runner's other secrets, readable by you only:
 
-## 3. Keep `main` for yourself
+   ```sh
+   mkdir -p ~/.chat-explorer/runner/secrets
+   chmod 700 ~/.chat-explorer/runner/secrets
+   mv ~/Downloads/<app name>.*.private-key.pem ~/.chat-explorer/runner/secrets/github-app.pem
+   chmod 600 ~/.chat-explorer/runner/secrets/github-app.pem
+   ```
 
-1. **Settings → Rules → Rulesets → New ruleset → New branch ruleset**.
-2. Fill it in:
-   - **Name:** `main`.
-   - **Enforcement status:** Active.
-   - **Target branches:** Add target → **Include default branch**.
-   - **Rules:** tick **Restrict updates**, **Restrict deletions** and **Block force pushes**.
-   - **Bypass list:** add **Repository admin**, so your own pushes to `main` still work. Don't add the deploy key.
-3. Save.
+5. **Install App** → your account → **Only select repositories** → the repository. The page you land on ends in `/installations/<number>`: that number is the **installation ID**.
 
-If GitHub doesn't offer you a bypass list for this repository, the ruleset would block your own pushes to `main` too. In that case leave **Restrict updates** off and keep the other two rules. Forks are then kept off `main` only by the branch rule in `AGENTS.md`, not by GitHub.
+## 2. Make a signing key (optional)
 
-## 4. Give the key to the runner
+Without one, the fork's commits are unsigned. With one, git signs every commit and tag, and GitHub shows them as Verified.
 
-Add the key to `coding.credentials` in `~/.chat-explorer/runner/config.json`. Keep what's already there:
+1. Make a key of its own, never your personal SSH key. It has no passphrase, since nobody would be there to type one:
+
+   ```sh
+   ssh-keygen -t ed25519 -N '' -C 'chat-explorer forks signing' -f ~/.chat-explorer/runner/secrets/signing-key
+   chmod 600 ~/.chat-explorer/runner/secrets/signing-key
+   ```
+
+2. On GitHub: **Settings → SSH and GPG keys → New SSH key**, with **Key type: Signing Key**, and the contents of `signing-key.pub`.
+3. GitHub shows a commit as Verified only when its committer email belongs to the account the key is on. Set that name and email as `committer` below.
+
+The key is copied into the container like the other credentials, so a fork can read it. A prompt-injected fork could then sign anything as you until you remove the key from GitHub.
+
+## 3. Give them to the runner
+
+Add them to `coding.credentials` in `~/.chat-explorer/runner/config.json`. Keep what's already there:
 
 ```json
 {
@@ -55,17 +62,24 @@ Add the key to `coding.credentials` in `~/.chat-explorer/runner/config.json`. Ke
     "enabled": true,
     "credentials": [
       {
-        "name": "GitHub deploy key",
-        "type": "ssh-key",
-        "file": "~/.chat-explorer/runner/secrets/github-deploy-key",
-        "hosts": ["github.com:22"]
+        "name": "GitHub App",
+        "type": "github-app",
+        "file": "~/.chat-explorer/runner/secrets/github-app.pem",
+        "appId": 123456,
+        "installationId": 7890123
+      },
+      {
+        "name": "Signing key",
+        "type": "signing",
+        "file": "~/.chat-explorer/runner/secrets/signing-key",
+        "committer": { "name": "Your Name", "email": "you@example.com" }
       }
     ]
   }
 }
 ```
 
-- **Host keys:** GitHub's are built into the runner, so this entry needs no `knownHosts`.
+- **Hosts:** the App's credential reaches `github.com:443` and `api.github.com:443` unless you give `"hosts"`. A signing key reaches no host, so it has none.
 - **The config file must be writable by you only.** The runner refuses a config that other users could change.
 
 Then restart the daemon, so the runner reads the config again. Wait until no fork is answering first:
@@ -74,61 +88,42 @@ Then restart the daemon, so the runner reads the config again. Wait until no for
 launchctl kickstart -k gui/$(id -u)/local.chat-explorer.daemon
 ```
 
-## 5. Give the key to a fork
+The runner fetches the App's first token as it starts. If GitHub refuses it, the daemon's log says why, and a fork that uses the App fails with the same reason.
+
+## 4. Give them to a fork
 
 1. In the fork, open **Chat settings → This fork**. Coding must be on.
-2. Under **Credentials**, tick **GitHub deploy key**. That also lets the fork reach `github.com:22`.
+2. Under **Credentials**, tick **GitHub App**, and **Signing key** if you made one. A fork can use one of each.
 3. Press **Restart container**. A credential reaches a container only when the container starts. The next message starts a fresh one, and the conversation continues.
 
-Give it only to forks that need to push.
+## 5. Check it
 
-## 6. Check it
+Ask the fork to run these and report the output:
 
-Ask the fork to run these checks and report the output:
-
-1. **The key works.** Run:
-
-   ```sh
-   ssh -F /credentials/ssh_config -T git@github.com
-   ```
-
-   GitHub answers that it authenticated the key and doesn't provide shell access.
-2. **A branch push works.** Run:
+1. **The App works:** `gh api repos/<owner>/<repo> --jq .full_name` prints the repository's name.
+2. **A pull request works:** commit something small on `fork/<fork id>/check`, push it over HTTPS, then:
 
    ```sh
-   git push git@github.com:<owner>/<repo>.git HEAD:refs/heads/fork/<fork id>/check
+   gh pr create --title "Check the App" --body "A check, to close." --base main
+   gh pr merge --auto --merge
    ```
 
-   It creates the branch. Delete it afterwards on GitHub, or with `git push … --delete fork/<fork id>/check`.
-3. **A push to `main` is refused.** Run:
+   The pull request shows the App as its author, with auto-merge on. With a signing key, its commit shows as Verified.
+3. **It can't merge on its own:** `gh pr merge --merge` is refused while the ruleset's checks or approval are missing.
+4. **It can't change workflows:** a push that touches `.github/workflows` is refused.
 
-   ```sh
-   git push git@github.com:<owner>/<repo>.git HEAD:refs/heads/main
-   ```
-
-   With the ruleset from step 3, GitHub refuses it. If it goes through, the ruleset isn't active or the deploy key is on its bypass list: fix that first, and put `main` back where it was.
+Close the pull request afterwards and delete its branch.
 
 ## How forks use it
 
-These rules are also in `AGENTS.md`:
-
-- **Push only branches named `fork/<fork id>/<topic>`.** Never push `main` or another fork's branch, and never force-push a branch you didn't create.
-- **Push over SSH.** A fork that has the key from the start clones over SSH, and its fetches and pushes then both use the key:
-
-  ```sh
-  git clone git@github.com:<owner>/<repo>.git
-  ```
-
-  A clone made over HTTPS, for example by a fork that cloned before it got the key, keeps fetching over HTTPS and points only its pushes at SSH, once:
-
-  ```sh
-  git remote set-url --push origin git@github.com:<owner>/<repo>.git
-  ```
-
-  Either way, `git push -u origin HEAD:fork/<fork id>/<topic>` then works.
-- **Another fork picks a branch up** with `git fetch origin`, then works on `origin/fork/<fork id>/<topic>`. Fetching a public repository needs no credential.
-- **Changes reach `main` through a pull request** that the owner approves: see [development-process.md](development-process.md). A deploy key can push branches, but it can't open a PR.
+- **Push over HTTPS:** `git clone https://github.com/<owner>/<repo>.git`. git gets the token from a helper, and `gh` reads it too.
+- **Push only branches named `fork/<fork id>/<topic>`,** and open pull requests with auto-merge on. Never merge or approve one: see `AGENTS.md`.
 
 ## Revoking it
 
-Delete the key under **Settings → Deploy keys**. Forks lose push access at once, and nothing else in your account changes. Then remove the entry from the runner config, delete the two key files, and restart the daemon.
+- **The App:** on its page, delete its key under **Private keys**, or uninstall the App from the repository. Then remove its entry from the runner config, delete the `.pem` file, and restart the daemon. Tokens already given out end within the hour.
+- **The signing key:** delete it under **Settings → SSH and GPG keys**. Commits it signed then show as unverified. Remove its entry from the runner config, delete the key files, and restart the daemon.
+
+## Before the App: a deploy key
+
+Forks used to push with an SSH deploy key (`"type": "ssh-key"` with `"hosts": ["github.com:22"]`). A deploy key can push but can't open a pull request. Once the App works, delete the key under **Settings → Deploy keys**, remove its entry from the runner config, and restart the daemon.
