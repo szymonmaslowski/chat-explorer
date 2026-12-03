@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { differences, rulesetPlan } from './github-settings-diff.mjs';
+import { differences, formatLine, rulesetPlan } from './github-settings-diff.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const settingsPath = join(root, '.github', 'settings');
@@ -76,14 +76,24 @@ if (!repositoryLines.length && !steps.length) {
   process.exit(0);
 }
 
-console.log(`${repository}:`);
+// Colours only on a terminal, and never with NO_COLOR set (https://no-color.org).
+const colours = process.stdout.isTTY && !process.env.NO_COLOR;
+const ansi = (code) => (text) => (colours ? `\x1b[${code}m${text}\x1b[0m` : text);
+const paint = { red: ansi(31), green: ansi(32), yellow: ansi(33), bold: ansi(1) };
+const stepHeading = {
+  create: (name) => paint.green(`+ ruleset "${name}": create`),
+  update: (name) => paint.yellow(`~ ruleset "${name}": update`),
+  delete: (name) => paint.red(`- ruleset "${name}": delete`),
+};
+
+console.log(paint.bold(`${repository}:`));
 if (repositoryLines.length) {
-  console.log('  repository settings');
-  for (const line of repositoryLines) console.log(`    ${line}`);
+  console.log(paint.yellow('~ repository settings'));
+  for (const line of repositoryLines) console.log(`    ${formatLine(line, paint)}`);
 }
 for (const step of steps) {
-  console.log(`  ruleset "${step.name}": ${step.action}`);
-  for (const line of step.lines ?? []) console.log(`    ${line}`);
+  console.log(stepHeading[step.action](step.name));
+  for (const line of step.lines) console.log(`    ${formatLine(line, paint)}`);
 }
 
 if (!apply) {
