@@ -9,7 +9,7 @@ How the changes then reach `main` is in [development-process.md](development-pro
 - **Its key never enters a container.** The runner keeps the App's private key and signs in as the App itself. A container gets only an installation token, which GitHub ends after an hour. The runner writes a fresh one every 30 minutes, into the container's `/credentials` folder.
 - **It does what a fork needs and no more.** It pushes branches over HTTPS and opens pull requests through GitHub's API, with `git` and `gh`. It has no permission to change workflows, so a fork can't weaken CI.
 - **Its pull requests are its own.** They show the App as the author, so you can approve them. GitHub never lets an author approve their own pull request, so a token acting as you couldn't do this.
-- **It can't merge on its own.** The ruleset on `main`, in `.github/settings`, doesn't list it as a bypass, so a merge waits for CI and the approval the ruleset asks for.
+- **It merges only with your approval,** once the ruleset asks for one ([step 4](#4-require-your-approval-first)). The ruleset on `main`, in `.github/settings`, doesn't list the App as a bypass, so a merge then waits for CI and for you, whether the fork turned on auto-merge or calls the merge API itself.
 
 ## 1. Create the App
 
@@ -34,7 +34,7 @@ How the changes then reach `main` is in [development-process.md](development-pro
    chmod 600 ~/.chat-explorer/runner/secrets/github-app.pem
    ```
 
-5. **Install App** → your account → **Only select repositories** → the repository. The page you land on ends in `/installations/<number>`: that number is the **installation ID**.
+5. **Install App** → your account → **Only select repositories** → the repository. The page you land on ends in `/installations/<number>`: that number is the **installation ID**. A token covers every repository the App is installed on, so keep it to this one.
 
 ## 2. Make a signing key (optional)
 
@@ -90,13 +90,22 @@ launchctl kickstart -k gui/$(id -u)/local.chat-explorer.daemon
 
 The runner fetches the App's first token as it starts. If GitHub refuses it, the daemon's log says why, and a fork that uses the App fails with the same reason.
 
-## 4. Give them to a fork
+## 4. Require your approval first
+
+Do this before any fork gets the App. Without it, the ruleset asks for no approval, so a fork's pull request with auto-merge on merges as soon as CI passes, and the App's token could also call the merge API directly.
+
+1. In `.github/settings/rulesets/main.json`, set `required_approving_review_count` to 1, and `require_code_owner_review` and `require_last_push_approval` to true.
+2. Merge that change, then run `pnpm github:settings --apply` from `main`.
+
+From then on, a pull request you open yourself needs your bypass to merge, since GitHub doesn't let you approve your own.
+
+## 5. Give them to a fork
 
 1. In the fork, open **Chat settings → This fork**. Coding must be on.
 2. Under **Credentials**, tick **GitHub App**, and **Signing key** if you made one. A fork can use one of each.
 3. Press **Restart container**. A credential reaches a container only when the container starts. The next message starts a fresh one, and the conversation continues.
 
-## 5. Check it
+## 6. Check it
 
 Ask the fork to run these and report the output:
 
@@ -109,7 +118,7 @@ Ask the fork to run these and report the output:
    ```
 
    The pull request shows the App as its author, with auto-merge on. With a signing key, its commit shows as Verified.
-3. **It can't merge on its own:** `gh pr merge --merge` is refused while the ruleset's checks or approval are missing.
+3. **It can't merge on its own:** `gh pr merge --merge` is refused until you approve.
 4. **It can't change workflows:** a push that touches `.github/workflows` is refused.
 
 Close the pull request afterwards and delete its branch.
