@@ -6,6 +6,7 @@ import { usePopover } from '../composables/usePopover';
 import { forkTitle } from '../lib/conversation';
 import { offline } from '../lib/online';
 import type { Attention } from '../lib/read-state';
+import { vTitleWhenClipped } from '../lib/title-when-clipped';
 import AttentionDot from './AttentionDot.vue';
 import ConfirmButton from './ConfirmButton.vue';
 import MediaIcon from './MediaIcon.vue';
@@ -92,7 +93,7 @@ function pick(action: () => void) {
           <MediaIcon name="code" />
         </span>
       </span>
-      <span class="summary">{{ forkTitle(fork) }}</span>
+      <span v-title-when-clipped class="summary">{{ forkTitle(fork) }}</span>
       <span class="meta">
         {{ messageCount }} message{{ messageCount === 1 ? '' : 's' }}
         <span v-if="awaitingAnswer" class="awaiting">· awaiting answer</span>
