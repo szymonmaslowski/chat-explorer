@@ -92,10 +92,12 @@ The runner fetches the App's first token as it starts. If GitHub refuses it, the
 
 ## 4. Require your approval first
 
-Do this before any fork gets the App. Without it, the ruleset asks for no approval, so a fork's pull request with auto-merge on merges as soon as CI passes, and the App's token could also call the merge API directly.
+Do this before any fork gets the App. Without it, a fork's pull request with auto-merge on would merge as soon as CI passes, and the App's token could also call the merge API directly. `.github/settings/rulesets/main.json` asks for 1 approval from a code owner, including approval of the most recent push. Apply it from `main`, if you haven't since it changed:
 
-1. In `.github/settings/rulesets/main.json`, set `required_approving_review_count` to 1, and `require_code_owner_review` and `require_last_push_approval` to true.
-2. Merge that change, then run `pnpm github:settings --apply` from `main`.
+```sh
+pnpm github:settings           # should show only what differs from GitHub
+pnpm github:settings --apply
+```
 
 From then on, a pull request you open yourself needs your bypass to merge, since GitHub doesn't let you approve your own.
 

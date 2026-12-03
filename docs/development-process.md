@@ -47,7 +47,7 @@ The ruleset on `main` enforces this:
 - Merge commits only, no force pushes, no deletion.
 - Only the repository admin can bypass it, and only for pull requests.
 
-**Until the GitHub App exists, it asks for no approval.** The owner opens every PR, and GitHub doesn't let an author approve their own PR. Once the App opens them, the ruleset asks for 1 approval from a code owner, including approval of the most recent push, and a new push dismisses an earlier approval.
+**It asks for 1 approval from a code owner,** including approval of the most recent push, and a new push dismisses an earlier approval. A fork's PR, opened by the GitHub App, merges only once the owner approves it. A PR the owner opens themselves needs the owner's bypass, since GitHub doesn't let an author approve their own PR.
 
 ## 4a. Repository settings as code
 
@@ -81,5 +81,4 @@ If a step fails, it stops and reports. A broken change is undone by a revert PR.
 
 ## Not in place yet
 
-- **The approval rule.** Before any fork gets the GitHub App, set `required_approving_review_count` to 1 and `require_code_owner_review` and `require_last_push_approval` to true in `.github/settings/rulesets/main.json`, then apply it. Without it, a PR with auto-merge on merges as soon as CI passes.
 - **Forks on the GitHub App.** The runner supports it ([runner-github-credential.md](runner-github-credential.md)): it pushes, opens PRs and turns on auto-merge, with no permission to change workflows, and an optional signing key signs every commit. Until forks use it, the owner opens PRs from branches pushed with the deploy key.
