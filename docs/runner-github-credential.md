@@ -62,14 +62,14 @@ Add them to `coding.credentials` in `~/.chat-explorer/runner/config.json`. Keep 
     "enabled": true,
     "credentials": [
       {
-        "name": "GitHub App",
+        "name": "chat-explorer push and PRs",
         "type": "github-app",
         "file": "~/.chat-explorer/runner/secrets/github-app.pem",
         "appId": 123456,
         "installationId": 7890123
       },
       {
-        "name": "Signing key",
+        "name": "Commit signing",
         "type": "signing",
         "file": "~/.chat-explorer/runner/secrets/signing-key",
         "committer": { "name": "Your Name", "email": "you@example.com" }
@@ -79,6 +79,7 @@ Add them to `coding.credentials` in `~/.chat-explorer/runner/config.json`. Keep 
 }
 ```
 
+- **Names:** a credential's `name` is only what the fork's settings show, so say what it gives a fork. The settings add the type, such as "GitHub App for github.com:443, api.github.com:443".
 - **Hosts:** the App's credential reaches `github.com:443` and `api.github.com:443` unless you give `"hosts"`. A signing key reaches no host, so it has none.
 - **The config file must be writable by you only.** The runner refuses a config that other users could change.
 
@@ -104,7 +105,7 @@ From then on, a pull request you open yourself needs your bypass to merge, since
 ## 5. Give them to a fork
 
 1. In the fork, open **Chat settings → This fork**. Coding must be on.
-2. Under **Credentials**, tick **GitHub App**, and **Signing key** if you made one. A fork can use one of each.
+2. Under **Credentials**, tick **chat-explorer push and PRs**, and **Commit signing** if you made the key. A fork can use one of each.
 3. Press **Restart container**. A credential reaches a container only when the container starts. The next message starts a fresh one, and the conversation continues.
 
 ## 6. Check it
