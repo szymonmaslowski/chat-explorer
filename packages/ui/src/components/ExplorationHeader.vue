@@ -6,6 +6,7 @@ import { api } from '../api';
 import { useLayout, type LayoutPage } from '../composables/useLayout';
 import { forkLineage, forkTitle } from '../lib/conversation';
 import { awaitsAnswer } from '../lib/read-state';
+import { vTitleWhenClipped } from '../lib/title-when-clipped';
 import type { ExplorationState } from '../stores/exploration';
 import ConfirmButton from './ConfirmButton.vue';
 import CopyableId from './CopyableId.vue';
@@ -127,7 +128,7 @@ const forksBetween = computed(() =>
       <div class="title-row">
         <div class="title-column">
           <div class="title-group">
-            <h1 class="title" :class="{ 'fork-title': fork }">
+            <h1 v-title-when-clipped class="title" :class="{ 'fork-title': fork }">
               {{ fork ? forkTitle(fork) : chatTitle }}
             </h1>
             <slot name="title-badge" />
