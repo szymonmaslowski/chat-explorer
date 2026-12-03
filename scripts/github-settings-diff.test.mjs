@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { differences, rulesetPlan } from './github-settings-diff.mjs';
+import { differences, formatLine, rulesetPlan } from './github-settings-diff.mjs';
+
+const text = (lines) => lines.map((line) => formatLine(line));
 
 const wantedMain = JSON.parse(
   readFileSync(new URL('../.github/settings/rulesets/main.json', import.meta.url), 'utf8'),
@@ -62,8 +64,8 @@ test('a changed parameter is an update that names the field', () => {
   const [step] = rulesetPlan([wantedMain], [live]);
   assert.equal(step.action, 'update');
   assert.equal(step.id, 42);
-  assert.deepEqual(step.lines, [
-    'rules[pull_request].parameters.allowed_merge_methods: ["merge","squash"] → ["merge"]',
+  assert.deepEqual(text(step.lines), [
+    '~ rules[pull_request].parameters.allowed_merge_methods: ["merge","squash"] → ["merge"]',
   ]);
 });
 
@@ -72,14 +74,16 @@ test('a rule GitHub has and the file lacks is removed', () => {
   live.rules.push({ type: 'update', parameters: { update_allows_fetch_and_merge: false } });
   const [step] = rulesetPlan([wantedMain], [live]);
   assert.equal(step.action, 'update');
-  assert.deepEqual(step.lines, ['rules[update]: present → removed']);
+  assert.deepEqual(text(step.lines), [
+    '- rules[update].parameters.update_allows_fetch_and_merge: false',
+  ]);
 });
 
 test('an extra bypass actor is removed', () => {
   const live = liveMain();
   live.bypass_actors.push({ actor_id: 99, actor_type: 'Integration', bypass_mode: 'always' });
   const [step] = rulesetPlan([wantedMain], [live]);
-  assert.deepEqual(step.lines, ['bypass_actors[Integration:99]: present → removed']);
+  assert.deepEqual(text(step.lines), ['- bypass_actors[Integration:99].bypass_mode: "always"']);
 });
 
 test('a missing ruleset is created, and one no file names is deleted unless an organisation owns it', () => {
@@ -97,7 +101,7 @@ test('a missing ruleset is created, and one no file names is deleted unless an o
 test('repository settings compare only the fields the file names', () => {
   const wanted = { allow_squash_merge: false, delete_branch_on_merge: true };
   const live = { name: 'chat-explorer', allow_squash_merge: true, delete_branch_on_merge: true };
-  assert.deepEqual(differences(wanted, live), ['allow_squash_merge: true → false']);
+  assert.deepEqual(text(differences(wanted, live)), ['~ allow_squash_merge: true → false']);
 });
 
 test('a list of objects with no identity is compared at every depth, in any order', () => {
@@ -106,8 +110,8 @@ test('a list of objects with no identity is compared at every depth, in any orde
     differences([{ a: 1 }, { b: { c: 2, d: 3 } }], [{ b: { d: 3, c: 2 } }, { a: 1 }]),
     [],
   );
-  assert.deepEqual(differences([{ key: { value: 1 } }], [{ key: { value: 9 } }]), [
-    ': [{"key":{"value":9}}] → [{"key":{"value":1}}]',
+  assert.deepEqual(text(differences([{ key: { value: 1 } }], [{ key: { value: 9 } }])), [
+    '~ : [{"key":{"value":9}}] → [{"key":{"value":1}}]',
   ]);
 });
 
@@ -121,18 +125,46 @@ test('a create lists every setting of the new ruleset, and a delete every settin
     rules: [{ type: 'update' }, { type: 'deletion' }],
   };
   const [create, remove] = rulesetPlan([wantedMain], [old]);
+  const createLines = text(create.lines);
   assert.equal(create.action, 'create');
-  assert.ok(create.lines.includes('target: "branch"'));
-  assert.ok(create.lines.includes('bypass_actors[RepositoryRole:5].bypass_mode: "pull_request"'));
-  assert.ok(create.lines.includes('rules[deletion]'));
+  assert.ok(createLines.includes('+ target: "branch"'));
+  assert.ok(createLines.includes('+ bypass_actors[RepositoryRole:5].bypass_mode: "pull_request"'));
+  assert.ok(createLines.includes('+ rules[deletion]'));
   assert.ok(
-    create.lines.includes('rules[pull_request].parameters.allowed_merge_methods: ["merge"]'),
+    createLines.includes('+ rules[pull_request].parameters.allowed_merge_methods: ["merge"]'),
   );
   assert.ok(
-    create.lines.includes(
-      'rules[required_status_checks].parameters.required_status_checks[checks].integration_id: 15368',
+    createLines.includes(
+      '+ rules[required_status_checks].parameters.required_status_checks[checks].integration_id: 15368',
     ),
   );
   assert.equal(remove.action, 'delete');
-  assert.deepEqual(remove.lines, ['enforcement: "active"', 'rules[update]', 'rules[deletion]']);
+  assert.deepEqual(text(remove.lines), [
+    '- enforcement: "active"',
+    '- rules[update]',
+    '- rules[deletion]',
+  ]);
+});
+
+test('colours: an added line green, a removed one red, and a change old red and new green', () => {
+  const paint = {
+    red: (value) => `<red>${value}</red>`,
+    green: (value) => `<green>${value}</green>`,
+  };
+  assert.equal(
+    formatLine({ kind: 'add', path: 'rules[deletion]' }, paint),
+    '<green>+ rules[deletion]</green>',
+  );
+  assert.equal(
+    formatLine({ kind: 'remove', path: 'enforcement', value: 'active' }, paint),
+    '<red>- enforcement: "active"</red>',
+  );
+  assert.equal(
+    formatLine({ kind: 'change', path: 'allow_squash_merge', from: true, to: false }, paint),
+    '~ allow_squash_merge: <red>true</red> → <green>false</green>',
+  );
+});
+
+test("a field GitHub doesn't report is added, not changed from undefined", () => {
+  assert.deepEqual(text(differences({ allow_auto_merge: true }, {})), ['+ allow_auto_merge: true']);
 });
