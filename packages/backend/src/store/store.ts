@@ -287,13 +287,9 @@ export class ChatStore {
         }
       >(
         `SELECT explorations.*,
-           (WITH RECURSIVE shown(id) AS (
-              SELECT id FROM forks
-               WHERE exploration_id = explorations.id AND parent_fork_id IS NULL
-              UNION ALL
-              SELECT forks.id FROM forks JOIN shown ON forks.parent_fork_id = shown.id
-               WHERE forks.archived_at IS NULL
-            ) SELECT count(*) FROM shown) AS fork_count,
+           (SELECT count(*) FROM forks
+             WHERE forks.exploration_id = explorations.id AND forks.archived_at IS NULL
+           ) AS fork_count,
            EXISTS (
              SELECT 1 FROM messages
               WHERE messages.exploration_id = explorations.id AND messages.read_at IS NULL
@@ -654,13 +650,7 @@ export class ChatStore {
       );
     }
     const queued = this.db.get<{ id: string }>(
-      `WITH RECURSIVE subtree(id) AS (
-         SELECT ?
-         UNION ALL
-         SELECT forks.id FROM forks JOIN subtree ON forks.parent_fork_id = subtree.id
-       )
-       SELECT submissions.id FROM submissions JOIN subtree ON submissions.fork_id = subtree.id
-        WHERE submissions.status = 'queued'`,
+      `SELECT id FROM submissions WHERE fork_id = ? AND status = 'queued'`,
       forkId,
     );
     if (queued) {
@@ -3171,22 +3161,13 @@ export class ChatStore {
     return row;
   }
 
-  // A fork is read only while it or a fork above it is archived. Drafts can still be saved, so
-  // text typed just before archiving is kept for when the fork is restored.
+  // A fork is read only while it is archived. The forks above and below it keep their own state.
+  // Drafts can still be saved, so text typed just before archiving is kept for when the fork is
+  // restored.
   requireWritableFork(forkId: string, explorationId?: string) {
     const row = this.requireForkRow(forkId, explorationId);
     this.requireExplorationRow(row.exploration_id);
-    const archived = this.db.get<{ id: string }>(
-      `WITH RECURSIVE lineage(id, parent_fork_id, archived_at) AS (
-         SELECT id, parent_fork_id, archived_at FROM forks WHERE id = ?
-         UNION ALL
-         SELECT forks.id, forks.parent_fork_id, forks.archived_at
-           FROM forks JOIN lineage ON forks.id = lineage.parent_fork_id
-       )
-       SELECT id FROM lineage WHERE archived_at IS NOT NULL LIMIT 1`,
-      forkId,
-    );
-    if (archived) {
+    if (row.archived_at !== null) {
       throw new StoreError('archived', `Fork ${forkId} is archived. Restore it to continue.`);
     }
     return row;
