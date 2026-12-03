@@ -13,7 +13,8 @@ import {
 } from './claude-image.js';
 import { RunnerClient } from './client.js';
 import { egressContainer, ensureEgress, toolsHost } from './egress.js';
-import { removeLeftoverCredentials } from './credential-files.js';
+import { refreshTokenFiles, removeLeftoverCredentials } from './credential-files.js';
+import { GitHubAppTokens } from './github-app.js';
 import { codingMemory, codingNeedsBytes, MemoryGate } from './memory-gate.js';
 import { Runner } from './runner.js';
 import { runtime } from './container-runtime.js';
@@ -139,6 +140,11 @@ export async function startRunner(options: StartRunnerOptions) {
     enginePaths.forksPath,
     (forkId) => forkFolders(enginePaths, { forkId, explorationId: '', coding: false }).credentials,
   );
+  // The first tokens are fetched before any fork runs; a failure is logged, and a fork that uses
+  // the App then fails with the reason.
+  const githubTokens = new GitHubAppTokens(config.coding.credentials, { log: options.log });
+  githubTokens.onRefresh(() => refreshTokenFiles((name) => githubTokens.token(name)));
+  if (config.coding.enabled) await githubTokens.start();
   const runner = new Runner({
     client,
     config,
@@ -149,6 +155,7 @@ export async function startRunner(options: StartRunnerOptions) {
       toolsPort: options.toolsPort,
       codingLimits,
       oauthToken: () => readClaudeToken(options.runnerPath),
+      githubToken: (name) => githubTokens.token(name),
     }),
     runnerId: `${hostname()}-${process.pid}`,
     toolsUrl: toolsUrl(options.toolsPort),

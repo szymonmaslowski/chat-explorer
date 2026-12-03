@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -59,8 +60,17 @@ socket.on('error', (error) => {
 socket.on('close', () => process.exit(0));
 `;
 
-const fileOf = (index: number, credential: Credential) =>
-  `credential-${index}.${credential.type === 'token' ? 'token' : 'key'}`;
+// A GitHub App's current installation token. The App's own key never enters a container. The `gh`
+// wrapper in the image reads this file too.
+export const githubTokenFile = 'github-token';
+
+const fileOf = (index: number, credential: Credential) => {
+  if (credential.type === 'github-app') return githubTokenFile;
+  return `credential-${index}.${credential.type === 'token' ? 'token' : 'key'}`;
+};
+
+// Gives a credential's name the token to write for it: GitHubAppTokens.token.
+export type TokenSource = (name: string) => string;
 
 function sshConfig(credentials: Credential[]) {
   const inside = (file: string) => `${credentialsMount}/${file}`;
@@ -101,7 +111,7 @@ function knownHosts(credentials: Credential[]) {
 // System-level git config, so the agent's own `git config --global` still works.
 function gitConfig(credentials: Credential[]) {
   const tokenHelpers = credentials.flatMap((credential, index) =>
-    credential.type !== 'token'
+    credential.type !== 'token' && credential.type !== 'github-app'
       ? []
       : credential.hosts.map((rule) => {
           const { host, port } = splitHostPort(rule.pattern);
@@ -113,29 +123,84 @@ function gitConfig(credentials: Credential[]) {
   // git would first try the proxy without its sign-in, to learn which kind it wants.
   const proxy = '[http]\n\tproxyAuthMethod = basic\n';
   const ssh = `[core]\n\tsshCommand = ssh -F ${credentialsMount}/ssh_config\n`;
-  return [ssh, proxy, ...tokenHelpers].join('');
+  return [ssh, proxy, ...tokenHelpers, signingConfig(credentials)].join('');
 }
 
-// Writes the folder a container mounts at /credentials: copies of the fork's secrets, and the
-// config that uses them. Removed when the container ends, so the copies don't outlive it.
-export function writeCredentialFiles(folder: string, credentials: Credential[]) {
+// Signs every commit and tag with the fork's signing key, when it has one. ssh-keygen signs with
+// the private key's path. Without a signing key nothing is set, and commits stay unsigned.
+function signingConfig(credentials: Credential[]) {
+  const index = credentials.findIndex((credential) => credential.type === 'signing');
+  if (index < 0) return '';
+  const signing = credentials[index]!;
+  const committer = signing.committer
+    ? `\tname = "${signing.committer.name}"\n\temail = ${signing.committer.email}\n`
+    : '';
+  return [
+    `[user]\n\tsigningkey = ${credentialsMount}/${fileOf(index, signing)}\n${committer}`,
+    '[gpg]\n\tformat = ssh\n',
+    '[commit]\n\tgpgsign = true\n',
+    '[tag]\n\tgpgsign = true\n',
+  ].join('');
+}
+
+// Replaced in one step, so git never reads half a token. The folder is mounted, not the file, so
+// the container sees the new one.
+function writeTokenFile(folder: string, token: string) {
+  const partial = join(folder, `.${githubTokenFile}.partial`);
+  writeFileSync(partial, `${token}\n`, { mode: 0o600 });
+  renameSync(partial, join(folder, githubTokenFile));
+}
+
+// The folders of running containers that hold a GitHub App token, refreshed with the tokens.
+const tokenFolders = new Map<string, string>();
+
+export function refreshTokenFiles(tokenOf: TokenSource) {
+  for (const [folder, name] of tokenFolders) {
+    try {
+      writeTokenFile(folder, tokenOf(name));
+    } catch {
+      // No fresh token: the old one stays until it runs out, and the runner has logged why.
+    }
+  }
+}
+
+// Writes the folder a container mounts at /credentials: copies of the fork's secrets, a GitHub
+// App's token in place of its key, and the config that uses them. Removed when the container ends,
+// so the copies don't outlive it.
+export function writeCredentialFiles(
+  folder: string,
+  credentials: Credential[],
+  tokenOf: TokenSource = (name) => {
+    throw new Error(`The GitHub App credential "${name}" has no token.`);
+  },
+) {
+  // Taken first, so a missing token fails the run before anything is written.
+  const app = credentials.find((credential) => credential.type === 'github-app');
+  const token = app && tokenOf(app.name);
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const write = (name: string, text: string) =>
     writeFileSync(join(folder, name), text, { mode: 0o600 });
   credentials.forEach((credential, index) => {
+    if (credential.type === 'github-app') return;
     const target = join(folder, fileOf(index, credential));
     copyFileSync(credential.file, target);
     chmodSync(target, 0o600);
   });
+  if (app && token) {
+    writeTokenFile(folder, token);
+    tokenFolders.set(folder, app.name);
+  }
   write('ssh_config', sshConfig(credentials));
   write('known_hosts', knownHosts(credentials));
   write('gitconfig', gitConfig(credentials));
   write('connect.mjs', connectScript);
 }
 
-export const removeCredentialFiles = (folder: string) =>
+export function removeCredentialFiles(folder: string) {
+  tokenFolders.delete(folder);
   rmSync(folder, { recursive: true, force: true });
+}
 
 // Copies left by containers of a runner that stopped without cleaning up, such as after a crash.
 // No container runs yet when the runner starts.
