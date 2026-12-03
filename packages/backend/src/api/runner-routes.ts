@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { credentialNamePattern } from '@chat-explorer/shared/network.js';
+import { credentialNamePattern, credentialTypes } from '@chat-explorer/shared/network.js';
 import type { RunInput } from '@chat-explorer/shared/protocol.js';
 import type { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
@@ -55,7 +55,7 @@ const capabilitiesBody = z.object({
       .array(
         z.object({
           name: z.string().regex(credentialNamePattern),
-          type: z.enum(['token', 'ssh-key']),
+          type: z.enum(credentialTypes),
           hosts: hostList,
         }),
       )

@@ -18,7 +18,7 @@ Open it with `gh pr create` against `main`. The description says:
 - **Runner restart:** whether the change needs one. A restart closes every running fork container.
 - **After deploy:** one concrete step to check that it works.
 
-Then turn on auto-merge with `gh pr merge --auto --merge`. Use merge commits: the repository allows no squash or rebase merges.
+Then turn on auto-merge with `gh pr merge --auto --merge`, so the PR merges once the owner approves it. Use merge commits: the repository allows no squash or rebase merges.
 
 ## 3. CI
 
@@ -81,6 +81,5 @@ If a step fails, it stops and reports. A broken change is undone by a revert PR.
 
 ## Not in place yet
 
-- **The GitHub App.** Today forks push with an SSH deploy key ([runner-github-credential.md](runner-github-credential.md)), which can't open PRs. The App will replace it: it pushes, opens PRs and turns on auto-merge, with no permission to change workflows. Until then the owner opens PRs from pushed branches.
-- **Signed commits.** If the runner config holds a signing key, the runner will mount it into the container and set up git to sign every commit with it. Without one, commits are unsigned.
-- **The approval rule.** When the App opens PRs, set `required_approving_review_count` to 1 and `require_code_owner_review` and `require_last_push_approval` to true in `.github/settings/rulesets/main.json`, then apply it.
+- **The approval rule.** Before any fork gets the GitHub App, set `required_approving_review_count` to 1 and `require_code_owner_review` and `require_last_push_approval` to true in `.github/settings/rulesets/main.json`, then apply it. Without it, a PR with auto-merge on merges as soon as CI passes.
+- **Forks on the GitHub App.** The runner supports it ([runner-github-credential.md](runner-github-credential.md)): it pushes, opens PRs and turns on auto-merge, with no permission to change workflows, and an optional signing key signs every commit. Until forks use it, the owner opens PRs from branches pushed with the deploy key.

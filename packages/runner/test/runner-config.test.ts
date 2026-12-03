@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -206,6 +207,76 @@ describe("the runner's ceilings and credentials", () => {
       ],
     });
     expect(readRunnerConfig(runnerPath).coding.credentials[0]?.knownHosts).toHaveLength(1);
+  });
+
+  it("reads a GitHub App's ids and key, with GitHub's hosts unless others are given", () => {
+    const pem = join(runnerPath, 'app.pem');
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    writeFileSync(pem, privateKey.export({ type: 'pkcs1', format: 'pem' }), { mode: 0o600 });
+    const app = {
+      name: 'Forks App',
+      type: 'github-app',
+      file: pem,
+      appId: 123,
+      installationId: '456',
+    };
+    write({ credentials: [app] });
+    expect(readRunnerConfig(runnerPath).coding.credentials[0]).toMatchObject({
+      type: 'github-app',
+      username: 'x-access-token',
+      app: { appId: '123', installationId: '456' },
+      hosts: [
+        { pattern: 'github.com:443', private: false, hidden: false },
+        { pattern: 'api.github.com:443', private: false, hidden: false },
+      ],
+    });
+    for (const credential of [
+      { ...app, appId: 'abc' },
+      { ...app, installationId: undefined },
+      { ...app, file: secret },
+    ]) {
+      write({ credentials: [credential] });
+      expect(() => readRunnerConfig(runnerPath), JSON.stringify(credential)).toThrow(
+        RunnerConfigError,
+      );
+    }
+    write({ credentials: [{ ...app, file: secret }] });
+    expect(() => readRunnerConfig(runnerPath)).toThrow('is not a private key');
+  });
+
+  it('reads a signing key with the committer it signs as, and no hosts', () => {
+    const signingKey = join(runnerPath, 'signing-key');
+    writeFileSync(
+      signingKey,
+      '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaA==\n-----END OPENSSH PRIVATE KEY-----\n',
+      { mode: 0o600 },
+    );
+    const signing = {
+      name: 'Signing',
+      type: 'signing',
+      file: signingKey,
+      committer: { name: 'Ada Lovelace', email: 'ada@example.com' },
+    };
+    write({ credentials: [signing] });
+    expect(readRunnerConfig(runnerPath).coding.credentials[0]).toMatchObject({
+      type: 'signing',
+      hosts: [],
+      committer: { name: 'Ada Lovelace', email: 'ada@example.com' },
+    });
+    write({ credentials: [{ ...signing, committer: undefined }] });
+    expect(readRunnerConfig(runnerPath).coding.credentials[0]?.committer).toBeUndefined();
+    for (const credential of [
+      { ...signing, hosts: ['github.com:443'] },
+      { ...signing, file: key },
+      { ...signing, committer: { name: 'Ada', email: 'not an email' } },
+      { ...signing, committer: { name: 'Ada "the first"', email: 'ada@example.com' } },
+      { ...signing, committer: { name: 'Ada\\', email: 'ada@example.com' } },
+    ]) {
+      write({ credentials: [credential] });
+      expect(() => readRunnerConfig(runnerPath), JSON.stringify(credential)).toThrow(
+        RunnerConfigError,
+      );
+    }
   });
 
   it('refuses credentials it cannot use safely', () => {

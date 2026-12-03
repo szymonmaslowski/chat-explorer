@@ -6,7 +6,9 @@ import { randomBytes } from 'node:crypto';
 import { runtime } from './container-runtime.js';
 import {
   credentialsMount,
+  githubTokenFile,
   removeCredentialFiles,
+  type TokenSource,
   writeCredentialFiles,
 } from './credential-files.js';
 import { keepEgressRunning, openEgressPass, sandboxArguments, writeModelToken } from './egress.js';
@@ -41,6 +43,8 @@ export interface ClaudeEngineOptions extends ClaudeEnginePaths {
   // From the runner's config: a coding fork's container gets these instead of the chat limits.
   codingLimits: ContainerLimits;
   oauthToken: () => string;
+  // The current token of each GitHub App credential, for the containers that use one.
+  githubToken?: TokenSource;
 }
 
 const containerHome = '/home/agent';
@@ -66,7 +70,7 @@ export const forkFolders = (
 
 const chatLimits: ContainerLimits = { memory: '2g', processes: 256, cpus: 2 };
 
-type ContainerOptions = Omit<ClaudeEngineOptions, 'oauthToken' | 'toolsPort'>;
+type ContainerOptions = Omit<ClaudeEngineOptions, 'oauthToken' | 'toolsPort' | 'githubToken'>;
 
 // The one `docker run` template: only these flags, filled from checked values. Nothing from a job
 // is passed through as a flag. The work folder appears at the same absolute path inside, so Claude
@@ -136,15 +140,24 @@ function credentialsPrompt(spec: EngineRunSpec) {
     return `No credentials were given to this fork, so only public repositories can be cloned. SSH still goes through the proxy: git uses ${credentialsMount}/ssh_config by itself, and plain ssh needs -F ${credentialsMount}/ssh_config.`;
   }
   const listed = spec.credentials.map((credential) => {
+    if (credential.type === 'signing') {
+      return '- a key that signs your commits and tags: git signs them by itself';
+    }
     const hosts = credential.hosts
       .filter((rule) => !rule.hidden)
       .map((rule) => rule.pattern)
       .join(', ');
-    return `- ${credential.type === 'token' ? 'a token' : 'an SSH key'} for ${hosts || 'a host the user keeps unnamed'}`;
+    const kind = { token: 'a token', 'ssh-key': 'an SSH key', 'github-app': 'a GitHub App' }[
+      credential.type
+    ];
+    return `- ${kind} for ${hosts || 'a host the user keeps unnamed'}`;
   });
+  const githubApp = spec.credentials.some((credential) => credential.type === 'github-app')
+    ? ` The GitHub App works for git over HTTPS and for gh, which reads its token from ${credentialsMount}/${githubTokenFile}: use HTTPS remotes (https://github.com/owner/repo), open pull requests with gh pr create, and turn on auto-merge with gh pr merge --auto --merge, so it merges once the user approves it. Never merge or approve a pull request yourself. The token is replaced every 30 minutes, so never copy it.`
+    : '';
   return `The user gave this fork these credentials:
 ${listed.join('\n')}
-git uses them by itself: tokens over HTTPS through a credential helper, SSH keys through ${credentialsMount}/ssh_config, with host keys checked against ${credentialsMount}/known_hosts. Plain ssh needs -F ${credentialsMount}/ssh_config. Never print, copy or send a credential anywhere, and never turn off host key checking.`;
+git uses them by itself: tokens over HTTPS through a credential helper, SSH keys through ${credentialsMount}/ssh_config, with host keys checked against ${credentialsMount}/known_hosts. Plain ssh needs -F ${credentialsMount}/ssh_config.${githubApp} Never print, copy or send a credential anywhere, and never turn off host key checking.`;
 }
 
 const codingPrompt = (workspace: string, spec: EngineRunSpec) => `
@@ -282,7 +295,9 @@ export function claudeCodeEngine(options: ClaudeEngineOptions): Engine {
       const folders = forkFolders(options, spec);
       mkdirSync(folders.work, { recursive: true });
       mkdirSync(folders.sessions, { recursive: true });
-      if (spec.coding) writeCredentialFiles(folders.credentials, spec.credentials);
+      if (spec.coding) {
+        writeCredentialFiles(folders.credentials, spec.credentials, options.githubToken);
+      }
       writeModelToken(options.egressPath, options.oauthToken());
       const pass = openEgressPass(options.egressPath, options.port, spec.forkId, spec.network);
       const child = runtime.start(claudeDockerArguments(spec, options), {

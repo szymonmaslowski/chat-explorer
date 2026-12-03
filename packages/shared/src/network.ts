@@ -14,6 +14,18 @@ export const noNetwork: ForkNetwork = { hosts: [], registries: [], credentials: 
 
 // As the runner's config may name a credential.
 export const credentialNamePattern = /^[A-Za-z0-9][\w .-]{0,63}$/;
+
+// What a credential in the runner's config is: a token or SSH key for git, a GitHub App the runner
+// turns into short-lived tokens, or an SSH key that signs commits.
+export const credentialTypes = ['token', 'ssh-key', 'github-app', 'signing'] as const;
+export type CredentialType = (typeof credentialTypes)[number];
+
+export const credentialTypeLabels: Record<CredentialType, string> = {
+  token: 'token',
+  'ssh-key': 'SSH key',
+  'github-app': 'GitHub App',
+  signing: 'commit signing key',
+};
 export const maxCredentials = 20;
 
 export const maxAllowedHosts = 100;

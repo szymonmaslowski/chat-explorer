@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import type { Credential } from '../src/access-config.js';
 import {
   githubHostKeys,
+  refreshTokenFiles,
   removeCredentialFiles,
   removeLeftoverCredentials,
   writeCredentialFiles,
@@ -118,5 +119,95 @@ describe("a coding container's credential folder", () => {
     removeLeftoverCredentials(forksPath, (forkId) => join(forksPath, forkId, 'credentials'));
     expect(existsSync(left)).toBe(false);
     expect(existsSync(join(forksPath, 'fork_000000000a'))).toBe(true);
+  });
+});
+
+describe('a GitHub App and a signing key in the credential folder', () => {
+  const root = mkdtempSync(join(tmpdir(), 'credential-files-app-'));
+  const pem = join(root, 'app.pem');
+  const signingKey = join(root, 'signing-key');
+  writeFileSync(pem, 'the App key', { mode: 0o600 });
+  writeFileSync(signingKey, 'the signing key', { mode: 0o600 });
+  const rule = (pattern: string) => ({ pattern, private: false, hidden: false });
+  const credentials: Credential[] = [
+    {
+      name: 'Forks App',
+      type: 'github-app',
+      file: pem,
+      username: 'x-access-token',
+      hosts: [rule('github.com:443'), rule('api.github.com:443')],
+      knownHosts: [],
+      hidden: false,
+      app: { appId: '1', installationId: '2' },
+    },
+    {
+      name: 'Signing',
+      type: 'signing',
+      file: signingKey,
+      username: 'x-access-token',
+      hosts: [],
+      knownHosts: [],
+      hidden: false,
+      committer: { name: 'Ada Lovelace', email: 'ada@example.com' },
+    },
+  ];
+  let token = 'ghs_first';
+  const folder = join(root, 'credentials');
+  writeCredentialFiles(folder, credentials, () => token);
+  const read = (name: string) => readFileSync(join(folder, name), 'utf8');
+
+  it("holds the App's token, never its key", () => {
+    expect(readdirSync(folder).sort()).toEqual([
+      'connect.mjs',
+      'credential-1.key',
+      'gitconfig',
+      'github-token',
+      'known_hosts',
+      'ssh_config',
+    ]);
+    expect(read('github-token')).toBe('ghs_first\n');
+    for (const name of readdirSync(folder)) expect(read(name)).not.toContain('the App key');
+  });
+
+  it("gives git the App's token for GitHub, and signs commits and tags with the signing key", () => {
+    const gitconfig = read('gitconfig');
+    expect(gitconfig).toContain('[credential "https://github.com"]');
+    expect(gitconfig).toContain('[credential "https://api.github.com"]');
+    expect(gitconfig).toContain('password=$(cat /credentials/github-token)');
+    expect(gitconfig).toContain('signingkey = /credentials/credential-1.key');
+    expect(gitconfig).toContain('\tname = "Ada Lovelace"\n\temail = ada@example.com');
+    expect(gitconfig).toContain('[gpg]\n\tformat = ssh');
+    expect(gitconfig).toContain('[commit]\n\tgpgsign = true');
+    expect(gitconfig).toContain('[tag]\n\tgpgsign = true');
+  });
+
+  it('signs nothing without a signing key', () => {
+    const plain = join(root, 'plain');
+    writeCredentialFiles(plain, [credentials[0]!], () => token);
+    expect(readFileSync(join(plain, 'gitconfig'), 'utf8')).not.toMatch(/gpgsign|signingkey/);
+    removeCredentialFiles(plain);
+  });
+
+  it('replaces the token in a running container, until the container ends', () => {
+    token = 'ghs_second';
+    refreshTokenFiles(() => token);
+    expect(read('github-token')).toBe('ghs_second\n');
+    refreshTokenFiles(() => {
+      throw new Error('GitHub is down');
+    });
+    expect(read('github-token')).toBe('ghs_second\n');
+    removeCredentialFiles(folder);
+    refreshTokenFiles(() => 'ghs_third');
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  it('fails before writing anything when the App has no token', () => {
+    const failed = join(root, 'failed');
+    expect(() =>
+      writeCredentialFiles(failed, credentials, () => {
+        throw new Error('no token: GitHub refused');
+      }),
+    ).toThrow('GitHub refused');
+    expect(existsSync(failed)).toBe(false);
   });
 });

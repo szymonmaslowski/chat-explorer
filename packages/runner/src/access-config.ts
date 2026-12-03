@@ -1,8 +1,11 @@
-import { statSync } from 'node:fs';
+import { createPrivateKey } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import {
   credentialNamePattern,
+  credentialTypes,
+  type CredentialType,
   isHostPort,
   matchesHostPattern,
   splitHostPort,
@@ -18,8 +21,6 @@ export interface HostRule {
   hidden: boolean;
 }
 
-export type CredentialType = 'token' | 'ssh-key';
-
 export interface Credential {
   name: string;
   type: CredentialType;
@@ -31,7 +32,16 @@ export interface Credential {
   // Host keys for SSH, as known_hosts lines, besides the ones the runner knows itself.
   knownHosts: string[];
   hidden: boolean;
+  // A GitHub App's ids: the runner signs in as the App with the key in `file`, and gives the
+  // container short-lived installation tokens, never the key.
+  app?: { appId: string; installationId: string };
+  // Who commits signed with a signing key are made by. GitHub shows them as Verified when this email
+  // belongs to the account the key is added to.
+  committer?: { name: string; email: string };
 }
+
+// A GitHub App's token works for git over HTTPS and for GitHub's API, the hosts gh uses.
+export const githubAppHosts = ['github.com:443', 'api.github.com:443'];
 
 export interface AccessConfig {
   // The hosts a fork may be allowed besides its credentials' own; null allows any public host.
@@ -135,20 +145,76 @@ export function readAccessConfig(
     const where = `Credential "${name}" in ${path}`;
     if (names.has(name)) throw new AccessConfigError(`${where} appears twice.`);
     names.add(name);
-    if (raw.type !== 'token' && raw.type !== 'ssh-key') {
-      throw new AccessConfigError(`${where}: "type" must be "token" or "ssh-key".`);
+    const type = raw.type as CredentialType;
+    if (!credentialTypes.includes(type)) {
+      throw new AccessConfigError(
+        `${where}: "type" must be ${credentialTypes.map((name) => `"${name}"`).join(', ')}.`,
+      );
     }
     if (typeof raw.file !== 'string' || !isAbsolute(expandHome(raw.file))) {
       throw new AccessConfigError(`${where}: "file" must be a full path, or start with ~/.`);
     }
     const file = expandHome(raw.file);
     checkOwnedFile(file, where, { secret: true });
-    const username = raw.username ?? 'x-access-token';
+    const secret = readFileSync(file, 'utf8');
+    let app: Credential['app'];
+    let committer: Credential['committer'];
+    if (type === 'github-app') {
+      const id = (field: 'appId' | 'installationId') => {
+        const value = raw[field];
+        if (!/^\d{1,20}$/.test(String(value ?? ''))) {
+          throw new AccessConfigError(`${where}: "${field}" must be the number GitHub shows.`);
+        }
+        return String(value);
+      };
+      app = { appId: id('appId'), installationId: id('installationId') };
+      try {
+        createPrivateKey(secret);
+      } catch {
+        throw new AccessConfigError(
+          `${where}: ${file} is not a private key. Use the .pem file GitHub made for the App.`,
+        );
+      }
+    }
+    if (type === 'signing') {
+      if (!/^-----BEGIN OPENSSH PRIVATE KEY-----/.test(secret.trim())) {
+        throw new AccessConfigError(
+          `${where}: ${file} is not an SSH private key, as ssh-keygen makes them.`,
+        );
+      }
+      if (raw.hosts !== undefined) {
+        throw new AccessConfigError(
+          `${where}: a signing key reaches no host, so it has no "hosts".`,
+        );
+      }
+      const given = (raw.committer ?? null) as { name?: unknown; email?: unknown } | null;
+      if (given !== null) {
+        const name = given.name;
+        const email = given.email;
+        if (typeof name !== 'string' || !/^[^\n"<>\\]{1,100}$/.test(name)) {
+          throw new AccessConfigError(`${where}: "committer.name" is not a valid name.`);
+        }
+        if (typeof email !== 'string' || !/^[^\s@"<>]+@[^\s@"<>]+$/.test(email)) {
+          throw new AccessConfigError(`${where}: "committer.email" is not an email address.`);
+        }
+        committer = { name, email };
+      }
+    }
+    const username = type === 'github-app' ? 'x-access-token' : (raw.username ?? 'x-access-token');
     if (typeof username !== 'string' || !/^[\w.@-]{1,64}$/.test(username)) {
       throw new AccessConfigError(`${where}: "username" is not a valid user name.`);
     }
-    const hosts = hostRules(raw.hosts, `${where}, "hosts"`, false);
-    if (hosts.length === 0) throw new AccessConfigError(`${where}: "hosts" is empty.`);
+    const hosts =
+      type === 'signing'
+        ? []
+        : hostRules(
+            raw.hosts ?? (type === 'github-app' ? githubAppHosts : undefined),
+            `${where}, "hosts"`,
+            false,
+          );
+    if (hosts.length === 0 && type !== 'signing') {
+      throw new AccessConfigError(`${where}: "hosts" is empty.`);
+    }
     const knownHosts = raw.knownHosts ?? [];
     if (
       !Array.isArray(knownHosts) ||
@@ -158,7 +224,7 @@ export function readAccessConfig(
         `${where}: "knownHosts" must be a list of known_hosts lines, such as the output of ssh-keyscan.`,
       );
     }
-    if (raw.type === 'ssh-key') {
+    if (type === 'ssh-key') {
       const listed = (hostPort: string) =>
         knownHosts.some((line: string) =>
           line.split(' ')[0]!.split(',').includes(knownHostsName(hostPort)),
@@ -174,7 +240,17 @@ export function readAccessConfig(
     const hidden = raw.hidden ?? false;
     if (typeof hidden !== 'boolean')
       throw new AccessConfigError(`${where}: "hidden" must be true or false.`);
-    return { name, type: raw.type, file, username, hosts, knownHosts, hidden };
+    return {
+      name,
+      type,
+      file,
+      username,
+      hosts,
+      knownHosts,
+      hidden,
+      ...(app ? { app } : {}),
+      ...(committer ? { committer } : {}),
+    };
   });
   return { allowedHosts, credentials };
 }

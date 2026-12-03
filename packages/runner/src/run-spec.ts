@@ -1,6 +1,7 @@
 import { prefixedIdPattern } from '@chat-explorer/shared/ids.js';
 import { claudeModels } from '@chat-explorer/shared/models.js';
 import {
+  credentialTypeLabels,
   isHostPort,
   maxAllowedHosts,
   maxCredentials,
@@ -48,6 +49,13 @@ export function checkedAccess(network: ForkNetwork, config: RunnerConfig) {
         `The credential "${name}" is not in this runner's config. Add it under coding.credentials in ${config.path} and restart the daemon.`,
       ),
   );
+  for (const type of ['github-app', 'signing'] as const) {
+    if (credentials.filter((credential) => credential.type === type).length > 1) {
+      refuse(
+        `A fork can use one ${credentialTypeLabels[type]} at a time. Untick all but one under Credentials in its settings.`,
+      );
+    }
+  }
   const requested = networkHosts({ hosts, registries });
   const ceilingRules = (hostPort: string) =>
     ceiling?.filter((rule) => matchesRule(rule, hostPort)) ?? [];

@@ -11,7 +11,7 @@ export const imageRepository = 'chat-explorer-claude';
 export const versionLabel = 'chat-explorer.claude-code-version';
 // Raised whenever the Dockerfile below changes, so an image built from an older one is rebuilt.
 export const recipeLabel = 'chat-explorer.image-recipe';
-export const imageRecipe = '3';
+export const imageRecipe = '4';
 
 // The tools a coding fork works with. Installed before Claude Code, so a new Claude Code version
 // reuses this layer from the build cache. apt checks the packages against Debian's signing keys;
@@ -22,6 +22,7 @@ const codingPackages = [
   'curl',
   'fonts-liberation',
   'g++',
+  'gh',
   'git',
   'jq',
   'make',
@@ -40,12 +41,26 @@ export const pnpmVersion = '10.4.1';
 // variable (see packages/ui/playwright.config.ts).
 export const chromePath = '/usr/bin/chromium';
 
+// gh reads a token only from its environment, which can't change in a running container. This
+// wrapper reads the GitHub App token the runner keeps fresh in the credentials folder (see
+// credential-files.ts), unless GH_TOKEN is set.
+const ghWrapper = [
+  '#!/bin/sh',
+  'if [ -z "$GH_TOKEN" ] && [ -r /credentials/github-token ]; then',
+  '  GH_TOKEN=$(cat /credentials/github-token)',
+  '  export GH_TOKEN',
+  'fi',
+  'exec /usr/bin/gh "$@"',
+];
+
 // The image a fork's engine runs in: Claude Code at the version the user has, as an unprivileged
 // user, with the tools for coding. The updater is off: the container is thrown away and could not
 // reach the download hosts.
 export const claudeDockerfile = (version: string) => `FROM ${baseImage}
 RUN apt-get update && apt-get install --yes --no-install-recommends ${codingPackages.join(' ')} \
   && rm -rf /var/lib/apt/lists/* && useradd --create-home agent
+RUN printf '%s\\n' ${ghWrapper.map((line) => `'${line}'`).join(' ')} > /usr/local/bin/gh \
+  && chmod 755 /usr/local/bin/gh
 RUN npm install -g pnpm@${pnpmVersion}
 RUN npm install -g @anthropic-ai/claude-code@${version}
 USER agent
