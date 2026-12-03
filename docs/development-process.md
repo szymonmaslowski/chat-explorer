@@ -22,13 +22,13 @@ Then turn on auto-merge with `gh pr merge --auto --merge`. Use merge commits: th
 
 ## 3. CI
 
-`.github/workflows/ci.yml` runs on every pull request and every push to `main`, on Ubuntu:
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`, on Ubuntu. Three jobs start at once, each after `pnpm install --frozen-lockfile`:
 
-- `pnpm install --frozen-lockfile`
-- `pnpm build`
-- `pnpm typecheck`
-- `pnpm test`, with `CHAT_EXPLORER_DOCKER_TESTS=0`
-- `pnpm --filter ui test:e2e`
+- **typecheck:** `pnpm typecheck`
+- **unit-tests:** `pnpm test`, with `CHAT_EXPLORER_DOCKER_TESTS=0`
+- **e2e:** `pnpm build`, then `pnpm --filter ui test:e2e`
+
+Typecheck and unit tests read the TypeScript sources, so they don't need the build. A fourth job, **checks**, waits for the three and passes only if all of them succeeded. It's the one check the ruleset requires, so adding or renaming a job doesn't touch the ruleset.
 
 CI doesn't cover two things:
 

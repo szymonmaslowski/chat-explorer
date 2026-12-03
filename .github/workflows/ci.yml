@@ -1,4 +1,6 @@
-# Checks every pull request and every push to main. The ruleset on main requires the `checks` job.
+# Checks every pull request and every push to main. The ruleset on main requires the `checks` job,
+# which passes only when every other job passed. Typecheck and unit tests read the TypeScript
+# sources, so they don't wait for a build: all three jobs start at once.
 # Not covered here: the runner's Docker security checklist (it expects Docker Desktop) and the
 # read-aloud e2e tests (they need macOS speech). See docs/development-process.md.
 name: CI
@@ -17,28 +19,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  checks:
+  typecheck:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       CHAT_EXPLORER_DOCKER_TESTS: '0'
     steps:
       - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm build
-
-      - run: pnpm typecheck
-
+      - uses: ./.github/actions/setup
       - run: pnpm test
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm build
 
       # Ubuntu runners ship Google Chrome, which the Playwright config uses.
       - run: pnpm --filter ui test:e2e
@@ -51,3 +56,20 @@ jobs:
             packages/ui/playwright-report
             packages/ui/test-results
           retention-days: 7
+
+  # The one check the ruleset requires. It runs even when a job fails, and fails unless every job
+  # succeeded: a cancelled or skipped job doesn't count as a pass.
+  checks:
+    if: always()
+    needs: [typecheck, unit-tests, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
