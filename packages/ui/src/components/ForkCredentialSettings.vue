@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { credentialNamePattern, maxCredentials } from '@shared/network';
+import { credentialNamePattern, credentialTypeLabels, maxCredentials } from '@shared/network';
 import type { CapabilitiesReport, Fork } from '@shared/types';
 import { computed, ref } from 'vue';
 import { api } from '../api';
@@ -12,6 +12,13 @@ const saving = ref(false);
 const typedName = ref('');
 
 const offered = computed(() => props.report?.capabilities.credentials ?? []);
+
+// A signing key reaches no host, so it is named without any.
+function credentialKind(credential: (typeof offered.value)[number]) {
+  const kind = credentialTypeLabels[credential.type];
+  if (credential.type === 'signing') return kind;
+  return `${kind} for ${credential.hosts.join(', ') || 'hidden hosts'}`;
+}
 // Picked names the report doesn't list: credentials the runner keeps hidden.
 const hiddenPicked = computed(() =>
   props.fork.network.credentials.filter(
@@ -56,8 +63,7 @@ async function addTyped() {
           :disabled="saving"
           @change="setCredential(credential.name, ($event.target as HTMLInputElement).checked)"
         />
-        {{ credential.name }} ({{ credential.type === 'token' ? 'token' : 'SSH key' }} for
-        {{ credential.hosts.join(', ') || 'hidden hosts' }})
+        {{ credential.name }} ({{ credentialKind(credential) }})
       </label>
       <label v-for="name in hiddenPicked" :key="name">
         <input

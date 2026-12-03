@@ -1,5 +1,5 @@
 import type { ClaudeModel } from './models.js';
-import type { ForkNetwork } from './network.js';
+import type { CredentialType, ForkNetwork } from './network.js';
 import type { ActionRequest, AutonomousArea } from './requests.js';
 
 export type Role = 'user' | 'assistant';
@@ -261,7 +261,7 @@ export interface RunnerCapabilities {
   allowedHosts: string[] | null;
   // Of those, the ones allowed on the user's own network.
   privateHosts: string[];
-  credentials: { name: string; type: 'token' | 'ssh-key'; hosts: string[] }[];
+  credentials: { name: string; type: CredentialType; hosts: string[] }[];
   limits: {
     memory: string;
     cpus: number | null;

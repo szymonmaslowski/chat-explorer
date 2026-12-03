@@ -247,6 +247,8 @@ test("offers a coding fork the runner's credentials and hosts, and restarts its 
       privateHosts: [],
       credentials: [
         { name: 'GitHub token', type: 'token', hosts: ['github.com:443', 'api.github.com:443'] },
+        { name: 'Forks App', type: 'github-app', hosts: ['github.com:443', 'api.github.com:443'] },
+        { name: 'Signing', type: 'signing', hosts: [] },
       ],
       limits: { memory: '6656m', cpus: null, processes: 512, workspaceLimitGb: 10 },
       configHash: 'abc',
@@ -271,6 +273,10 @@ test("offers a coding fork the runner's credentials and hosts, and restarts its 
     'Not allowed by this runner, unless it keeps them hidden: github.com:443',
   );
 
+  await expect(forkSettings).toContainText(
+    'Forks App (GitHub App for github.com:443, api.github.com:443)',
+  );
+  await expect(forkSettings).toContainText('Signing (commit signing key)');
   await forkSettings.getByRole('checkbox', { name: /GitHub token/ }).check();
   await expect.poll(network).toMatchObject({ credentials: ['GitHub token'] });
   await expect(forkSettings.getByRole('note')).toContainText(
