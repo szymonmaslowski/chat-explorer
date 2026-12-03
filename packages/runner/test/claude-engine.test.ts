@@ -190,7 +190,15 @@ describe('starting Claude Code in Docker', () => {
     expect(dockerfile).toContain('DISABLE_AUTOUPDATER=1');
     expect(dockerfile).toMatch(/apt-get install .*\bgit\b.*\bopenssh-client\b/);
     expect(dockerfile.indexOf('apt-get install')).toBeLessThan(dockerfile.indexOf('claude-code@'));
-    expect(dockerfile).toContain('chat-explorer.image-recipe="3"');
+    expect(dockerfile).toContain('chat-explorer.image-recipe="4"');
+  });
+
+  it("has gh, which reads the GitHub App's token the runner keeps fresh", () => {
+    const dockerfile = claudeDockerfile('2.1.319');
+    expect(dockerfile).toMatch(/apt-get install .*\bgh\b/);
+    expect(dockerfile).toContain('> /usr/local/bin/gh');
+    expect(dockerfile).toContain('GH_TOKEN=$(cat /credentials/github-token)');
+    expect(dockerfile).toContain('exec /usr/bin/gh "$@"');
   });
 
   it('has pnpm and a browser for end-to-end tests, before Claude Code so a new version reuses the layers', () => {
