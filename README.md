@@ -216,7 +216,7 @@ Git uses them by itself: a token over HTTPS through a credential helper (sent as
 
 A `github-app` credential holds a GitHub App's private key, with its `appId` and `installationId`. The key stays with the runner: a container gets an installation token that the runner replaces every 30 minutes, used by git over HTTPS and by `gh`. A `signing` credential holds an SSH key that signs every commit and tag, with an optional `committer` name and email; without one, commits are unsigned. A fork can use one of each. [docs/runner-github-credential.md](docs/runner-github-credential.md) sets both up for GitHub.
 
-To let forks push branches to GitHub, follow [docs/runner-github-credential.md](docs/runner-github-credential.md): a deploy key for one repository, and a ruleset that keeps forks off `main`.
+To let forks push branches and open pull requests on GitHub, follow [docs/runner-github-credential.md](docs/runner-github-credential.md): a GitHub App for one repository, and optionally a key that signs their commits.
 
 **Restart container.** A new credential or host key reaches a fork's container when it starts. The **Restart container** button in the fork's settings lets the current container go once no answer is running; the next message starts a fresh one and the conversation continues. Anything running in the old one, such as a dev server, stops.
 
