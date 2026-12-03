@@ -1,13 +1,40 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { differences, formatLine, rulesetPlan } from './github-settings-diff.mjs';
 
 const text = (lines) => lines.map((line) => formatLine(line));
 
-const wantedMain = JSON.parse(
-  readFileSync(new URL('../.github/settings/rulesets/main.json', import.meta.url), 'utf8'),
-);
+// A ruleset as a file in .github/settings would hold it. Kept here rather than read from the real
+// file, so a change to the repository's settings never needs a change to these tests.
+const wantedMain = {
+  name: 'main',
+  target: 'branch',
+  enforcement: 'active',
+  conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
+  bypass_actors: [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'pull_request' }],
+  rules: [
+    { type: 'deletion' },
+    { type: 'non_fast_forward' },
+    {
+      type: 'pull_request',
+      parameters: {
+        required_approving_review_count: 1,
+        dismiss_stale_reviews_on_push: true,
+        require_code_owner_review: true,
+        require_last_push_approval: true,
+        required_review_thread_resolution: true,
+        allowed_merge_methods: ['merge'],
+      },
+    },
+    {
+      type: 'required_status_checks',
+      parameters: {
+        strict_required_status_checks_policy: false,
+        required_status_checks: [{ context: 'checks', integration_id: 15368 }],
+      },
+    },
+  ],
+};
 
 // Shaped like GitHub's answer to GET /repos/{owner}/{repo}/rulesets/{id}: extra fields, defaults
 // the file leaves out, and lists in another order.
@@ -36,10 +63,10 @@ function liveMain() {
       {
         type: 'pull_request',
         parameters: {
-          required_approving_review_count: 0,
+          required_approving_review_count: 1,
           dismiss_stale_reviews_on_push: true,
-          require_code_owner_review: false,
-          require_last_push_approval: false,
+          require_code_owner_review: true,
+          require_last_push_approval: true,
           required_review_thread_resolution: true,
           allowed_merge_methods: ['merge'],
           required_reviewers: [],
