@@ -1,0 +1,14 @@
+# Changes to these paths need the owner's review. They decide how code reaches main and what a
+# coding fork's container may do.
+/.github/                         @szymonmaslowski
+/scripts/github-settings.mjs      @szymonmaslowski
+/AGENTS.md                        @szymonmaslowski
+/CLAUDE.md                        @szymonmaslowski
+/docs/development-process.md      @szymonmaslowski
+/packages/runner/src/egress.ts           @szymonmaslowski
+/packages/runner/src/access-config.ts    @szymonmaslowski
+/packages/runner/src/runner-config.ts    @szymonmaslowski
+/packages/runner/src/credential-files.ts @szymonmaslowski
+/packages/runner/src/run-spec.ts         @szymonmaslowski
+/packages/runner/src/claude-image.ts     @szymonmaslowski
+/packages/runner/src/claude-engine.ts    @szymonmaslowski
