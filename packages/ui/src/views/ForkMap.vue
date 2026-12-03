@@ -8,15 +8,16 @@ import BoardCard from '../components/BoardCard.vue';
 import ForkBoard from '../components/ForkBoard.vue';
 import MapToolbar from '../components/MapToolbar.vue';
 import {
+  archivedForkIds,
+  graphForkIds,
   readArchivedOnly,
   readMapView,
   storeArchivedOnly,
   storeMapView,
-  withAncestors,
   type MapView,
 } from '../lib/board';
 import ExplorationHeader from '../components/ExplorationHeader.vue';
-import { archivingFork, forkLineage, forkTitle } from '../lib/conversation';
+import { forkLineage, forkTitle } from '../lib/conversation';
 import { awaitsAnswer, strongestAttention } from '../lib/read-state';
 import { openExploration } from '../stores/exploration';
 import { explorationIndex } from '../stores/exploration-index';
@@ -38,15 +39,8 @@ const siblingGap = 14;
 const padding = 16;
 
 const state = computed(() => openExploration(props.explorationId));
-const archivedForks = computed(
-  () =>
-    new Set(
-      [...state.value.forks.values()]
-        .filter((fork) => archivingFork(fork, state.value.forks))
-        .map((fork) => fork.id),
-    ),
-);
-// Only the archived forks, with the forks above them. Shown from the start when the map opens
+const archivedForks = computed(() => archivedForkIds(state.value.forks));
+// Only the archived forks, with the live forks above them. Shown from the start when the map opens
 // from an archived fork, so it is not missing, unless this device chose otherwise.
 const chosenArchivedOnly = ref<boolean | null>(readArchivedOnly(props.explorationId) ? true : null);
 const showArchived = computed({
@@ -89,12 +83,8 @@ const forkUrl = (fork: Fork) =>
   fork.parentForkId ? `/e/${props.explorationId}/f/${fork.id}` : `/e/${props.explorationId}`;
 
 const layout = computed(() => {
-  const shownIds = showArchived.value
-    ? withAncestors(state.value.forks, archivedForks.value)
-    : null;
-  const shownForks = [...state.value.forks.values()].filter((fork) =>
-    shownIds ? shownIds.has(fork.id) : !archivedForks.value.has(fork.id),
-  );
+  const shownIds = graphForkIds(state.value.forks, showArchived.value);
+  const shownForks = [...state.value.forks.values()].filter((fork) => shownIds.has(fork.id));
   const childrenOf = new Map<string | null, Fork[]>();
   for (const fork of shownForks) {
     childrenOf.set(fork.parentForkId, [...(childrenOf.get(fork.parentForkId) ?? []), fork]);

@@ -2,8 +2,7 @@
 import type { BoardColumn, Fork } from '@shared/types';
 import { computed, nextTick, ref } from 'vue';
 import { api, ApiError } from '../api';
-import { boardLayout, dropAnchor } from '../lib/board';
-import { archivingFork } from '../lib/conversation';
+import { archivedForkIds, boardLayout, dropAnchor } from '../lib/board';
 import { offline } from '../lib/online';
 import { awaitsAnswer } from '../lib/read-state';
 import { openExploration } from '../stores/exploration';
@@ -20,14 +19,7 @@ const props = defineProps<{
 
 const state = computed(() => openExploration(props.explorationId));
 const columns = computed(() => state.value.exploration?.boardColumns ?? []);
-const archivedIds = computed(
-  () =>
-    new Set(
-      [...state.value.forks.values()]
-        .filter((fork) => archivingFork(fork, state.value.forks))
-        .map((fork) => fork.id),
-    ),
-);
+const archivedIds = computed(() => archivedForkIds(state.value.forks));
 const layout = computed(() =>
   boardLayout(state.value.forks.values(), columns.value, archivedIds.value, props.archivedOnly),
 );

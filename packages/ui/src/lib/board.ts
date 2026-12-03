@@ -38,9 +38,28 @@ export function storeArchivedOnly(explorationId: string, shown: boolean) {
   } catch {}
 }
 
-// What the graph shows when only archived forks are wanted: those forks, plus every fork above
-// them, so each archived fork still hangs from its parent.
-export function withAncestors(forks: Map<string, Fork>, ids: Set<string>) {
+// The forks archived themselves. Archiving never reaches the forks above or below one.
+export function archivedForkIds(forks: Map<string, Fork>) {
+  return new Set(
+    [...forks.values()].filter((fork) => fork.archivedAt !== null).map((fork) => fork.id),
+  );
+}
+
+// What the graph shows: the forks of the chosen state, archived or not, plus every fork above
+// them of the other state, so each one still hangs from its parent and no branch is cut.
+export function graphForkIds(forks: Map<string, Fork>, archivedOnly: boolean) {
+  const archived = archivedForkIds(forks);
+  const wanted = new Set(
+    [...forks.values()]
+      .filter((fork) =>
+        fork.parentForkId === null ? !archivedOnly : archived.has(fork.id) === archivedOnly,
+      )
+      .map((fork) => fork.id),
+  );
+  return withAncestors(forks, wanted);
+}
+
+function withAncestors(forks: Map<string, Fork>, ids: Set<string>) {
   const shown = new Set(ids);
   for (const id of ids) {
     let parentId = forks.get(id)?.parentForkId ?? null;
