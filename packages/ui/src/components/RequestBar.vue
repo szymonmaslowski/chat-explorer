@@ -57,8 +57,8 @@ const lineOf = (request: ActionRequest) => {
 
 <style scoped>
 .request-bar {
-  margin: 0 0 0.4rem;
-  padding: 0.35rem 0.6rem;
+  margin: 0 0 0.3rem;
+  padding: 0.1rem 0.5rem;
   border-radius: var(--radius);
   background: var(--caution);
   color: var(--on-caution);
@@ -76,6 +76,13 @@ button {
   background: none;
   color: inherit;
   padding: 0.1rem 0.2rem;
+}
+
+/* Lower than the page's usual touch size: the whole bar is the target, and it sits over the text. */
+@media (pointer: coarse) {
+  button {
+    min-height: 2rem;
+  }
 }
 
 .jump {
