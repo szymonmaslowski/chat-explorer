@@ -44,7 +44,9 @@ test("approves a fork the coordinator requested, with the user's edit", async ({
   const card = page.locator('.request-card.waiting');
   await expect(card).toContainText('Start a new fork "Settings page"');
   const bar = page.locator('.request-bar');
-  await expect(bar).toContainText('1 request waiting');
+  // The card is on screen, so the bar that leads to it stays away.
+  await expect(card).toBeInViewport();
+  await expect(bar).toHaveCount(0);
 
   await card.getByRole('button', { name: 'Show and edit the details' }).click();
   await card.getByLabel("Brief: the fork's first message").fill('Build a smaller settings page.');
