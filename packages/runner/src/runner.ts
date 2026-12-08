@@ -244,7 +244,7 @@ class ForkWorker {
           this.timings.diskCheckMs,
         );
       }
-      await engine.ready?.();
+      await engine.ready?.(spec);
       const engineRun = engine.start(spec);
       this.engineRun = engineRun;
       this.exited = new Promise((resolve) =>

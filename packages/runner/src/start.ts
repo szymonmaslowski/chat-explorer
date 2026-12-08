@@ -156,6 +156,7 @@ export async function startRunner(options: StartRunnerOptions) {
       codingLimits,
       oauthToken: () => readClaudeToken(options.runnerPath),
       githubToken: (name) => githubTokens.token(name),
+      ensureGitHubTokens: (names) => githubTokens.ensure(names),
     }),
     runnerId: `${hostname()}-${process.pid}`,
     toolsUrl: toolsUrl(options.toolsPort),

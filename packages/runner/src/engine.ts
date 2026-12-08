@@ -58,6 +58,7 @@ export interface Engine {
   // A single answer without tools or a session, for small jobs like naming a note.
   complete(prompt: string): Promise<string>;
   // Brings back what the engine's containers go out through, if it stopped since the runner
-  // started. Awaited before each start and completion.
-  ready?(): Promise<void>;
+  // started, and, given the run about to start, gets what its credentials need. Awaited before each
+  // start and completion.
+  ready?(spec?: EngineRunSpec): Promise<void>;
 }

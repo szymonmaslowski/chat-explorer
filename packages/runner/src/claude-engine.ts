@@ -45,6 +45,8 @@ export interface ClaudeEngineOptions extends ClaudeEnginePaths {
   oauthToken: () => string;
   // The current token of each GitHub App credential, for the containers that use one.
   githubToken?: TokenSource;
+  // Gets a token for these GitHub App credentials when they have none fit to use.
+  ensureGitHubTokens?: (names: string[]) => Promise<void>;
 }
 
 const containerHome = '/home/agent';
@@ -70,7 +72,10 @@ export const forkFolders = (
 
 const chatLimits: ContainerLimits = { memory: '2g', processes: 256, cpus: 2 };
 
-type ContainerOptions = Omit<ClaudeEngineOptions, 'oauthToken' | 'toolsPort' | 'githubToken'>;
+type ContainerOptions = Omit<
+  ClaudeEngineOptions,
+  'oauthToken' | 'toolsPort' | 'githubToken' | 'ensureGitHubTokens'
+>;
 
 // The one `docker run` template: only these flags, filled from checked values. Nothing from a job
 // is passed through as a flag. The work folder appears at the same absolute path inside, so Claude
@@ -250,14 +255,17 @@ export function claudeCodeEngine(options: ClaudeEngineOptions): Engine {
   // Shared by runs that start together, so they never both create the proxy.
   let egressCheck: Promise<void> | null = null;
   return {
-    ready() {
+    async ready(spec) {
       egressCheck ??= keepEgressRunning({
         image: options.image(),
         port: options.port,
         toolsPort: options.toolsPort,
         egressPath: options.egressPath,
       }).finally(() => (egressCheck = null));
-      return egressCheck;
+      await egressCheck;
+      if (spec?.coding) {
+        await options.ensureGitHubTokens?.(spec.credentials.map((credential) => credential.name));
+      }
     },
     complete(prompt) {
       return new Promise((resolve, reject) => {
