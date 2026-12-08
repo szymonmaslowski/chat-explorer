@@ -222,9 +222,14 @@ html.image-viewer-open {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  white-space: nowrap;
   border-color: transparent;
   background: transparent;
   text-align: left;
+}
+
+.drop-down-menu :where([role='menuitem'] > svg) {
+  flex: none;
 }
 
 /* Named for screen readers and tests, not shown. */

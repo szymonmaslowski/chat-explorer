@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { Fork } from '@shared/types';
-import { computed } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api';
 import { useCopied } from '../composables/useCopied';
 import { useLayout, type LayoutPage } from '../composables/useLayout';
+import { usePopover } from '../composables/usePopover';
 import { forkLineage, forkTitle } from '../lib/conversation';
 import { awaitsAnswer } from '../lib/read-state';
 import type { ExplorationState } from '../stores/exploration';
@@ -14,7 +15,6 @@ import OutboxFailures from './OutboxFailures.vue';
 import SessionStatusBar from './SessionStatusBar.vue';
 import ThemeSwitch from './ThemeSwitch.vue';
 import { notOffline, offline } from '../lib/online';
-import { usePopover } from '../composables/usePopover';
 
 // With a fork, the title is the fork's, under the path to it: the chat, then the forks above it.
 // Beside the main column, as `side`, the status and theme stay with the main column's header.
@@ -63,12 +63,48 @@ const runnerFork = computed(() => {
   };
 });
 
-// A fork's actions sit in one menu, so its name gets the whole width and the header stays short
-// on a phone. The `actions` slot gets `close`, for items that should shut the menu once picked.
+// A fork's own actions sit in one menu, so its name gets the whole width and the header stays
+// short on a phone. The `actions` slot gets `close`, for items that should shut the menu once
+// picked. Focus goes to the first item on opening and back to the button on closing, so the menu
+// works from the keyboard.
 const { open: actionsOpen, closeOnEscape } = usePopover('actionsRoot');
-const closeActions = () => (actionsOpen.value = false);
-// With a fork, the chat's settings and the theme join its menu too, so the bar above fits one line.
-const actionsMenu = computed(() => Boolean(props.fork && props.state.exploration));
+const actionsButton = ref<HTMLButtonElement | null>(null);
+const actionsMenu = ref<HTMLElement | null>(null);
+const menuItems = () => [
+  ...(actionsMenu.value?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []),
+];
+
+watch(actionsOpen, async (isOpen) => {
+  if (!isOpen) return;
+  await nextTick();
+  menuItems()[0]?.focus();
+});
+
+function closeActions() {
+  actionsOpen.value = false;
+  actionsButton.value?.focus();
+}
+
+function closeActionsOnEscape(event: KeyboardEvent) {
+  if (!actionsOpen.value) return;
+  closeOnEscape(event);
+  actionsButton.value?.focus();
+}
+
+function moveFocus(step: number) {
+  const items = menuItems();
+  const current = items.indexOf(document.activeElement as HTMLElement);
+  items[(current + step + items.length) % items.length]?.focus();
+}
+
+// Tabbing out of the menu closes it, as a tap outside does.
+function closeActionsOnFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget;
+  if (next instanceof Node && !actionsMenu.value?.parentElement?.contains(next)) {
+    actionsOpen.value = false;
+  }
+}
+
 const { copied, copy } = useCopied();
 
 const chatTitle = computed(() => props.state.exploration?.title || 'Untitled chat');
@@ -106,7 +142,7 @@ const forksBetween = computed(() =>
           :has-queued="state.queuedSubmissions.size > 0"
         />
         <button
-          v-if="state.exploration && !actionsMenu"
+          v-if="state.exploration"
           type="button"
           class="icon-button"
           :aria-pressed="onSettings"
@@ -116,7 +152,7 @@ const forksBetween = computed(() =>
         >
           <MediaIcon name="settings" />
         </button>
-        <ThemeSwitch v-if="!actionsMenu" />
+        <ThemeSwitch />
       </div>
     </div>
     <template v-if="state.exploration">
@@ -140,8 +176,15 @@ const forksBetween = computed(() =>
           </h1>
           <slot name="title-badge" />
         </div>
-        <div v-if="fork" ref="actionsRoot" class="fork-actions" @keydown.escape="closeOnEscape">
+        <div
+          v-if="fork"
+          ref="actionsRoot"
+          class="fork-actions"
+          @keydown.escape="closeActionsOnEscape"
+          @focusout="closeActionsOnFocusOut"
+        >
           <button
+            ref="actionsButton"
             type="button"
             class="icon-button"
             aria-haspopup="menu"
@@ -152,7 +195,15 @@ const forksBetween = computed(() =>
           >
             <MediaIcon name="more" />
           </button>
-          <div v-if="actionsOpen" class="drop-down-menu" role="menu" aria-label="Fork actions">
+          <div
+            v-if="actionsOpen"
+            ref="actionsMenu"
+            class="drop-down-menu"
+            role="menu"
+            aria-label="Fork actions"
+            @keydown.down.prevent="moveFocus(1)"
+            @keydown.up.prevent="moveFocus(-1)"
+          >
             <button
               type="button"
               role="menuitem"
@@ -167,16 +218,6 @@ const forksBetween = computed(() =>
               </span>
             </button>
             <slot name="actions" :close="closeActions" />
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              :aria-checked="onSettings"
-              title="Chat settings"
-              @click="(closeActions(), toggleSettings())"
-            >
-              <MediaIcon name="settings" />Chat settings
-            </button>
-            <ThemeSwitch menu-item />
           </div>
         </div>
       </div>
