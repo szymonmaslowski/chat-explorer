@@ -397,6 +397,8 @@ function onKeydown(event: KeyboardEvent) {
   padding: 0.75rem 0 1rem;
   border-top: 1px solid var(--border);
   display: grid;
+  /* One column no wider than the screen, whatever sits above the reply box. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
 }
 
@@ -472,11 +474,12 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 /* Attachments on the left, the summary on the right, next to the reply box below. Either takes
-   the whole row when alone. */
+   the whole row when alone, and on a narrow screen the summary wraps under the attachments. */
 .above-reply {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
-  gap: 0.75rem;
+  gap: 0.4rem 0.75rem;
 }
 
 .show-text {

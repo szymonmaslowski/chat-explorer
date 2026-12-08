@@ -54,6 +54,8 @@ const imageViewer = useImageViewer();
   display: flex;
   align-items: center;
   gap: 0.4rem;
+  /* A long name is cut short rather than widening the row. */
+  min-width: 0;
   max-width: 100%;
   padding: 0.2rem 0.25rem 0.2rem 0.3rem;
   border: 1px solid var(--border);
