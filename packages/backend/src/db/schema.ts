@@ -528,4 +528,15 @@ export const migrations = [
   -- The user's edits on a waiting card, as JSON, so a reload or another device shows them.
   ALTER TABLE action_requests ADD COLUMN draft TEXT;
   `,
+  `
+  -- A fork's Brief: what it handles, its current goal and where it stands, written by its Claude.
+  -- covers_message_id is the fork's newest message when it was written, so a reader can tell how
+  -- much of the fork it describes. A fork with no Brief has no row.
+  CREATE TABLE fork_briefs (
+    fork_id TEXT PRIMARY KEY REFERENCES forks (id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    covers_message_id TEXT
+  );
+  `,
 ];
