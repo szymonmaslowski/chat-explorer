@@ -17,6 +17,7 @@ import {
   type CoordinationTool,
   type RequestToolArgs,
 } from './request-tools.js';
+import { setBriefDescription } from '@chat-explorer/shared/brief.js';
 import {
   readNotesDescription,
   readNotesLimit,
@@ -81,6 +82,15 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
     tool(({ summary }: { summary: string }) =>
       store.updateForkSummary({ forkId: job.forkId, summary }),
     ),
+  );
+
+  server.registerTool(
+    'set_brief',
+    {
+      description: setBriefDescription,
+      inputSchema: { text: z.string().min(1) },
+    },
+    tool(({ text }: { text: string }) => store.setForkBrief({ forkId: job.forkId, text })),
   );
 
   server.registerTool(

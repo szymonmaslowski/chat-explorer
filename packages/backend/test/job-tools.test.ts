@@ -70,6 +70,34 @@ describe('job tools', () => {
     );
   });
 
+  it("writes the fork's own Brief with no card, marked by the daemon, not by the caller", async () => {
+    const { connect, call, lease, store, clock, explorationId, mainForkId, question } =
+      await setup();
+    const client = await connect(lease.toolsToken);
+    clock.now = 5_000_000;
+    const written = await call(client, 'set_brief', {
+      text: 'Builds the Brief slice.',
+      coversMessageId: 'msg_made_up',
+      updatedAt: 1,
+      forkId: 'fork_other',
+    });
+    expect(written).toEqual({
+      isError: false,
+      value: { forkId: mainForkId, length: 'Builds the Brief slice.'.length },
+    });
+    expect(store.forkBrief(mainForkId)).toEqual({
+      text: 'Builds the Brief slice.',
+      updatedAt: 5_000_000,
+      coversMessageId: question.id,
+    });
+    expect(store.snapshot(explorationId).requests).toEqual([]);
+
+    const tooLong = await call(client, 'set_brief', { text: 'x'.repeat(2_010) });
+    expect(tooLong.isError).toBe(true);
+    expect(tooLong.value).toMatch(/over the limit of 2000\. Cut at least 10 characters/);
+    expect(store.forkBrief(mainForkId)!.text).toBe('Builds the Brief slice.');
+  });
+
   it('answers right away, names the fork and adds notes linked to the asking message', async () => {
     const { connect, call, lease, store, explorationId, mainForkId, question } = await setup();
     const client = await connect(lease.toolsToken);
@@ -78,6 +106,7 @@ describe('job tools', () => {
       expect.arrayContaining([
         'answer',
         'set_fork_summary',
+        'set_brief',
         'list_forks',
         'read_fork',
         'add_notes',
