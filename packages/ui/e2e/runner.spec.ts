@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, type APIRequestContext } from '@playwright/test';
-import { openChatSettings, test } from './helpers';
+import { test } from './helpers';
 
 // Plays a runner against the daemon's runner API, with the machine token the daemon made.
 function fakeRunner(request: APIRequestContext) {
@@ -72,11 +72,11 @@ test('shows what the runner does in a fork, its usage, and stops it on request',
     'Searching the web for "caching"',
     'Reading report.pdf',
   ]);
-  await openChatSettings(page);
+  await page.getByRole('button', { name: 'Chat settings' }).click();
   const forkSettings = page.getByRole('region', { name: 'This fork' });
   await expect(forkSettings).toContainText('Last turn: claude-sonnet-5-5');
   await expect(forkSettings).toContainText('Context: 84,000 tokens of 1,000,000 (8%)');
-  await openChatSettings(page);
+  await page.getByRole('button', { name: 'Chat settings' }).click();
 
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   const input = await runner.call(`${fork}/input`, {
@@ -261,7 +261,7 @@ test("offers a coding fork the runner's credentials and hosts, and restarts its 
     (await (await request.get(`/api/explorations/${explorationId}`)).json()).forks[0].network;
 
   await page.goto(`/e/${explorationId}`);
-  await openChatSettings(page);
+  await page.getByRole('button', { name: 'Chat settings' }).click();
   const forkSettings = page.getByRole('region', { name: 'This fork' });
   await expect(forkSettings).toContainText(
     'This runner allows registry.npmjs.org:443, *.githubusercontent.com:443.',
@@ -302,7 +302,7 @@ test('restarts the container of a fork with coding off, while its runner holds o
   ).json();
   const runner = fakeRunner(request);
   await page.goto(`/e/${explorationId}`);
-  await openChatSettings(page);
+  await page.getByRole('button', { name: 'Chat settings' }).click();
   const forkSettings = page.getByRole('region', { name: 'This fork' });
   const restart = forkSettings.getByRole('button', { name: 'Restart container' });
   await restart.click();

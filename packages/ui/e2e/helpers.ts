@@ -185,7 +185,7 @@ export async function selectAnswer(page: Page, paragraphIndex = 0) {
     });
 }
 
-// A fork's page keeps its actions, the chat's settings and the theme in one menu by its name.
+// A fork's page keeps the fork's own actions in one menu by its name.
 export async function forkMenu(page: Page) {
   const menu = page.getByRole('menu', { name: 'Fork actions' });
   if (!(await menu.isVisible())) {
@@ -193,8 +193,4 @@ export async function forkMenu(page: Page) {
   }
   await expect(menu).toBeVisible();
   return menu;
-}
-
-export async function openChatSettings(page: Page) {
-  await (await forkMenu(page)).getByRole('menuitemcheckbox', { name: 'Chat settings' }).click();
 }
