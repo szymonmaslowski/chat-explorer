@@ -3,17 +3,18 @@ import type { Fork } from '@shared/types';
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api';
+import { useCopied } from '../composables/useCopied';
 import { useLayout, type LayoutPage } from '../composables/useLayout';
 import { forkLineage, forkTitle } from '../lib/conversation';
 import { awaitsAnswer } from '../lib/read-state';
 import type { ExplorationState } from '../stores/exploration';
 import ConfirmButton from './ConfirmButton.vue';
-import CopyableId from './CopyableId.vue';
 import MediaIcon from './MediaIcon.vue';
 import OutboxFailures from './OutboxFailures.vue';
 import SessionStatusBar from './SessionStatusBar.vue';
 import ThemeSwitch from './ThemeSwitch.vue';
 import { notOffline, offline } from '../lib/online';
+import { usePopover } from '../composables/usePopover';
 
 // With a fork, the title is the fork's, under the path to it: the chat, then the forks above it.
 // Beside the main column, as `side`, the status and theme stay with the main column's header.
@@ -62,6 +63,14 @@ const runnerFork = computed(() => {
   };
 });
 
+// A fork's actions sit in one menu, so its name gets the whole width and the header stays short
+// on a phone. The `actions` slot gets `close`, for items that should shut the menu once picked.
+const { open: actionsOpen, closeOnEscape } = usePopover('actionsRoot');
+const closeActions = () => (actionsOpen.value = false);
+// With a fork, the chat's settings and the theme join its menu too, so the bar above fits one line.
+const actionsMenu = computed(() => Boolean(props.fork && props.state.exploration));
+const { copied, copy } = useCopied();
+
 const chatTitle = computed(() => props.state.exploration?.title || 'Untitled chat');
 const forksBetween = computed(() =>
   props.fork ? forkLineage(props.fork, props.state.forks).slice(1, -1) : [],
@@ -97,7 +106,7 @@ const forksBetween = computed(() =>
           :has-queued="state.queuedSubmissions.size > 0"
         />
         <button
-          v-if="state.exploration"
+          v-if="state.exploration && !actionsMenu"
           type="button"
           class="icon-button"
           :aria-pressed="onSettings"
@@ -107,7 +116,7 @@ const forksBetween = computed(() =>
         >
           <MediaIcon name="settings" />
         </button>
-        <ThemeSwitch />
+        <ThemeSwitch v-if="!actionsMenu" />
       </div>
     </div>
     <template v-if="state.exploration">
@@ -125,17 +134,50 @@ const forksBetween = computed(() =>
         </template>
       </p>
       <div class="title-row">
-        <div class="title-column">
-          <div class="title-group">
-            <h1 class="title" :class="{ 'fork-title': fork }">
-              {{ fork ? forkTitle(fork) : chatTitle }}
-            </h1>
-            <slot name="title-badge" />
-          </div>
-          <CopyableId v-if="fork" class="fork-id" label="ID" :id="fork.id" />
+        <div class="title-group">
+          <h1 class="title" :class="{ 'fork-title': fork }">
+            {{ fork ? forkTitle(fork) : chatTitle }}
+          </h1>
+          <slot name="title-badge" />
         </div>
-        <div v-if="$slots['title-actions']" class="title-actions">
-          <slot name="title-actions" />
+        <div v-if="fork" ref="actionsRoot" class="fork-actions" @keydown.escape="closeOnEscape">
+          <button
+            type="button"
+            class="icon-button"
+            aria-haspopup="menu"
+            :aria-expanded="actionsOpen"
+            aria-label="Fork actions"
+            title="Fork actions"
+            @click="actionsOpen = !actionsOpen"
+          >
+            <MediaIcon name="more" />
+          </button>
+          <div v-if="actionsOpen" class="drop-down-menu" role="menu" aria-label="Fork actions">
+            <button
+              type="button"
+              role="menuitem"
+              class="fork-id"
+              :title="copied ? 'Copied' : 'Copy the fork ID'"
+              @click="copy({ plain: fork.id })"
+            >
+              <MediaIcon :name="copied ? 'check' : 'copy'" />
+              <span>
+                {{ copied ? 'Copied' : 'Copy ID' }}
+                <code>{{ fork.id }}</code>
+              </span>
+            </button>
+            <slot name="actions" :close="closeActions" />
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              :aria-checked="onSettings"
+              title="Chat settings"
+              @click="(closeActions(), toggleSettings())"
+            >
+              <MediaIcon name="settings" />Chat settings
+            </button>
+            <ThemeSwitch menu-item />
+          </div>
         </div>
       </div>
     </template>
@@ -217,34 +259,15 @@ const forksBetween = computed(() =>
   color: inherit;
 }
 
-.title-actions {
-  display: flex;
+.fork-actions {
+  position: relative;
   flex: none;
-  align-items: center;
-  gap: 0.4rem;
 }
 
-/* The title and the fork's ID form one column, so the ID sits right under the name. */
-.title-column {
-  flex: 1;
-  min-width: 0;
-}
-
-.fork-id {
-  margin-top: 0.1rem;
-  font-size: 0.7rem;
-}
-
-.fork-id :deep(.icon-button) {
-  width: 1.5rem;
-  height: 1.5rem;
-  min-width: 0;
-  padding: 0;
-}
-
-.fork-id :deep(.icon-button svg) {
-  width: 0.85rem;
-  height: 0.85rem;
+.fork-id code {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
 .title-row {
@@ -261,6 +284,7 @@ const forksBetween = computed(() =>
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.15rem 0.5rem;
+  flex: 1;
   min-width: 0;
 }
 

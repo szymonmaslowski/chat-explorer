@@ -1,5 +1,11 @@
 import { expect } from '@playwright/test';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './helpers';
+import {
+  attachFakeSession,
+  deliverAndAnswer,
+  detachFakeSession,
+  openChatSettings,
+  test,
+} from './helpers';
 
 test.use({ serviceWorkers: 'allow' });
 
@@ -71,7 +77,7 @@ test('removes the offline data from settings, warning first of changes not sent'
   await context.setOffline(true);
   await page.getByPlaceholder('Reply to Claude').fill('Not sent yet');
   await page.getByRole('button', { name: 'Submit' }).click();
-  await page.getByRole('button', { name: 'Chat settings' }).click();
+  await openChatSettings(page);
   const device = page.getByRole('region', { name: 'This device' });
   await expect(device).toContainText('1 change not sent yet would be lost.');
   await context.setOffline(false);

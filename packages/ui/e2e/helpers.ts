@@ -184,3 +184,17 @@ export async function selectAnswer(page: Page, paragraphIndex = 0) {
       paragraph.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     });
 }
+
+// A fork's page keeps its actions, the chat's settings and the theme in one menu by its name.
+export async function forkMenu(page: Page) {
+  const menu = page.getByRole('menu', { name: 'Fork actions' });
+  if (!(await menu.isVisible())) {
+    await page.locator('.exploration-header').getByRole('button', { name: 'Fork actions' }).click();
+  }
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+export async function openChatSettings(page: Page) {
+  await (await forkMenu(page)).getByRole('menuitemcheckbox', { name: 'Chat settings' }).click();
+}

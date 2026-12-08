@@ -1,5 +1,11 @@
 import { expect } from '@playwright/test';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './helpers';
+import {
+  attachFakeSession,
+  deliverAndAnswer,
+  detachFakeSession,
+  openChatSettings,
+  test,
+} from './helpers';
 
 test('opens a chat on the page its settings name, and shows the fork model there', async ({
   page,
@@ -22,7 +28,7 @@ test('opens a chat on the page its settings name, and shows the fork model there
 
   const settings = page.getByRole('region', { name: 'Chat settings' });
   await expect(settings).toHaveCount(0);
-  await page.getByRole('button', { name: 'Chat settings' }).click();
+  await openChatSettings(page);
   // A page of its own, in place of the conversation and the reply box.
   await expect(page).toHaveURL(new RegExp(`/e/${explorationId}/f/fork_\\w+/settings$`));
   await expect(page.locator('.reply-bar')).toHaveCount(0);
@@ -83,7 +89,7 @@ test('opens a chat on the page its settings name, and shows the fork model there
   });
   await expect(forkSettings.getByRole('button', { name: 'Save hosts' })).toHaveCount(0);
   await settings.getByLabel('Default page').selectOption('notes');
-  await page.getByRole('button', { name: 'Chat settings' }).click();
+  await openChatSettings(page);
   await expect(page).toHaveURL(`/e/${explorationId}`);
   await expect(page.locator('.reply-bar')).toBeVisible();
 
