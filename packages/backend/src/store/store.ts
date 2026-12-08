@@ -1033,6 +1033,8 @@ export class ChatStore {
     return {
       forkId,
       summary: fork.summary,
+      // On the first page only, so paging back doesn't repeat it.
+      ...(options.before ? {} : { brief: this.forkBrief(forkId) }),
       messages,
       nextBefore: start > 0 ? path[start]!.id : null,
     };

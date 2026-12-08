@@ -213,7 +213,7 @@ export function createShim(options: ShimOptions) {
     'read_fork',
     {
       description:
-        "Read a fork's path from the root to its newest message. Answer a fork only from this path.",
+        "Read a fork's path from the root to its newest message, with its Brief (null when it has none). Answer a fork only from this path.",
       inputSchema: {
         forkId: z.string(),
         limit: z.number().int().positive().optional().describe('Return only the newest messages'),

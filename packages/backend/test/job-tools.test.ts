@@ -281,6 +281,32 @@ describe('job tools', () => {
     expect(earlier.value.nextBefore).toBeNull();
   });
 
+  it("adds the fork's Brief to the first page only, and null when it has none", async () => {
+    const { connect, call, lease, store, clock, mainForkId, question } = await setup();
+    const client = await connect(lease.toolsToken);
+    const without = await call(client, 'read_fork', { forkId: mainForkId, limit: 1 });
+    expect(without.value.brief).toBeNull();
+
+    clock.now = 6_000_000;
+    store.setForkBrief({ forkId: mainForkId, text: 'Where it stands.' });
+    const first = await call(client, 'read_fork', { forkId: mainForkId, limit: 1 });
+    expect(first.value.brief).toEqual({
+      text: 'Where it stands.',
+      updatedAt: 6_000_000,
+      coversMessageId: question.id,
+    });
+    expect(first.value.messages.map((message: { text: string }) => message.text)).toEqual([
+      'Note this down',
+    ]);
+    const older = await call(client, 'read_fork', {
+      forkId: mainForkId,
+      limit: 1,
+      before: first.value.nextBefore,
+    });
+    expect(older.value).not.toHaveProperty('brief');
+    expect(older.value.messages).toHaveLength(1);
+  });
+
   it('reads longer messages on request, in pages that stay within a tool result', async () => {
     const { connect, call, lease, mainForkId } = await setup();
     const client = await connect(lease.toolsToken);

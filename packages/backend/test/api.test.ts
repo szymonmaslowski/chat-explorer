@@ -241,6 +241,22 @@ describe('internal API', () => {
     });
   });
 
+  it("returns a fork's Brief with its path to the terminal, or null when it has none", async () => {
+    const { request, store, clock } = createTestApp();
+    const { mainForkId, answer } = seedConversation(store);
+    const read = async () => (await request(`/api/internal/forks/${mainForkId}`)).json();
+    expect((await read()).brief).toBeNull();
+    clock.now = 7_000_000;
+    store.setForkBrief({ forkId: mainForkId, text: 'The main thread.' });
+    const withBrief = await read();
+    expect(withBrief.brief).toEqual({
+      text: 'The main thread.',
+      updatedAt: 7_000_000,
+      coversMessageId: answer.id,
+    });
+    expect(withBrief.messages).toHaveLength(2);
+  });
+
   it('refuses writes from a detached session', async () => {
     const { request, store } = createTestApp();
     const { explorationId, mainForkId, answer } = seedConversation(store);

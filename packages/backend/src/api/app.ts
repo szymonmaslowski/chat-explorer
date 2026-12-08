@@ -858,13 +858,13 @@ export function createApp(options: AppOptions) {
   internal.get('/forks/:id', (context) => {
     const limit = context.req.query('limit');
     const maxChars = context.req.query('maxChars');
-    return context.json(
-      store.readFork(
-        context.req.param('id'),
-        limit ? Number(limit) : undefined,
-        maxChars ? Number(maxChars) : undefined,
-      ),
+    const forkId = context.req.param('id');
+    const read = store.readFork(
+      forkId,
+      limit ? Number(limit) : undefined,
+      maxChars ? Number(maxChars) : undefined,
     );
+    return context.json({ ...read, brief: store.forkBrief(forkId) });
   });
 
   internal.post('/forks/:id/messages', async (context) => {

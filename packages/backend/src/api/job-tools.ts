@@ -183,7 +183,7 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
     'read_fork',
     {
       description:
-        'Read a fork of this chat: its messages, oldest first, ending with its newest one. Pass the returned nextBefore as before to read further back. Messages longer than maxChars (2,000 by default) are cut, marked truncated.',
+        "Read a fork of this chat: its messages, oldest first, ending with its newest one. The first page also holds the fork's Brief, or null when it has none. Pass the returned nextBefore as before to read further back. Messages longer than maxChars (2,000 by default) are cut, marked truncated.",
       inputSchema: {
         forkId: z.string(),
         limit: z.number().int().min(1).max(maxPageSize).optional(),
