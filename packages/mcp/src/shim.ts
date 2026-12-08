@@ -7,6 +7,7 @@ import { createDaemonClient, DaemonError } from '@chat-explorer/shared/http.js';
 import type { Config } from '@chat-explorer/shared/config.js';
 import { DaemonStartError } from '@chat-explorer/shared/health.js';
 import type { ArrangeBoardInput, ExplorationListItem } from '@chat-explorer/shared/types.js';
+import { setBriefDescription } from '@chat-explorer/shared/brief.js';
 import { claudeModels } from '@chat-explorer/shared/models.js';
 import { registryNames } from '@chat-explorer/shared/network.js';
 import {
@@ -213,7 +214,7 @@ export function createShim(options: ShimOptions) {
     'read_fork',
     {
       description:
-        "Read a fork's path from the root to its newest message. Answer a fork only from this path.",
+        "Read a fork's path from the root to its newest message, with its Brief (null when it has none). Answer a fork only from this path.",
       inputSchema: {
         forkId: z.string(),
         limit: z.number().int().positive().optional().describe('Return only the newest messages'),
@@ -348,6 +349,23 @@ export function createShim(options: ShimOptions) {
         await request(`/api/internal/forks/${forkId}`, {
           method: 'PATCH',
           json: { shimId, summary },
+        }),
+      );
+    }),
+  );
+
+  server.registerTool(
+    'set_brief',
+    {
+      description: setBriefDescription,
+      inputSchema: { forkId: z.string(), text: z.string().min(1) },
+    },
+    tool(async ({ forkId, text }: { forkId: string; text: string }) => {
+      requireAttachment();
+      return json(
+        await request(`/api/internal/forks/${forkId}/brief`, {
+          method: 'PUT',
+          json: { shimId, text },
         }),
       );
     }),

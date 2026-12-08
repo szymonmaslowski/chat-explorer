@@ -75,6 +75,7 @@ import {
   type GroupableComment,
 } from '@chat-explorer/shared/fork-groups.js';
 import { defaultGroupName, noteForkMessage, reorderedIds } from '@chat-explorer/shared/notes.js';
+import { briefMaxLength, type ForkBrief } from '@chat-explorer/shared/brief.js';
 import { StoreError } from './errors.js';
 import { idAlphabet, idLength, withPrefix } from '@chat-explorer/shared/ids.js';
 import type { EventBus } from './event-bus.js';
@@ -725,6 +726,43 @@ export class ChatStore {
     return fork;
   }
 
+  // The Brief covers the fork up to its newest message at the time of writing; the caller passes
+  // only the text, so that mark is always the daemon's own.
+  setForkBrief(input: { forkId: string; text: string }) {
+    const fork = this.requireForkRow(input.forkId);
+    const text = input.text.trim();
+    if (text === '') throw new StoreError('invalid', 'A Brief needs some text.');
+    if (text.length > briefMaxLength) {
+      throw new StoreError(
+        'invalid',
+        `This Brief is ${text.length} characters, over the limit of ${briefMaxLength}. Cut at least ${text.length - briefMaxLength} characters and write it again.`,
+      );
+    }
+    this.db.run(
+      `INSERT INTO fork_briefs (fork_id, text, updated_at, covers_message_id) VALUES (?, ?, ?, ?)
+       ON CONFLICT (fork_id) DO UPDATE SET
+         text = excluded.text,
+         updated_at = excluded.updated_at,
+         covers_message_id = excluded.covers_message_id`,
+      fork.id,
+      text,
+      this.now(),
+      fork.tip_message_id,
+    );
+    return { forkId: fork.id, length: text.length };
+  }
+
+  forkBrief(forkId: string): ForkBrief | null {
+    this.requireForkRow(forkId);
+    const row = this.db.get<{
+      text: string;
+      updated_at: number;
+      covers_message_id: string | null;
+    }>('SELECT text, updated_at, covers_message_id FROM fork_briefs WHERE fork_id = ?', forkId);
+    if (!row) return null;
+    return { text: row.text, updatedAt: row.updated_at, coversMessageId: row.covers_message_id };
+  }
+
   forkMap(explorationId: string): ForkMapEntry[] {
     this.requireExplorationRow(explorationId);
     const runs = new Map(
@@ -995,6 +1033,8 @@ export class ChatStore {
     return {
       forkId,
       summary: fork.summary,
+      // On the first page only, so paging back doesn't repeat it.
+      ...(options.before ? {} : { brief: this.forkBrief(forkId) }),
       messages,
       nextBefore: start > 0 ? path[start]!.id : null,
     };

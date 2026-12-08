@@ -212,6 +212,7 @@ const startExplorationBody = shimBody.extend({
 const attachBody = shimBody.extend({ sessionId: z.string(), takeover: z.boolean().default(false) });
 const addMessageBody = shimBody.extend({ inReplyTo: z.string(), content: z.string().min(1) });
 const forkSummaryBody = shimBody.extend({ summary: z.string() });
+const forkBriefBody = shimBody.extend({ text: z.string() });
 const requestToolBody = shimBody.extend({
   tool: z.string(),
   args: z.record(z.string(), z.unknown()),
@@ -858,13 +859,13 @@ export function createApp(options: AppOptions) {
   internal.get('/forks/:id', (context) => {
     const limit = context.req.query('limit');
     const maxChars = context.req.query('maxChars');
-    return context.json(
-      store.readFork(
-        context.req.param('id'),
-        limit ? Number(limit) : undefined,
-        maxChars ? Number(maxChars) : undefined,
-      ),
+    const forkId = context.req.param('id');
+    const read = store.readFork(
+      forkId,
+      limit ? Number(limit) : undefined,
+      maxChars ? Number(maxChars) : undefined,
     );
+    return context.json({ ...read, brief: store.forkBrief(forkId) });
   });
 
   internal.post('/forks/:id/messages', async (context) => {
@@ -881,6 +882,13 @@ export function createApp(options: AppOptions) {
     const { shimId, summary } = forkSummaryBody.parse(await context.req.json());
     store.requireAttachedShim(store.forkExplorationId(forkId), shimId);
     return context.json(store.updateForkSummary({ forkId, summary }));
+  });
+
+  internal.put('/forks/:id/brief', async (context) => {
+    const forkId = context.req.param('id');
+    const { shimId, text } = forkBriefBody.parse(await context.req.json());
+    store.requireAttachedShim(store.forkExplorationId(forkId), shimId);
+    return context.json(store.setForkBrief({ forkId, text }));
   });
 
   // The terminal session answering the main fork asks for actions there; each waits for the
