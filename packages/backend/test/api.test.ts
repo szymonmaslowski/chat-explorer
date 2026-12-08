@@ -444,6 +444,10 @@ describe("Claude's changes from a terminal session", () => {
         method: 'PATCH',
         json: { shimId: 'other', summary: 'x' },
       }),
+      request(`/api/internal/forks/${mainForkId}/brief`, {
+        method: 'PUT',
+        json: { shimId: 'other', text: 'x' },
+      }),
       request(`/api/internal/explorations/${explorationId}`, {
         method: 'PATCH',
         json: { shimId: 'other', title: 'x' },

@@ -13,11 +13,7 @@ import { EventBus } from '../src/store/event-bus.js';
 import { FeedbackHub } from '../src/store/feedback-hub.js';
 import { RunStore } from '../src/store/runs.js';
 import { ChatStore } from '../src/store/store.js';
-import {
-  createTestSpeaker,
-  createTestTranscriber,
-  testMachineToken,
-} from './helpers.js';
+import { createTestSpeaker, createTestTranscriber, testMachineToken } from './helpers.js';
 
 const version = '0.0.0-test';
 let server: Server;
@@ -127,6 +123,20 @@ describe('MCP shim', () => {
     await call('update_fork', { forkId: started.mainForkId, summary: 'Forks explained' });
     await call('update_exploration', { title: 'Forks', summary: 'What forks are' });
 
+    const { value: noBrief } = await call('read_fork', { forkId: started.mainForkId, limit: 1 });
+    expect(noBrief.brief).toBeNull();
+    const { value: written } = await call('set_brief', {
+      forkId: started.mainForkId,
+      text: 'Explains what forks are.',
+    });
+    expect(written).toEqual({ forkId: started.mainForkId, length: 24 });
+    const tooLong = await call('set_brief', {
+      forkId: started.mainForkId,
+      text: 'x'.repeat(2_005),
+    });
+    expect(tooLong.isError).toBe(true);
+    expect(tooLong.text).toContain('Cut at least 5 characters');
+
     const { value: read } = await call('read_fork', { forkId: started.mainForkId });
     expect(read.messages.map((message: { text: string }) => message.text)).toEqual([
       'What is a fork?',
@@ -134,6 +144,8 @@ describe('MCP shim', () => {
     ]);
     for (const message of read.messages) expect(message.createdAt).toEqual(expect.any(Number));
     expect(read.messages[0]).not.toHaveProperty('truncated');
+    expect(read.brief).toMatchObject({ text: 'Explains what forks are.' });
+    expect(read.brief.coversMessageId).toBe(read.messages.at(-1).id);
     const { value: cut } = await call('read_fork', { forkId: started.mainForkId, maxChars: 4 });
     expect(cut.messages[0]).toMatchObject({ text: 'What…', truncated: true });
     const { value: map } = await call('get_map');
@@ -202,16 +214,15 @@ describe('MCP shim', () => {
       notesNeedingTopic: [{ noteId: userNote.id, description: 'Bread for the weekend' }],
     });
     // The topic of a note the user saved without one is written at once, with no card.
-    expect((await call('set_note_topic', { noteId: userNote.id, topic: 'Bread' })).value.topic).toBe(
-      'Bread',
-    );
+    expect(
+      (await call('set_note_topic', { noteId: userNote.id, topic: 'Bread' })).value.topic,
+    ).toBe('Bread');
     const again = await call('set_note_topic', { noteId: userNote.id, topic: 'Rye' });
     expect(again.isError).toBe(true);
     expect(again.text).toContain('already has a topic');
-    expect((await call('list_notes', { groupId: group.resultId })).value.groups[0].notes).toMatchObject([
-      { topic: 'Milk' },
-      { topic: 'Bread' },
-    ]);
+    expect(
+      (await call('list_notes', { groupId: group.resultId })).value.groups[0].notes,
+    ).toMatchObject([{ topic: 'Milk' }, { topic: 'Bread' }]);
   });
 
   it('returns timeout when nothing arrives', async () => {
