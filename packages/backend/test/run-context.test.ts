@@ -29,6 +29,20 @@ describe('the context of a new engine session', () => {
     expect(context.systemPrompt).toContain('[c:');
   });
 
+  it('tells every fork to write its Brief, next to the summary line', () => {
+    const { store } = createTestStore();
+    const { mainFork } = store.createExploration({ messages: [{ role: 'user', content: 'Hi' }] });
+    const { systemPrompt } = buildRunContext(store, mainFork.id, {
+      resume: true,
+      pendingIds: new Set(),
+    });
+    const lines = systemPrompt.split('\n');
+    const brief = lines.findIndex((line) => line.startsWith('- set_brief:'));
+    expect(brief).toBeGreaterThan(-1);
+    expect(lines[brief - 1]).toMatch(/^- set_fork_summary:/);
+    expect(lines[brief]).toMatch(/first turn.*when the goal or the state changes/);
+  });
+
   it("runs a fork on its own model, or on the chat's when it picks none", () => {
     const { store } = createTestStore();
     const { mainFork } = store.createExploration({
