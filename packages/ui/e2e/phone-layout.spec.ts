@@ -4,7 +4,7 @@ import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './
 
 test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
 
-// Fits one line across a phone, but not beside four buttons.
+// Long enough to fill most of a phone's width, so four buttons beside it squeezed it.
 const longTitle = 'Compact header: a mid-length name';
 
 test('keeps a fork header short, with every action in one menu', async ({
@@ -38,17 +38,22 @@ test('keeps a fork header short, with every action in one menu', async ({
   await page.goto(`/e/${explorationId}/f/${fork.id}`);
   const header = page.locator('.exploration-header');
   await expect(header.locator('.title')).toHaveText(longTitle);
-  // The top bar, the path and the name on one line: before the menu, the name took two lines
-  // beside four buttons and the ID took a row of its own.
+  // Before the menu, four buttons sat beside the name and its ID took a row of its own. Now the
+  // name has the row's whole width but the menu button, and wraps to two lines at most, whatever
+  // the font's width.
   const titleRow = header.locator('.title-row');
-  const titleHeight = await header.locator('.title').evaluate((title) => title.clientHeight);
+  const rowBox = (await titleRow.boundingBox())!;
+  const titleBox = (await header.locator('.title-group').boundingBox())!;
+  const menuButtonBox = (await header.getByRole('button', { name: 'Fork actions' }).boundingBox())!;
+  expect(titleBox.x + titleBox.width).toBeGreaterThan(menuButtonBox.x - 16);
+  expect(rowBox.width - menuButtonBox.width).toBeGreaterThan(280);
   const lineHeight = await header
     .locator('.title')
     .evaluate((title) => parseFloat(getComputedStyle(title).lineHeight));
-  expect(titleHeight).toBeLessThan(lineHeight * 1.5);
-  expect((await titleRow.boundingBox())!.height).toBeLessThan(48);
+  expect(titleBox.height).toBeLessThan(lineHeight * 2.5);
   // The settings and the theme sit in the menu as well, so the bar above takes one line.
-  expect((await header.locator('.bar').boundingBox())!.height).toBeLessThan(48);
+  const homeBox = (await header.getByRole('link', { name: 'Chats' }).boundingBox())!;
+  expect((await header.locator('.bar').boundingBox())!.height).toBeLessThan(homeBox.height * 1.5);
   await expect(titleRow.getByRole('button')).toHaveCount(1);
   await expect(header.locator('code')).toHaveCount(0);
 
