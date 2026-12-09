@@ -358,30 +358,34 @@ function onKeydown(event: KeyboardEvent) {
       @paste="onPaste"
     />
     <div class="actions">
-      <label
-        class="new-fork-toggle"
-        title="Send the message and inline comments to a new fork, leaving this one as it is"
-      >
-        <input v-model="newFork" type="checkbox" />
-        <MediaIcon name="fork" /><span class="visually-hidden">New fork</span>
-      </label>
-      <AttachButton @files="files.add" />
-      <DictationButton :hint="hint" @text="insertDictation" />
-      <ListenButton :text="text" />
-      <ExpandButton v-model="expanded" />
-      <button
-        type="button"
-        class="save-as-comment"
-        aria-label="Save as comment"
-        title="Save as a comment on the whole conversation (⌘⇧↵)"
-        :disabled="!canSaveAsComment"
-        @pointerdown.prevent
-        @mousedown.prevent
-        @click="saveAsComment"
-      >
-        <MediaIcon name="comment" />
-      </button>
-      <button type="submit" class="primary" :disabled="!canSubmit">Submit</button>
+      <div class="tools">
+        <label
+          class="new-fork-toggle"
+          title="Send the message and inline comments to a new fork, leaving this one as it is"
+        >
+          <input v-model="newFork" type="checkbox" />
+          <MediaIcon name="fork" /><span class="visually-hidden">New fork</span>
+        </label>
+        <AttachButton @files="files.add" />
+        <DictationButton :hint="hint" @text="insertDictation" />
+        <ListenButton :text="text" />
+        <ExpandButton v-model="expanded" />
+      </div>
+      <div class="final">
+        <button
+          type="button"
+          class="save-as-comment"
+          aria-label="Save as comment"
+          title="Save as a comment on the whole conversation (⌘⇧↵)"
+          :disabled="!canSaveAsComment"
+          @pointerdown.prevent
+          @mousedown.prevent
+          @click="saveAsComment"
+        >
+          <MediaIcon name="comment" />
+        </button>
+        <button type="submit" class="primary" :disabled="!canSubmit">Submit</button>
+      </div>
     </div>
     <BoardColumnPicker
       v-if="newFork"
@@ -414,9 +418,25 @@ function onKeydown(event: KeyboardEvent) {
   resize: none;
 }
 
+/* The tools wrap on the left; Save as comment and Submit stay together on the first line. */
 .actions {
   display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.tools {
+  flex: 1;
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.final {
+  display: flex;
+  flex: none;
   align-items: center;
   gap: 0.4rem;
 }
@@ -425,7 +445,6 @@ function onKeydown(event: KeyboardEvent) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-left: auto;
 }
 
 /* A checkbox drawn as an icon button, so the whole row fits on a phone. The real checkbox lies
