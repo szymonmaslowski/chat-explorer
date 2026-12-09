@@ -385,11 +385,11 @@ const forksBetween = computed(() =>
   margin: 0.2rem 0 0;
 }
 
-/* A badge sits right after a short title and wraps under a long one. */
+/* The badge sits right after the title, and a long title wraps beside it rather than pushing it
+   onto a line of its own. */
 .title-group {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.15rem 0.5rem;
   flex: 1;
   min-width: 0;

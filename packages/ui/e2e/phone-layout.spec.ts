@@ -40,8 +40,8 @@ function screenshotPng(width = 108, height = 234) {
   ]);
 }
 
-// Long enough to fill most of a phone's width, so four buttons beside it squeezed it.
-const longTitle = 'Compact header: a mid-length name';
+// Two lines on a phone, whatever the font, with the bookmark icon beside it.
+const longTitle = 'Compact header: a much longer name that needs two lines';
 
 test('keeps a fork header short, with every action in one menu', async ({
   page,
