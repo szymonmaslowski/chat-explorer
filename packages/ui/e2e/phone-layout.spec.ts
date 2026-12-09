@@ -132,7 +132,69 @@ test('keeps a fork header short, with every action in one menu', async ({
   await menu.getByRole('menuitem', { name: 'Archive fork' }).click();
   await menu.getByRole('menuitem', { name: 'Confirm' }).click();
   await expect(menu).toHaveCount(0);
-  await expect(header.locator('.archived-label')).toHaveText('Archived');
+  await expect(header.locator('.title-row').getByRole('img', { name: 'Archived' })).toBeVisible();
+});
+
+test('marks the fork name with its bookmarks, an unread answer and archiving', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Start' } })
+  ).json();
+  await attachFakeSession(request, explorationId);
+  await deliverAndAnswer(request, explorationId, 'First answer.');
+  const [main] = (
+    (await (await request.get(`/api/explorations/${explorationId}`)).json()) as Snapshot
+  ).forks;
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId: main!.id, globalMessage: 'Icons fork', newFork: true },
+  });
+  await deliverAndAnswer(request, explorationId, 'The answer in the fork.');
+  await detachFakeSession(request);
+  const snapshot = (await (
+    await request.get(`/api/explorations/${explorationId}`)
+  ).json()) as Snapshot;
+  const fork = snapshot.forks.find((candidate) => candidate.summary === 'Icons fork')!;
+  const answer = snapshot.messages.findLast((message) => message.forkId === fork.id)!;
+
+  await page.goto(`/e/${explorationId}/f/${fork.id}`);
+  const titleRow = page.locator('.exploration-header .title-row');
+  const icons = titleRow.locator('.fork-title-icons');
+  // No bookmarks: no bookmark icon. The new answer shows as the blue dot.
+  await expect(titleRow.getByRole('img', { name: 'New answer' })).toBeVisible();
+  await expect(titleRow.getByRole('img', { name: /bookmark/ })).toHaveCount(0);
+
+  for (const [quote, startOffset] of [
+    ['answer', 4],
+    ['fork', 18],
+  ] as const) {
+    await request.post(`/api/explorations/${explorationId}/bookmarks`, {
+      data: {
+        forkId: fork.id,
+        messageId: answer.id,
+        quote,
+        startOffset,
+        endOffset: startOffset + quote.length,
+      },
+    });
+  }
+  const bookmarks = titleRow.getByRole('img', { name: '2 bookmarks' });
+  await expect(bookmarks).toBeVisible();
+  await expect(bookmarks.locator('text')).toHaveText('2');
+
+  // Seen for a moment, the answer counts as read and the dot goes.
+  await expect(titleRow.getByRole('img', { name: 'New answer' })).toHaveCount(0, {
+    timeout: 10_000,
+  });
+
+  await request.post(`/api/forks/${fork.id}/archive`);
+  await expect(titleRow.getByRole('img', { name: 'Archived' })).toBeVisible();
+  // The icons follow the name, after the bookmarks.
+  await expect(icons.locator(':scope > *')).toHaveCount(2);
+  const nameBox = (await titleRow.locator('.title').boundingBox())!;
+  const iconsBox = (await icons.boundingBox())!;
+  expect(iconsBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width - 1);
 });
 
 test('works the fork actions menu from the keyboard', async ({ page, request }) => {

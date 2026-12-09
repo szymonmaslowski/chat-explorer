@@ -14,6 +14,7 @@ import CommentLayer from '../components/CommentLayer.vue';
 import ConfirmButton from '../components/ConfirmButton.vue';
 import ExplorationHeader from '../components/ExplorationHeader.vue';
 import ForkArchiveControl from '../components/ForkArchiveControl.vue';
+import ForkTitleIcons from '../components/ForkTitleIcons.vue';
 import ConversationMessage from '../components/ConversationMessage.vue';
 import QueuedSubmissionCard from '../components/QueuedSubmissionCard.vue';
 import RequestCard from '../components/RequestCard.vue';
@@ -452,16 +453,14 @@ watch(
       class="top"
       data-sticky-header
     >
-      <template v-if="fork && archivedBy" #title-badge>
-        <span class="archived-label">
-          <template v-if="archivedBy.id === fork.id">Archived</template>
-          <template v-else>
-            Archived with
-            <RouterLink :to="`/e/${explorationId}/f/${archivedBy.id}`">{{
-              forkTitle(archivedBy)
-            }}</RouterLink>
-          </template>
-        </span>
+      <template v-if="fork" #title-badge>
+        <ForkTitleIcons
+          :exploration-id="explorationId"
+          :fork="fork"
+          :bookmark-count="viewBookmarks.length"
+          :unread="Boolean(lastUnread)"
+          :archived-by="archivedBy"
+        />
       </template>
       <template v-if="fork" #actions="{ close, inMenu }">
         <button
@@ -789,15 +788,6 @@ watch(
   content: '';
   flex: 1;
   border-top: 1px solid var(--border);
-}
-
-.archived-label {
-  font-size: 0.75rem;
-  color: var(--warning);
-}
-
-.archived-label a {
-  color: inherit;
 }
 
 .terminal-paused {
