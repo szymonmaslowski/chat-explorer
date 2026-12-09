@@ -77,8 +77,8 @@ const currentForkId = computed(() => {
 /* The main column scrolls with the page; the columns beside it stay in view and scroll alone. */
 .side-column {
   position: sticky;
-  top: 0;
-  height: 100dvh;
+  top: var(--banner-height, 0px);
+  height: calc(100dvh - var(--banner-height, 0px));
   overflow-y: auto;
   border-right: 1px solid var(--border);
 }

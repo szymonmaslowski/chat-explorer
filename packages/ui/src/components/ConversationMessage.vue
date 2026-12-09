@@ -380,7 +380,7 @@ onMounted(findBlocks);
 
 .message.assistant > .role {
   position: sticky;
-  top: var(--sticky-header-height, 0px);
+  top: calc(var(--banner-height, 0px) + var(--sticky-header-height, 0px));
   z-index: 3;
   padding-block: 0.3rem;
   margin-top: -0.3rem;

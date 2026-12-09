@@ -33,14 +33,17 @@ test('keeps comments and a submit made offline and sends them when the connectio
   await page.getByRole('button', { name: 'Submit' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.locator('.queued-submission')).toContainText('will send when online');
-  await expect(page.locator('.status')).toContainText(/\d waiting/);
+  await expect(page.locator('.banners')).toContainText(
+    /Offline · \d changes? will send when online/,
+  );
+  await expect(page.locator('.status .label')).not.toContainText('waiting');
   expect((await snapshotOf(request, explorationId)).comments).toEqual([]);
 
   await context.setOffline(false);
   await expect(page.locator('.queued-submission')).toContainText('sent when Claude is free', {
     timeout: 10_000,
   });
-  await expect(page.locator('.status')).not.toContainText('waiting');
+  await expect(page.locator('.banners')).toHaveText('');
   await expect(card).not.toContainText('not sent yet');
   const snapshot = await snapshotOf(request, explorationId);
   expect(snapshot.comments).toMatchObject([{ body: 'Written on the train', status: 'queued' }]);
@@ -120,9 +123,8 @@ test('keeps an edit started offline open when the connection is back', async ({
   await page.waitForTimeout(1_500);
 
   await context.setOffline(false);
-  await expect(page.locator('.status')).not.toContainText(/reconnecting|waiting/i, {
-    timeout: 10_000,
-  });
+  await expect(page.locator('.status')).not.toContainText(/reconnecting/i, { timeout: 10_000 });
+  await expect(page.locator('.banners')).toHaveText('', { timeout: 10_000 });
   await expect(card.locator('textarea')).toHaveValue('Second version, typed offline');
   await card.getByRole('button', { name: 'Cancel' }).click();
 });

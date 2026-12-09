@@ -284,7 +284,7 @@ const layout = computed(() => {
 
 .top {
   position: sticky;
-  top: 0;
+  top: var(--banner-height, 0px);
   z-index: 6;
   margin-bottom: 1rem;
   background: var(--background);

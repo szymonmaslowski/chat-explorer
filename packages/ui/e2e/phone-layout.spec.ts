@@ -414,3 +414,40 @@ test('shows the fork actions menu over the reply box on a short screen', async (
   );
   expect(onTop).toBe('Archive fork');
 });
+
+test('keeps the banner with the unsent count at the top of a long fork', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Start' } })
+  ).json();
+  await attachFakeSession(request, explorationId);
+  const long = Array.from({ length: 40 }, (_, index) => `Line ${index + 1} of the answer.`).join(
+    '\n\n',
+  );
+  await deliverAndAnswer(request, explorationId, long);
+  await detachFakeSession(request);
+  await page.goto(`/e/${explorationId}`);
+  await expect(page.getByText('Line 40 of the answer.')).toBeAttached();
+  const banners = page.locator('.banners');
+  const header = page.locator('.exploration-header');
+
+  // The daemon can't take the change: it waits, and the banner says so. The page counts that as
+  // offline, as it does a lost connection.
+  await page.route('**/reply-draft', (route) => route.abort());
+  await page.getByPlaceholder('Reply to Claude').fill('Typed while the daemon is away');
+  await expect(banners).toContainText(/Offline · \d+ changes? will send when online/, {
+    timeout: 10_000,
+  });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(banners).toBeInViewport();
+  const bannerBox = (await banners.boundingBox())!;
+  expect(bannerBox.y).toBe(0);
+  // The fork's header sticks just under the banner, not behind it.
+  expect(Math.abs((await header.boundingBox())!.y - bannerBox.height)).toBeLessThan(1);
+  await expect(page.locator('.status .label')).not.toContainText('waiting');
+
+  await page.unroute('**/reply-draft');
+  await expect(banners).toHaveText('', { timeout: 20_000 });
+});

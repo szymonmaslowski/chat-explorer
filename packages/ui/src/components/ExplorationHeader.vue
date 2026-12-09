@@ -158,7 +158,6 @@ const forksBetween = computed(() =>
           :status="state.sessionStatus"
           :connected="state.connected"
           :exploration-id="state.explorationId"
-          :has-queued="state.queuedSubmissions.size > 0"
         />
         <button
           v-if="state.exploration"
@@ -292,7 +291,7 @@ const forksBetween = computed(() =>
     display: inline-flex;
     align-items: center;
     min-height: 2.5rem;
-    padding: 0 0.4rem;
+    padding: 0 0.25rem;
   }
 
   .links :deep(a:not(.icon-button):first-child) {
@@ -306,6 +305,17 @@ const forksBetween = computed(() =>
   gap: 0.6rem;
   min-width: 0;
   margin-left: auto;
+}
+
+/* Tighter on a phone, so the state keeps room for its word on the one line. */
+@media (pointer: coarse) {
+  .bar {
+    gap: 0.25rem 0.5rem;
+  }
+
+  .controls {
+    gap: 0.4rem;
+  }
 }
 
 .archived {

@@ -122,6 +122,17 @@ const ownStart = computed(() =>
 const forkRun = computed(() =>
   fork.value ? (state.value.forkRuns.get(fork.value.id) ?? null) : null,
 );
+// The terminal session holds the chat but stopped listening, so queued messages wait for the
+// user to wake it there: the app can't.
+const terminalPaused = computed(() => {
+  const run = forkRun.value;
+  return (
+    state.value.connected &&
+    (!run || run.heldByTerminal) &&
+    state.value.sessionStatus === 'attached' &&
+    state.value.queuedSubmissions.size > 0
+  );
+});
 const awaitingAnswer = computed(
   () => !!fork.value && awaitsAnswer(fork.value, state.value.messages, forkRun.value ?? undefined),
 );
@@ -653,6 +664,9 @@ watch(
           @decided="onDecided"
         />
         <ForkRunStatus :fork-id="fork.id" :run="forkRun" :awaiting-answer="awaitingAnswer" />
+        <p v-if="terminalPaused" class="terminal-paused" role="status">
+          Messages wait: tell Claude in its terminal to continue.
+        </p>
         <CodingRoomHint v-if="!archived" :fork="fork" :run="forkRun" />
 
         <QueuedSubmissionCard
@@ -743,7 +757,7 @@ watch(
 
 .top {
   position: sticky;
-  top: 0;
+  top: var(--banner-height, 0px);
   /* Above an expanded card or editor (7), so menus that open from the header show over it, and
      above the dock (8), which a short screen can bring up under the header's menus. */
   z-index: 9;
@@ -784,6 +798,14 @@ watch(
 
 .archived-label a {
   color: inherit;
+}
+
+.terminal-paused {
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  color: var(--warning);
 }
 
 .bookmarks-button {
