@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
-import { answeredChat, forkMenu, test } from './helpers';
+import { answeredChat, test } from './helpers';
 
 // A chat with its main fork and one fork from its answer.
 async function chatWithFork(request: APIRequestContext) {
@@ -44,7 +44,7 @@ test.describe('on a wide screen', () => {
     expect(conversation!.width).toBeGreaterThan(800);
     await expect(mapColumn(page).locator('.controls')).toHaveCount(0);
 
-    await (await forkMenu(page)).getByRole('menuitem', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Close' }).click();
     await expect(page).toHaveURL(`/e/${explorationId}/map`);
     await expect(mapColumn(page)).toHaveCount(0);
   });

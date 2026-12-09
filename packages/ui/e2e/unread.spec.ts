@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, forkMenu, test } from './helpers';
+import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './helpers';
 
 test('marks a new answer, clears it once seen, and marks it unread again', async ({
   page,
@@ -42,17 +42,14 @@ test('marks a new answer, clears it once seen, and marks it unread again', async
   await page.goto(`/e/${explorationId}`);
   await page.clock.runFor(3_500);
   await expect(answer).not.toHaveAttribute('data-unread');
-  await (await forkMenu(page)).getByRole('menuitem', { name: 'Mark unread', exact: true }).click();
+  await page.getByRole('button', { name: 'Mark unread', exact: true }).click();
   await expect(answer).toHaveAttribute('data-unread', 'true');
 
-  await (await forkMenu(page)).getByRole('menuitem', { name: 'Mark read', exact: true }).click();
+  await page.getByRole('button', { name: 'Mark read', exact: true }).click();
   await expect(answer).toHaveAttribute('data-unread', 'true');
-  await page.getByRole('menuitem', { name: 'Confirm' }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(answer).not.toHaveAttribute('data-unread');
-  await expect(
-    (await forkMenu(page)).getByRole('menuitem', { name: 'Mark unread', exact: true }),
-  ).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Mark unread', exact: true })).toBeVisible();
 
   await answer.getByRole('button', { name: 'Mark unread from here' }).click();
   await expect(answer).toHaveAttribute('data-unread', 'true');

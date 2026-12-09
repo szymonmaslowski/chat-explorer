@@ -5,7 +5,6 @@ import {
   clickQuotedText,
   deliverAndAnswer,
   detachFakeSession,
-  forkMenu,
   openSeededExploration,
   seededDraftQuote,
   test,
@@ -220,7 +219,7 @@ test('scrolls to the bottom of the fork from its header', async ({ page, request
   await page.goto(`/e/${explorationId}`);
   await expect(page.getByText('Paragraph 60.')).toBeAttached();
   await page.evaluate(() => window.scrollTo(0, 0));
-  await (await forkMenu(page)).getByRole('menuitem', { name: 'Scroll to the bottom' }).click();
+  await page.getByRole('button', { name: 'Scroll to the bottom' }).click();
   await expect(page.getByText('Paragraph 60.')).toBeInViewport();
 });
 

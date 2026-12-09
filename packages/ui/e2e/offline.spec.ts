@@ -5,7 +5,6 @@ import {
   attachFakeSession,
   clickQuotedText,
   detachFakeSession,
-  forkMenu,
   selectAnswer,
   test,
 } from './helpers';
@@ -180,8 +179,8 @@ test('sends a read mark made offline once the connection is back', async ({
   await expect(answer).toHaveAttribute('data-unread', 'true');
 
   await context.setOffline(true);
-  await (await forkMenu(page)).getByRole('menuitem', { name: 'Mark read', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Confirm' }).click();
+  await page.getByRole('button', { name: 'Mark read', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(answer).not.toHaveAttribute('data-unread');
   await context.setOffline(false);
   await expect

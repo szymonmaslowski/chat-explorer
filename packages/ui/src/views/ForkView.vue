@@ -452,59 +452,71 @@ watch(
           </template>
         </span>
       </template>
-      <template v-if="fork" #actions="{ close }">
+      <template v-if="fork" #actions="{ close, inMenu }">
         <button
           v-if="path.length > 0"
           type="button"
-          role="menuitem"
+          :role="inMenu ? 'menuitem' : undefined"
+          :class="{ 'icon-button': !inMenu }"
           title="Scroll to the bottom of the fork"
           @click="(close(), scrollToBottom())"
         >
-          <MediaIcon name="to-end" />Scroll to the bottom
+          <MediaIcon name="to-end" /><span :class="{ 'visually-hidden': !inMenu }"
+            >Scroll to the bottom</span
+          >
         </button>
         <button
           v-if="viewBookmarks.length > 0"
           type="button"
-          role="menuitem"
+          :role="inMenu ? 'menuitem' : undefined"
+          :class="{ 'icon-button bookmarks-button': !inMenu }"
           :aria-expanded="bookmarksOpen"
           title="Bookmarks of this fork"
           @click="(close(), (bookmarksOpen = !bookmarksOpen))"
         >
-          <MediaIcon name="bookmark" />Bookmarks ({{ viewBookmarks.length }})
+          <MediaIcon name="bookmark" /><span :class="{ 'visually-hidden': !inMenu }"
+            >Bookmarks ({{ viewBookmarks.length }})</span
+          ><span v-if="!inMenu" aria-hidden="true">{{ viewBookmarks.length }}</span>
         </button>
         <ConfirmButton
           v-if="lastUnread"
           label="Mark read"
-          role="menuitem"
+          :role="inMenu ? 'menuitem' : undefined"
+          :class="{ 'icon-button': !inMenu }"
           title="Mark every answer in this fork read"
           @confirm="(close(), markReadUpTo(lastUnread.id))"
         >
-          <MediaIcon name="read" />Mark read
+          <MediaIcon name="read" /><span :class="{ 'visually-hidden': !inMenu }">Mark read</span>
         </ConfirmButton>
         <button
           v-else-if="lastAnswer"
           type="button"
-          role="menuitem"
+          :role="inMenu ? 'menuitem' : undefined"
+          :class="{ 'icon-button': !inMenu }"
           title="Mark this fork unread"
           @click="(close(), markUnread(lastAnswer.id))"
         >
-          <MediaIcon name="unread" />Mark unread
+          <MediaIcon name="unread" /><span :class="{ 'visually-hidden': !inMenu }"
+            >Mark unread</span
+          >
         </button>
         <ForkArchiveControl
           v-if="fork.parentForkId"
           :exploration-id="explorationId"
           :fork="fork"
           :archived-by="archivedBy"
+          :in-menu="inMenu"
           @done="close"
         />
         <button
           v-if="mapColumn"
           type="button"
-          role="menuitem"
+          :role="inMenu ? 'menuitem' : undefined"
+          :class="{ 'icon-button': !inMenu }"
           title="Close this fork, back to the map"
           @click="(close(), router.push(`/e/${explorationId}/map`))"
         >
-          <MediaIcon name="close" />Close
+          <MediaIcon name="close" /><span :class="{ 'visually-hidden': !inMenu }">Close</span>
         </button>
       </template>
       <BookmarkList
@@ -732,7 +744,9 @@ watch(
 .top {
   position: sticky;
   top: 0;
-  z-index: 6;
+  /* Above an expanded card or editor (7), so menus that open from the header or the dock show
+     over it. */
+  z-index: 8;
   background: var(--background);
 }
 
@@ -772,6 +786,10 @@ watch(
   color: inherit;
 }
 
+.bookmarks-button {
+  gap: 0.25rem;
+}
+
 .answering {
   font-style: italic;
 }
@@ -787,7 +805,7 @@ watch(
   margin-top: auto;
   position: sticky;
   bottom: 0;
-  z-index: 5;
+  z-index: 8;
   background: var(--background);
 }
 </style>
