@@ -1,8 +1,44 @@
+import { deflateSync } from 'node:zlib';
 import { expect, type Locator } from '@playwright/test';
 import type { Snapshot } from '@shared/types';
 import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './helpers';
 
 test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
+
+// A grey picture shaped like a phone's screenshot, so its thumbnail is tall.
+function screenshotPng(width = 108, height = 234) {
+  const crcTable = Array.from({ length: 256 }, (_, index) => {
+    let value = index;
+    for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    return value >>> 0;
+  });
+  const crc = (bytes: Buffer) => {
+    let value = 0xffffffff;
+    for (const byte of bytes) value = crcTable[(value ^ byte) & 0xff]! ^ (value >>> 8);
+    return (value ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const typed = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const checksum = Buffer.alloc(4);
+    checksum.writeUInt32BE(crc(typed));
+    return Buffer.concat([length, typed, checksum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.writeUInt8(8, 8);
+  header.writeUInt8(0, 9);
+  const rows = Buffer.alloc((width + 1) * height, 0x99);
+  for (let row = 0; row < height; row++) rows[row * (width + 1)] = 0;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 
 // Long enough to fill most of a phone's width, so four buttons beside it squeezed it.
 const longTitle = 'Compact header: a mid-length name';
@@ -199,4 +235,124 @@ test('fits the reply box to the screen with a long file name and drafts above it
   const showText = replyBar.getByRole('button', { name: 'Show text' });
   await expect(showText).toBeVisible();
   await expectFits([replyBar.locator('.file-drafts li'), replyBar.locator('.summary'), showText]);
+});
+
+test('keeps Submit on the first line while the tools beside it wrap', async ({ page, request }) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Start' } })
+  ).json();
+  await attachFakeSession(request, explorationId);
+  await deliverAndAnswer(request, explorationId, 'First answer.');
+  await detachFakeSession(request);
+  // Narrower than the tools and Submit need on one line, as when read-aloud adds a button.
+  await page.setViewportSize({ width: 280, height: 700 });
+  await page.goto(`/e/${explorationId}`);
+  const replyBar = page.locator('.reply-bar');
+
+  const firstTool = (await replyBar.locator('.new-fork-toggle').boundingBox())!;
+  const submit = (await replyBar.getByRole('button', { name: 'Submit' }).boundingBox())!;
+  expect(Math.abs(submit.y - firstTool.y)).toBeLessThan(2);
+  expect(submit.x + submit.width).toBeLessThanOrEqual(280);
+  const expand = (await replyBar.getByRole('button', { name: 'Expand' }).boundingBox())!;
+  expect(expand.y).toBeGreaterThan(firstTool.y + firstTool.height - 1);
+  expect(expand.x + expand.width).toBeLessThan(submit.x);
+});
+
+test('keeps an expanded comment and its buttons above the reply box, under its menus', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Start' } })
+  ).json();
+  await attachFakeSession(request, explorationId);
+  await deliverAndAnswer(request, explorationId, 'Alpha paragraph here.\n\nBravo paragraph here.');
+  await detachFakeSession(request);
+  const snapshot = (await (
+    await request.get(`/api/explorations/${explorationId}`)
+  ).json()) as Snapshot;
+  const message = snapshot.messages.at(-1)!;
+  const body = Array.from(
+    { length: 30 },
+    (_, index) => `Line ${index + 1} of a long comment.`,
+  ).join('\n');
+  // Pictures don't shrink, so with them the card's content outgrows a short area.
+  const fileIds: string[] = [];
+  for (const name of ['first.png', 'second.png']) {
+    const uploaded = await (
+      await request.post('/api/files', {
+        multipart: {
+          file: { name, mimeType: 'image/png', buffer: screenshotPng() },
+        },
+      })
+    ).json();
+    fileIds.push(uploaded.id);
+  }
+  for (const [quote, startOffset] of [
+    ['Alpha', 0],
+    ['Bravo', 21],
+  ] as const) {
+    await request.post(`/api/explorations/${explorationId}/comments`, {
+      data: {
+        messageId: message.id,
+        viewForkId: message.forkId,
+        quote,
+        startOffset,
+        endOffset: startOffset + quote.length,
+        body,
+        fileIds: quote === 'Alpha' ? fileIds : [],
+      },
+    });
+  }
+  // A short screen, as when a phone's keyboard is open.
+  await page.setViewportSize({ width: 360, height: 520 });
+  await page.goto(`/e/${explorationId}`);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('menuitem', { name: 'Show all drafts' }).click();
+  const card = page.locator('.comment-card').first();
+  await card.getByRole('button', { name: 'Expand' }).click();
+  await expect(card).toHaveClass(/expanded/);
+
+  const cardBox = (await card.boundingBox())!;
+  const dockTop = await page
+    .locator('[data-dock]')
+    .evaluate((dock) => dock.getBoundingClientRect().top);
+  expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(dockTop + 1);
+  const remove = (await card.getByRole('button', { name: 'Delete' }).boundingBox())!;
+  expect(remove.y + remove.height).toBeLessThanOrEqual(cardBox.y + cardBox.height + 1);
+
+  // The drafts menu opens over the expanded card, not behind it.
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  const item = page.getByRole('menuitem', { name: 'Hide all drafts' });
+  const itemBox = (await item.boundingBox())!;
+  const onTop = await page.evaluate(
+    ([x, y]) => document.elementFromPoint(x!, y!)?.textContent?.trim(),
+    [itemBox.x + itemBox.width / 2, itemBox.y + itemBox.height / 2],
+  );
+  expect(onTop).toBe('Hide all drafts');
+});
+
+test.describe('in a wide column', () => {
+  test.use({ viewport: { width: 1100, height: 700 }, hasTouch: false });
+
+  test('keeps the fork actions beside its name, and its ID under it', async ({ page, request }) => {
+    const { explorationId } = await (
+      await request.post('/api/explorations', { data: { message: 'Start' } })
+    ).json();
+    await attachFakeSession(request, explorationId);
+    await deliverAndAnswer(request, explorationId, 'First answer.');
+    await detachFakeSession(request);
+    await page.goto(`/e/${explorationId}`);
+    const header = page.locator('.exploration-header');
+    await expect(header.getByRole('button', { name: 'Scroll to the bottom' })).toBeVisible();
+    await expect(header.getByRole('button', { name: /^Mark (un)?read$/ })).toBeVisible();
+    await expect(header.locator('.fork-id code')).toHaveText(/^fork_/);
+    await expect(header.getByRole('button', { name: 'Fork actions' })).toHaveCount(0);
+
+    // Narrowed to a phone's width, the same page folds them into the menu.
+    await page.setViewportSize({ width: 360, height: 700 });
+    await expect(header.getByRole('button', { name: 'Fork actions' })).toBeVisible();
+    await expect(header.getByRole('button', { name: 'Scroll to the bottom' })).toHaveCount(0);
+    await expect(header.locator('.fork-id code')).toHaveCount(0);
+  });
 });
