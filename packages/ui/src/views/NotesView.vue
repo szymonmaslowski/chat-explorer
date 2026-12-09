@@ -509,7 +509,7 @@ watch(
 <style scoped>
 .top {
   position: sticky;
-  top: 0;
+  top: var(--banner-height, 0px);
   z-index: 6;
   background: var(--background);
 }

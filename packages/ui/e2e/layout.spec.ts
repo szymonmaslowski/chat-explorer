@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
-import { answeredChat, forkMenu, test } from './helpers';
+import { answeredChat, test } from './helpers';
 
 // A chat with its main fork and one fork from its answer.
 async function chatWithFork(request: APIRequestContext) {
@@ -30,7 +30,7 @@ test.describe('on a wide screen', () => {
     await page.locator(`.main-column .exploration a[href="/e/${explorationId}/map"]`).click();
     await expect(page).toHaveURL(`/e/${explorationId}/map`);
     await expect(chatsColumn(page).locator('.exploration.current')).toHaveCount(1);
-    await expect(headerLinks(page)).toHaveText(/^Chat\s*·\s*Notes$/);
+    await expect(headerLinks(page)).toHaveText(/^Chat\s*Notes$/);
 
     await page.locator(`.main-column .fork-box[data-fork-id="${forkId}"]`).click();
     await expect(page).toHaveURL(`/e/${explorationId}/f/${forkId}`);
@@ -44,7 +44,7 @@ test.describe('on a wide screen', () => {
     expect(conversation!.width).toBeGreaterThan(800);
     await expect(mapColumn(page).locator('.controls')).toHaveCount(0);
 
-    await (await forkMenu(page)).getByRole('menuitem', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Close' }).click();
     await expect(page).toHaveURL(`/e/${explorationId}/map`);
     await expect(mapColumn(page)).toHaveCount(0);
   });
@@ -133,6 +133,28 @@ test.describe('on a medium screen', () => {
     await page.goto(`/e/${explorationId}/map`);
     await expect(mapColumn(page)).toHaveCount(0);
     await expect(page.locator('.main-column .fork-box')).toHaveCount(2);
+  });
+  test('keeps the header of the map column at its top while offline and scrolled', async ({
+    page,
+    context,
+    request,
+  }) => {
+    const { explorationId, forkId } = await chatWithFork(request);
+    // Short, so the map overflows its column and scrolls.
+    await page.setViewportSize({ width: 1300, height: 260 });
+    await page.goto(`/e/${explorationId}/f/${forkId}`);
+    await expect(mapColumn(page).locator('.fork-box')).toHaveCount(2);
+    await context.setOffline(true);
+    await expect(page.locator('.banners')).toContainText('Offline');
+
+    const column = mapColumn(page);
+    await column.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    expect(await column.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    const columnTop = (await column.boundingBox())!.y;
+    expect(columnTop).toBeGreaterThan(0);
+    const headerTop = (await column.locator('.exploration-header').boundingBox())!.y;
+    expect(Math.abs(headerTop - columnTop)).toBeLessThan(1);
+    await context.setOffline(false);
   });
 });
 

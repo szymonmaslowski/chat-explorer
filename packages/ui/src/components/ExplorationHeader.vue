@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Fork } from '@shared/types';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api';
 import { useCopied } from '../composables/useCopied';
@@ -10,6 +10,7 @@ import { forkLineage, forkTitle } from '../lib/conversation';
 import { awaitsAnswer } from '../lib/read-state';
 import type { ExplorationState } from '../stores/exploration';
 import ConfirmButton from './ConfirmButton.vue';
+import CopyableId from './CopyableId.vue';
 import MediaIcon from './MediaIcon.vue';
 import OutboxFailures from './OutboxFailures.vue';
 import SessionStatusBar from './SessionStatusBar.vue';
@@ -63,10 +64,11 @@ const runnerFork = computed(() => {
   };
 });
 
-// A fork's own actions sit in one menu, so its name gets the whole width and the header stays
-// short on a phone. The `actions` slot gets `close`, for items that should shut the menu once
-// picked. Focus goes to the first item on opening and back to the button on closing, so the menu
-// works from the keyboard.
+// In a narrow column, a fork's own actions sit in one menu, so its name gets the whole width and
+// the header stays short; a wide one has room for them beside the name, with the ID under it. The
+// `actions` slot gets `inMenu` to draw its items for either place, and `close`, for items that
+// should shut the menu once picked. Focus goes to the first item on opening and back to the button
+// on closing, so the menu works from the keyboard.
 const { open: actionsOpen, closeOnEscape } = usePopover('actionsRoot');
 const actionsButton = ref<HTMLButtonElement | null>(null);
 const actionsMenu = ref<HTMLElement | null>(null);
@@ -107,6 +109,24 @@ function closeActionsOnFocusOut(event: FocusEvent) {
 
 const { copied, copy } = useCopied();
 
+const narrowBelowPx = 600;
+const headerElement = ref<HTMLElement | null>(null);
+const headerWidth = ref(0);
+const resizeObserver = new ResizeObserver(([entry]) => {
+  headerWidth.value = entry?.contentRect.width ?? 0;
+});
+onMounted(() => {
+  if (!headerElement.value) return;
+  headerWidth.value = headerElement.value.clientWidth;
+  resizeObserver.observe(headerElement.value);
+});
+onBeforeUnmount(() => resizeObserver.disconnect());
+const actionsInMenu = computed(() => headerWidth.value < narrowBelowPx);
+// A menu left open while the column widens would pop open again once it narrows.
+watch(actionsInMenu, (inMenu) => {
+  if (!inMenu) actionsOpen.value = false;
+});
+
 const chatTitle = computed(() => props.state.exploration?.title || 'Untitled chat');
 const forksBetween = computed(() =>
   props.fork ? forkLineage(props.fork, props.state.forks).slice(1, -1) : [],
@@ -114,7 +134,7 @@ const forksBetween = computed(() =>
 </script>
 
 <template>
-  <header class="exploration-header">
+  <header ref="headerElement" class="exploration-header">
     <div class="bar">
       <nav class="links">
         <RouterLink
@@ -126,8 +146,7 @@ const forksBetween = computed(() =>
         >
           <MediaIcon name="home" />
         </RouterLink>
-        <template v-for="(link, index) in links" :key="link.label">
-          <template v-if="index > 0">·</template>
+        <template v-for="link in links" :key="link.label">
           <RouterLink v-if="link.to" :to="link.to">{{ link.label }}</RouterLink>
           <span v-else>{{ link.label }}</span>
         </template>
@@ -139,7 +158,6 @@ const forksBetween = computed(() =>
           :status="state.sessionStatus"
           :connected="state.connected"
           :exploration-id="state.explorationId"
-          :has-queued="state.queuedSubmissions.size > 0"
         />
         <button
           v-if="state.exploration"
@@ -170,14 +188,20 @@ const forksBetween = computed(() =>
         </template>
       </p>
       <div class="title-row">
-        <div class="title-group">
-          <h1 class="title" :class="{ 'fork-title': fork }">
-            {{ fork ? forkTitle(fork) : chatTitle }}
-          </h1>
-          <slot name="title-badge" />
+        <div class="title-column">
+          <div class="title-group">
+            <h1 class="title" :class="{ 'fork-title': fork }">
+              {{ fork ? forkTitle(fork) : chatTitle }}
+            </h1>
+            <slot name="title-badge" />
+          </div>
+          <CopyableId v-if="fork && !actionsInMenu" class="fork-id" label="ID" :id="fork.id" />
+        </div>
+        <div v-if="fork && !actionsInMenu" class="title-actions">
+          <slot name="actions" :close="() => {}" :in-menu="false" />
         </div>
         <div
-          v-if="fork"
+          v-else-if="fork"
           ref="actionsRoot"
           class="fork-actions"
           @keydown.escape="closeActionsOnEscape"
@@ -217,7 +241,7 @@ const forksBetween = computed(() =>
                 <code>{{ fork.id }}</code>
               </span>
             </button>
-            <slot name="actions" :close="closeActions" />
+            <slot name="actions" :close="closeActions" :in-menu="true" />
           </div>
         </div>
       </div>
@@ -245,16 +269,16 @@ const forksBetween = computed(() =>
 
 .bar {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 0.25rem 1rem;
+  gap: 0.25rem 0.75rem;
 }
 
 .links {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.6rem;
 }
 
 @media (pointer: coarse) {
@@ -267,7 +291,7 @@ const forksBetween = computed(() =>
     display: inline-flex;
     align-items: center;
     min-height: 2.5rem;
-    padding: 0 0.4rem;
+    padding: 0 0.25rem;
   }
 
   .links :deep(a:not(.icon-button):first-child) {
@@ -279,7 +303,19 @@ const forksBetween = computed(() =>
   display: flex;
   align-items: center;
   gap: 0.6rem;
+  min-width: 0;
   margin-left: auto;
+}
+
+/* Tighter on a phone, so the state keeps room for its word on the one line. */
+@media (pointer: coarse) {
+  .bar {
+    gap: 0.25rem 0.5rem;
+  }
+
+  .controls {
+    gap: 0.4rem;
+  }
 }
 
 .archived {
@@ -300,12 +336,42 @@ const forksBetween = computed(() =>
   color: inherit;
 }
 
+.title-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* The title and the fork's ID form one column, so the ID sits right under the name. */
+.title-column {
+  flex: 1;
+  min-width: 0;
+}
+
+.title-column .fork-id {
+  margin-top: 0.1rem;
+  font-size: 0.7rem;
+}
+
+.title-column .fork-id :deep(.icon-button) {
+  width: 1.5rem;
+  height: 1.5rem;
+  min-width: 0;
+  padding: 0;
+}
+
+.title-column .fork-id :deep(.icon-button svg) {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
 .fork-actions {
   position: relative;
   flex: none;
 }
 
-.fork-id code {
+.drop-down-menu .fork-id code {
   display: block;
   font-size: 0.75rem;
   color: var(--text-muted);
@@ -319,11 +385,11 @@ const forksBetween = computed(() =>
   margin: 0.2rem 0 0;
 }
 
-/* A badge sits right after a short title and wraps under a long one. */
+/* The badge sits right after the title, and a long title wraps beside it rather than pushing it
+   onto a line of its own. */
 .title-group {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.15rem 0.5rem;
   flex: 1;
   min-width: 0;

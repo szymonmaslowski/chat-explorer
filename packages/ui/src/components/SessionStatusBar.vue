@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import type { RunStatus, SessionStatus } from '@shared/types';
 import { computed } from 'vue';
-import { outbox } from '../stores/outbox';
 
 // The terminal session's state, or, on a fork the runner answers, that fork's own.
 const props = defineProps<{
   status: SessionStatus;
   connected: boolean;
   explorationId: string;
-  hasQueued: boolean;
   run?: { status: RunStatus; awaitingAnswer: boolean };
 }>();
 
@@ -48,15 +46,11 @@ const explanations: Record<SessionStatus, string> = {
   detached: 'No session attached; one starts when you submit',
 };
 
-const waiting = computed(
-  () =>
-    outbox.changes.value.filter((change) => change.explorationId === props.explorationId).length,
-);
+// Only the short state: the changes waiting to send show in the banner above the page, and a
+// paused terminal with messages queued gets a box above the reply box.
 const label = computed(() => {
-  const shown = runState.value ? runLabels[runState.value] : labels[props.status];
-  const state = props.connected ? shown : 'reconnecting…';
-  if (!waiting.value || (props.connected && !outbox.stalled.value)) return state;
-  return `${state} · ${waiting.value} waiting`;
+  if (!props.connected) return 'reconnecting…';
+  return runState.value ? runLabels[runState.value] : labels[props.status];
 });
 const title = computed(() => {
   if (props.connected && runState.value) return runExplanations[runState.value];
@@ -71,12 +65,7 @@ const title = computed(() => {
 <template>
   <div class="status" :class="connected ? (runState ?? status) : 'offline'" :title="title">
     <span class="dot" />
-    <span class="label">
-      {{ label }}
-      <span v-if="connected && !runState && status === 'attached' && hasQueued" class="stopped">
-        · messages wait: tell Claude in its terminal to continue
-      </span>
-    </span>
+    <span class="label">{{ label }}</span>
   </div>
 </template>
 
@@ -85,8 +74,17 @@ const title = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  min-width: 0;
   font-size: 0.8rem;
   color: var(--text-muted);
+}
+
+/* The bar keeps one line on a phone, so a long state is cut short; the title holds it all. */
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dot {
@@ -111,10 +109,6 @@ const title = computed(() => {
 .waiting .dot {
   background: var(--warning);
   animation: pulse 1.2s ease-in-out infinite;
-}
-
-.stopped {
-  color: var(--warning);
 }
 
 .offline .dot,

@@ -7,7 +7,13 @@ import ConfirmButton from './ConfirmButton.vue';
 import MediaIcon from './MediaIcon.vue';
 import { notOffline, offline } from '../lib/online';
 
-const props = defineProps<{ explorationId: string; fork: Fork; archivedBy: Fork | null }>();
+// Drawn as a menu item in the fork's actions menu, or as an icon button beside its name.
+const props = defineProps<{
+  explorationId: string;
+  fork: Fork;
+  archivedBy: Fork | null;
+  inMenu: boolean;
+}>();
 // Sent once archiving or restoring went through, so the menu holding it can close; a failure stays
 // shown in the menu.
 const emit = defineEmits<{ done: [] }>();
@@ -26,22 +32,24 @@ async function setArchived(archive: boolean) {
 </script>
 
 <template>
-  <div class="fork-archive">
+  <div class="fork-archive" :class="{ 'in-menu': inMenu }">
     <span v-if="error" class="error" role="alert">{{ error }}</span>
     <ConfirmButton
       v-if="!archivedBy"
       label="Archive fork"
       :title="offline ? notOffline : 'Archive fork'"
       :disabled="offline"
-      role="menuitem"
+      :role="inMenu ? 'menuitem' : undefined"
+      :class="{ 'icon-button': !inMenu }"
       @confirm="setArchived(true)"
     >
-      <MediaIcon name="archive" />Archive fork
+      <MediaIcon name="archive" /><span :class="{ 'visually-hidden': !inMenu }">Archive fork</span>
     </ConfirmButton>
     <button
       v-else
       type="button"
-      role="menuitem"
+      :role="inMenu ? 'menuitem' : undefined"
+      :class="{ 'icon-button': !inMenu }"
       :disabled="offline"
       :title="
         offline
@@ -52,7 +60,7 @@ async function setArchived(archive: boolean) {
       "
       @click="setArchived(false)"
     >
-      <MediaIcon name="unarchive" />Restore
+      <MediaIcon name="unarchive" /><span :class="{ 'visually-hidden': !inMenu }">Restore</span>
     </button>
   </div>
 </template>
@@ -60,15 +68,24 @@ async function setArchived(archive: boolean) {
 <style scoped>
 .fork-archive {
   display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
+  align-items: center;
+  gap: 0.5rem;
   min-width: 0;
 }
 
+.fork-archive.in-menu {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.15rem;
+}
+
 .error {
+  color: var(--danger);
+}
+
+.in-menu .error {
   order: 1;
   padding: 0 0.5rem;
   font-size: 0.8rem;
-  color: var(--danger);
 }
 </style>

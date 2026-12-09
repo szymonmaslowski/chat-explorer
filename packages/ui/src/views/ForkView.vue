@@ -14,6 +14,7 @@ import CommentLayer from '../components/CommentLayer.vue';
 import ConfirmButton from '../components/ConfirmButton.vue';
 import ExplorationHeader from '../components/ExplorationHeader.vue';
 import ForkArchiveControl from '../components/ForkArchiveControl.vue';
+import ForkTitleIcons from '../components/ForkTitleIcons.vue';
 import ConversationMessage from '../components/ConversationMessage.vue';
 import QueuedSubmissionCard from '../components/QueuedSubmissionCard.vue';
 import RequestCard from '../components/RequestCard.vue';
@@ -122,6 +123,17 @@ const ownStart = computed(() =>
 const forkRun = computed(() =>
   fork.value ? (state.value.forkRuns.get(fork.value.id) ?? null) : null,
 );
+// The terminal session holds the chat but stopped listening, so queued messages wait for the
+// user to wake it there: the app can't.
+const terminalPaused = computed(() => {
+  const run = forkRun.value;
+  return (
+    state.value.connected &&
+    (!run || run.heldByTerminal) &&
+    state.value.sessionStatus === 'attached' &&
+    state.value.queuedSubmissions.size > 0
+  );
+});
 const awaitingAnswer = computed(
   () => !!fork.value && awaitsAnswer(fork.value, state.value.messages, forkRun.value ?? undefined),
 );
@@ -441,70 +453,80 @@ watch(
       class="top"
       data-sticky-header
     >
-      <template v-if="fork && archivedBy" #title-badge>
-        <span class="archived-label">
-          <template v-if="archivedBy.id === fork.id">Archived</template>
-          <template v-else>
-            Archived with
-            <RouterLink :to="`/e/${explorationId}/f/${archivedBy.id}`">{{
-              forkTitle(archivedBy)
-            }}</RouterLink>
-          </template>
-        </span>
+      <template v-if="fork" #title-badge>
+        <ForkTitleIcons
+          :exploration-id="explorationId"
+          :fork="fork"
+          :bookmark-count="viewBookmarks.length"
+          :unread="Boolean(lastUnread)"
+          :archived-by="archivedBy"
+        />
       </template>
-      <template v-if="fork" #actions="{ close }">
+      <template v-if="fork" #actions="{ close, inMenu }">
         <button
           v-if="path.length > 0"
           type="button"
-          role="menuitem"
+          :role="inMenu ? 'menuitem' : undefined"
+          :class="{ 'icon-button': !inMenu }"
           title="Scroll to the bottom of the fork"
           @click="(close(), scrollToBottom())"
         >
-          <MediaIcon name="to-end" />Scroll to the bottom
+          <MediaIcon name="to-end" /><span :class="{ 'visually-hidden': !inMenu }"
+            >Scroll to the bottom</span
+          >
         </button>
         <button
           v-if="viewBookmarks.length > 0"
           type="button"
-          role="menuitem"
+          :role="inMenu ? 'menuitem' : undefined"
+          :class="{ 'icon-button bookmarks-button': !inMenu }"
           :aria-expanded="bookmarksOpen"
           title="Bookmarks of this fork"
           @click="(close(), (bookmarksOpen = !bookmarksOpen))"
         >
-          <MediaIcon name="bookmark" />Bookmarks ({{ viewBookmarks.length }})
+          <MediaIcon name="bookmark" /><span :class="{ 'visually-hidden': !inMenu }"
+            >Bookmarks ({{ viewBookmarks.length }})</span
+          ><span v-if="!inMenu" aria-hidden="true">{{ viewBookmarks.length }}</span>
         </button>
         <ConfirmButton
           v-if="lastUnread"
           label="Mark read"
-          role="menuitem"
+          :role="inMenu ? 'menuitem' : undefined"
+          :class="{ 'icon-button': !inMenu }"
           title="Mark every answer in this fork read"
           @confirm="(close(), markReadUpTo(lastUnread.id))"
         >
-          <MediaIcon name="read" />Mark read
+          <MediaIcon name="read" /><span :class="{ 'visually-hidden': !inMenu }">Mark read</span>
         </ConfirmButton>
         <button
           v-else-if="lastAnswer"
           type="button"
-          role="menuitem"
+          :role="inMenu ? 'menuitem' : undefined"
+          :class="{ 'icon-button': !inMenu }"
           title="Mark this fork unread"
           @click="(close(), markUnread(lastAnswer.id))"
         >
-          <MediaIcon name="unread" />Mark unread
+          <MediaIcon name="unread" /><span :class="{ 'visually-hidden': !inMenu }"
+            >Mark unread</span
+          >
         </button>
         <ForkArchiveControl
           v-if="fork.parentForkId"
           :exploration-id="explorationId"
           :fork="fork"
           :archived-by="archivedBy"
+          :in-menu="inMenu"
           @done="close"
         />
         <button
           v-if="mapColumn"
           type="button"
-          role="menuitem"
+          :role="inMenu ? 'menuitem' : undefined"
+          :class="{ 'icon-button': !inMenu }"
           title="Close this fork, back to the map"
           @click="(close(), router.push(`/e/${explorationId}/map`))"
         >
-          <MediaIcon name="close" />Close
+          <MediaIcon name="close" /><span :class="{ 'visually-hidden': !inMenu }">Close</span>
         </button>
       </template>
       <BookmarkList
@@ -641,6 +663,9 @@ watch(
           @decided="onDecided"
         />
         <ForkRunStatus :fork-id="fork.id" :run="forkRun" :awaiting-answer="awaitingAnswer" />
+        <p v-if="terminalPaused" class="terminal-paused" role="status">
+          Messages wait: tell Claude in its terminal to continue.
+        </p>
         <CodingRoomHint v-if="!archived" :fork="fork" :run="forkRun" />
 
         <QueuedSubmissionCard
@@ -731,8 +756,10 @@ watch(
 
 .top {
   position: sticky;
-  top: 0;
-  z-index: 6;
+  top: var(--banner-height, 0px);
+  /* Above an expanded card or editor (7), so menus that open from the header show over it, and
+     above the dock (8), which a short screen can bring up under the header's menus. */
+  z-index: 9;
   background: var(--background);
 }
 
@@ -763,13 +790,16 @@ watch(
   border-top: 1px solid var(--border);
 }
 
-.archived-label {
-  font-size: 0.75rem;
+.terminal-paused {
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
   color: var(--warning);
 }
 
-.archived-label a {
-  color: inherit;
+.bookmarks-button {
+  gap: 0.25rem;
 }
 
 .answering {
@@ -787,7 +817,8 @@ watch(
   margin-top: auto;
   position: sticky;
   bottom: 0;
-  z-index: 5;
+  /* Above an expanded card or editor (7), so its menus show over it. */
+  z-index: 8;
   background: var(--background);
 }
 </style>

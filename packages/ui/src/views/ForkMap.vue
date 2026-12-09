@@ -182,7 +182,13 @@ const layout = computed(() => {
 
 <template>
   <div class="map-page">
-    <ExplorationHeader :state="state" page="map" :side="side" class="top" />
+    <ExplorationHeader
+      :state="state"
+      page="map"
+      :side="side"
+      class="top"
+      :class="{ 'in-column': side }"
+    />
 
     <MapToolbar
       :view="view"
@@ -284,10 +290,15 @@ const layout = computed(() => {
 
 .top {
   position: sticky;
-  top: 0;
+  top: var(--banner-height, 0px);
   z-index: 6;
   margin-bottom: 1rem;
   background: var(--background);
+}
+
+/* Beside a fork, the map's column scrolls by itself and already starts under the banner. */
+.top.in-column {
+  top: 0;
 }
 
 /* Down to the bottom of the screen, so a swipe anywhere below a short map scrolls it sideways. */

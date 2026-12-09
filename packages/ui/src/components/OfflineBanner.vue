@@ -1,11 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { markStoreSetUp, storeWasSetUp } from '../lib/local-store';
 import { takeRemovalNotice } from '../lib/offline-data';
 import { offline } from '../lib/online';
 import { outbox } from '../stores/outbox';
 
 const unsent = computed(() => outbox.changes.value.length);
+
+// The banners stay at the top of every page; what sticks below them reads their height here.
+const banners = ref<HTMLElement | null>(null);
+const resizeObserver = new ResizeObserver(() =>
+  document.documentElement.style.setProperty(
+    '--banner-height',
+    `${banners.value?.offsetHeight ?? 0}px`,
+  ),
+);
+onMounted(() => banners.value && resizeObserver.observe(banners.value));
+onBeforeUnmount(() => resizeObserver.disconnect());
 
 // Safari outside the home screen may clear what a site keeps after seven days without a visit.
 const userAgent = navigator.userAgent;
@@ -32,29 +43,36 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-if="cleared" class="banner cleared" role="alert">
-    <span>
-      This device's offline copy was cleared, probably by the browser. Changes not sent before then
-      may be lost.
-    </span>
-    <button type="button" @click="cleared = false">OK</button>
-  </div>
-  <div v-if="offline" class="banner offline" role="status">
-    <span>
-      Offline<template v-if="unsent > 0">
-        · {{ unsent }} change{{ unsent === 1 ? '' : 's' }} will send when online</template
-      >.
-      <template v-if="mayBeCleared && unsent > 0">
-        Safari may delete them if the app isn't opened for 7 days. Add it to the Home Screen to keep
-        them safe.
-      </template>
-    </span>
+  <div ref="banners" class="banners">
+    <div v-if="cleared" class="banner cleared" role="alert">
+      <span>
+        This device's offline copy was cleared, probably by the browser. Changes not sent before
+        then may be lost.
+      </span>
+      <button type="button" @click="cleared = false">OK</button>
+    </div>
+    <div v-if="offline" class="banner offline" role="status">
+      <span>
+        Offline<template v-if="unsent > 0">
+          · {{ unsent }} change{{ unsent === 1 ? '' : 's' }} will send when online</template
+        >.
+        <template v-if="mayBeCleared && unsent > 0">
+          Safari may delete them if the app isn't opened for 7 days. Add it to the Home Screen to
+          keep them safe.
+        </template>
+      </span>
+    </div>
   </div>
 </template>
 
 <style scoped>
-/* Above the page, scrolling away with it: the chat's header, which stays, shows the unsent count
-   too. */
+/* Above the page, staying at the top while it scrolls: the sticky headers sit just under it. */
+.banners {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
 .banner {
   display: flex;
   align-items: center;

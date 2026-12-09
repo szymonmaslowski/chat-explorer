@@ -111,7 +111,7 @@ const summary = computed(() =>
 
 .review-title {
   position: sticky;
-  top: var(--sticky-header-height, 0px);
+  top: calc(var(--banner-height, 0px) + var(--sticky-header-height, 0px));
   z-index: 4;
   margin: 0;
   padding: 0.75rem 0 0.4rem;

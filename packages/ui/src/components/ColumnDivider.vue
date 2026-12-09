@@ -71,10 +71,10 @@ function onKeydown(event: KeyboardEvent) {
 /* Negative margins take its width back, so it lies over the border of the column before it. */
 .column-divider {
   position: sticky;
-  top: 0;
+  top: var(--banner-height, 0px);
   z-index: 2;
   flex: 0 0 11px;
-  height: 100dvh;
+  height: calc(100dvh - var(--banner-height, 0px));
   margin: 0 -5px 0 -6px;
   cursor: col-resize;
   touch-action: none;

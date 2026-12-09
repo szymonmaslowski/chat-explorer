@@ -12,7 +12,11 @@ export function scrollToAndFlash(
     const { top, height } = element.getBoundingClientRect();
     if (align === 'below-header') {
       const header = document.querySelector<HTMLElement>('[data-sticky-header]');
-      return Math.max(0, window.scrollY + top - (header?.offsetHeight ?? 0) - 8);
+      const banners = parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--banner-height'),
+      );
+      const covered = (header?.offsetHeight ?? 0) + (banners || 0);
+      return Math.max(0, window.scrollY + top - covered - 8);
     }
     return Math.max(0, window.scrollY + top - (window.innerHeight - height) / 2);
   };
