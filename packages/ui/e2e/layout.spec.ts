@@ -134,6 +134,28 @@ test.describe('on a medium screen', () => {
     await expect(mapColumn(page)).toHaveCount(0);
     await expect(page.locator('.main-column .fork-box')).toHaveCount(2);
   });
+  test('keeps the header of the map column at its top while offline and scrolled', async ({
+    page,
+    context,
+    request,
+  }) => {
+    const { explorationId, forkId } = await chatWithFork(request);
+    // Short, so the map overflows its column and scrolls.
+    await page.setViewportSize({ width: 1300, height: 260 });
+    await page.goto(`/e/${explorationId}/f/${forkId}`);
+    await expect(mapColumn(page).locator('.fork-box')).toHaveCount(2);
+    await context.setOffline(true);
+    await expect(page.locator('.banners')).toContainText('Offline');
+
+    const column = mapColumn(page);
+    await column.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    expect(await column.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    const columnTop = (await column.boundingBox())!.y;
+    expect(columnTop).toBeGreaterThan(0);
+    const headerTop = (await column.locator('.exploration-header').boundingBox())!.y;
+    expect(Math.abs(headerTop - columnTop)).toBeLessThan(1);
+    await context.setOffline(false);
+  });
 });
 
 test('keeps the reply box at the bottom of the screen in a short chat', async ({
