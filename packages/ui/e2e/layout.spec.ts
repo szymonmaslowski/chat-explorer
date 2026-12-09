@@ -30,7 +30,7 @@ test.describe('on a wide screen', () => {
     await page.locator(`.main-column .exploration a[href="/e/${explorationId}/map"]`).click();
     await expect(page).toHaveURL(`/e/${explorationId}/map`);
     await expect(chatsColumn(page).locator('.exploration.current')).toHaveCount(1);
-    await expect(headerLinks(page)).toHaveText(/^Chat\s*·\s*Notes$/);
+    await expect(headerLinks(page)).toHaveText(/^Chat\s*Notes$/);
 
     await page.locator(`.main-column .fork-box[data-fork-id="${forkId}"]`).click();
     await expect(page).toHaveURL(`/e/${explorationId}/f/${forkId}`);

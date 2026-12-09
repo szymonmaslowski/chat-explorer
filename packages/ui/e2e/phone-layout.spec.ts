@@ -90,6 +90,19 @@ test('keeps a fork header short, with every action in one menu', async ({
   // The chat's settings and the theme stay in the bar above.
   await expect(header.locator('.bar').getByRole('button', { name: 'Chat settings' })).toBeVisible();
   await expect(header.locator('.bar').getByRole('button', { name: /^Theme/ })).toBeVisible();
+  // All on one line: the links, the state, settings and theme, with no dot between the links.
+  const homeBox = (await header.getByRole('link', { name: 'Chats' }).boundingBox())!;
+  for (const part of [
+    header.locator('.bar').getByRole('link', { name: 'Notes' }),
+    header.locator('.status'),
+    header.locator('.bar').getByRole('button', { name: /^Theme/ }),
+  ]) {
+    const box = (await part.boundingBox())!;
+    expect(Math.abs(box.y + box.height / 2 - (homeBox.y + homeBox.height / 2))).toBeLessThan(4);
+    expect(box.x + box.width).toBeLessThanOrEqual(360);
+  }
+  await expect(header.locator('.links')).toHaveText(/^Chat\s*Notes$/);
+  expect((await header.locator('.status .label').boundingBox())!.width).toBeGreaterThan(30);
   await expect(titleRow.getByRole('button')).toHaveCount(1);
   await expect(header.locator('code')).toHaveCount(0);
 

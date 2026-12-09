@@ -146,8 +146,7 @@ const forksBetween = computed(() =>
         >
           <MediaIcon name="home" />
         </RouterLink>
-        <template v-for="(link, index) in links" :key="link.label">
-          <template v-if="index > 0">·</template>
+        <template v-for="link in links" :key="link.label">
           <RouterLink v-if="link.to" :to="link.to">{{ link.label }}</RouterLink>
           <span v-else>{{ link.label }}</span>
         </template>
@@ -271,16 +270,16 @@ const forksBetween = computed(() =>
 
 .bar {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 0.25rem 1rem;
+  gap: 0.25rem 0.75rem;
 }
 
 .links {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.6rem;
 }
 
 @media (pointer: coarse) {
@@ -305,6 +304,7 @@ const forksBetween = computed(() =>
   display: flex;
   align-items: center;
   gap: 0.6rem;
+  min-width: 0;
   margin-left: auto;
 }
 

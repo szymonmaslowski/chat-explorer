@@ -85,8 +85,17 @@ const title = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  min-width: 0;
   font-size: 0.8rem;
   color: var(--text-muted);
+}
+
+/* The bar keeps one line on a phone, so a long state is cut short; the title holds it all. */
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dot {
