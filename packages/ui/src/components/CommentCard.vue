@@ -509,6 +509,21 @@ function onEditorKeydown(event: KeyboardEvent) {
   display: flex;
   flex-direction: column;
   margin-top: 0;
+  /* A phone keyboard can leave less room than the files and buttons need: the card scrolls
+     instead, and its buttons stay at its foot, never over what lies below. */
+  overflow-y: auto;
+}
+
+.comment-card.expanded > :not(.body) {
+  flex: none;
+}
+
+.comment-card.expanded > .actions {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding-top: 0.35rem;
+  background: inherit;
 }
 
 .expanded textarea {
