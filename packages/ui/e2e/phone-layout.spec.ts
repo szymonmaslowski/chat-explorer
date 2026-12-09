@@ -354,5 +354,50 @@ test.describe('in a wide column', () => {
     await expect(header.getByRole('button', { name: 'Fork actions' })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Scroll to the bottom' })).toHaveCount(0);
     await expect(header.locator('.fork-id code')).toHaveCount(0);
+
+    // A menu left open while the column widens stays closed when it narrows again.
+    await header.getByRole('button', { name: 'Fork actions' }).click();
+    await expect(page.getByRole('menu', { name: 'Fork actions' })).toBeVisible();
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await expect(header.getByRole('button', { name: 'Fork actions' })).toHaveCount(0);
+    await page.setViewportSize({ width: 360, height: 700 });
+    await expect(header.getByRole('button', { name: 'Fork actions' })).toBeVisible();
+    await expect(page.getByRole('menu', { name: 'Fork actions' })).toHaveCount(0);
   });
+});
+
+test('shows the fork actions menu over the reply box on a short screen', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Start' } })
+  ).json();
+  await attachFakeSession(request, explorationId);
+  await deliverAndAnswer(request, explorationId, 'First answer.');
+  const [main] = (
+    (await (await request.get(`/api/explorations/${explorationId}`)).json()) as Snapshot
+  ).forks;
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId: main!.id, globalMessage: 'A fork to archive', newFork: true },
+  });
+  await deliverAndAnswer(request, explorationId, 'The answer in the fork.');
+  await detachFakeSession(request);
+  const snapshot = (await (
+    await request.get(`/api/explorations/${explorationId}`)
+  ).json()) as Snapshot;
+  const fork = snapshot.forks.find((candidate) => candidate.summary === 'A fork to archive')!;
+  // About a phone with its keyboard up.
+  await page.setViewportSize({ width: 360, height: 420 });
+  await page.goto(`/e/${explorationId}/f/${fork.id}`);
+  await page.locator('.exploration-header').getByRole('button', { name: 'Fork actions' }).click();
+  const last = page.getByRole('menu', { name: 'Fork actions' }).getByRole('menuitem').last();
+  await expect(last).toHaveText(/Archive fork/);
+  const box = (await last.boundingBox())!;
+  const onTop = await page.evaluate(
+    ([x, y]) =>
+      document.elementFromPoint(x!, y!)?.closest('[role="menuitem"]')?.textContent?.trim(),
+    [box.x + box.width / 2, box.y + box.height / 2],
+  );
+  expect(onTop).toBe('Archive fork');
 });

@@ -744,9 +744,9 @@ watch(
 .top {
   position: sticky;
   top: 0;
-  /* Above an expanded card or editor (7), so menus that open from the header or the dock show
-     over it. */
-  z-index: 8;
+  /* Above an expanded card or editor (7), so menus that open from the header show over it, and
+     above the dock (8), which a short screen can bring up under the header's menus. */
+  z-index: 9;
   background: var(--background);
 }
 
@@ -805,6 +805,7 @@ watch(
   margin-top: auto;
   position: sticky;
   bottom: 0;
+  /* Above an expanded card or editor (7), so its menus show over it. */
   z-index: 8;
   background: var(--background);
 }

@@ -67,8 +67,8 @@ const runnerFork = computed(() => {
 // In a narrow column, a fork's own actions sit in one menu, so its name gets the whole width and
 // the header stays short; a wide one has room for them beside the name, with the ID under it. The
 // `actions` slot gets `inMenu` to draw its items for either place, and `close`, for items that
-// should shut the menu once picked. Focus goes to the first item on opening and back to the button on closing, so the menu
-// works from the keyboard.
+// should shut the menu once picked. Focus goes to the first item on opening and back to the button
+// on closing, so the menu works from the keyboard.
 const { open: actionsOpen, closeOnEscape } = usePopover('actionsRoot');
 const actionsButton = ref<HTMLButtonElement | null>(null);
 const actionsMenu = ref<HTMLElement | null>(null);
@@ -122,6 +122,10 @@ onMounted(() => {
 });
 onBeforeUnmount(() => resizeObserver.disconnect());
 const actionsInMenu = computed(() => headerWidth.value < narrowBelowPx);
+// A menu left open while the column widens would pop open again once it narrows.
+watch(actionsInMenu, (inMenu) => {
+  if (!inMenu) actionsOpen.value = false;
+});
 
 const chatTitle = computed(() => props.state.exploration?.title || 'Untitled chat');
 const forksBetween = computed(() =>
