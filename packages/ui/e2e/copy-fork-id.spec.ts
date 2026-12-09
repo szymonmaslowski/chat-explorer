@@ -5,10 +5,11 @@ import {
   attachFakeSession,
   deliverAndAnswer,
   detachFakeSession,
+  forkMenu,
   test,
 } from './helpers';
 
-test('copies a fork id from under its name and from its card on the board', async ({
+test('copies a fork id from the menu by its name and from its card on the board', async ({
   page,
   context,
   request,
@@ -30,12 +31,13 @@ test('copies a fork id from under its name and from its card on the board', asyn
   ).json()) as Snapshot;
   const redis = forks.find((fork) => fork.summary === 'What about Redis?')!;
 
-  // Under the fork's name in its header.
+  // From the menu by the fork's name in its header.
   await page.goto(`/e/${explorationId}/f/${redis.id}`);
-  const idRow = page.locator('.exploration-header .fork-id');
-  await expect(idRow.locator('code')).toHaveText(redis.id);
-  await idRow.getByRole('button', { name: 'Copy ID' }).click();
-  await expect(idRow.getByRole('button', { name: 'Copied' })).toBeVisible();
+  const menu = await forkMenu(page);
+  const idItem = menu.getByRole('menuitem', { name: /Copy ID/ });
+  await expect(idItem.locator('code')).toHaveText(redis.id);
+  await idItem.click();
+  await expect(menu.getByRole('menuitem', { name: /Copied/ })).toBeVisible();
   await expect.poll(clipboard).toBe(redis.id);
 
   // From the card's menu on the board, the main fork's card included.

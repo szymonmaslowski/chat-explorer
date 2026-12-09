@@ -199,6 +199,39 @@ html.image-viewer-open {
   left: auto;
 }
 
+/* A menu that opens below its button, against the button's right edge, see usePopover. Its items
+   show an icon and a label. */
+.drop-down-menu {
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 11rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.3rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.drop-down-menu :where([role='menuitem']) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.drop-down-menu :where([role='menuitem'] > svg) {
+  flex: none;
+}
+
 /* Named for screen readers and tests, not shown. */
 .visually-hidden {
   position: absolute;

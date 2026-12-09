@@ -184,3 +184,13 @@ export async function selectAnswer(page: Page, paragraphIndex = 0) {
       paragraph.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     });
 }
+
+// A fork's page keeps the fork's own actions in one menu by its name.
+export async function forkMenu(page: Page) {
+  const menu = page.getByRole('menu', { name: 'Fork actions' });
+  if (!(await menu.isVisible())) {
+    await page.locator('.exploration-header').getByRole('button', { name: 'Fork actions' }).click();
+  }
+  await expect(menu).toBeVisible();
+  return menu;
+}

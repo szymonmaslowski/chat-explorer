@@ -452,63 +452,59 @@ watch(
           </template>
         </span>
       </template>
-      <template v-if="fork" #title-actions>
+      <template v-if="fork" #actions="{ close }">
         <button
           v-if="path.length > 0"
           type="button"
-          class="icon-button"
-          aria-label="Scroll to the bottom"
+          role="menuitem"
           title="Scroll to the bottom of the fork"
-          @click="scrollToBottom"
+          @click="(close(), scrollToBottom())"
         >
-          <MediaIcon name="to-end" />
+          <MediaIcon name="to-end" />Scroll to the bottom
         </button>
         <button
           v-if="viewBookmarks.length > 0"
           type="button"
-          class="icon-button bookmarks-button"
+          role="menuitem"
           :aria-expanded="bookmarksOpen"
-          :aria-label="`Bookmarks (${viewBookmarks.length})`"
           title="Bookmarks of this fork"
-          @click="bookmarksOpen = !bookmarksOpen"
+          @click="(close(), (bookmarksOpen = !bookmarksOpen))"
         >
-          <MediaIcon name="bookmark" />
-          {{ viewBookmarks.length }}
+          <MediaIcon name="bookmark" />Bookmarks ({{ viewBookmarks.length }})
         </button>
         <ConfirmButton
           v-if="lastUnread"
           label="Mark read"
-          class="icon-button"
+          role="menuitem"
           title="Mark every answer in this fork read"
-          @confirm="markReadUpTo(lastUnread.id)"
+          @confirm="(close(), markReadUpTo(lastUnread.id))"
         >
-          <MediaIcon name="read" /><span class="visually-hidden">Mark read</span>
+          <MediaIcon name="read" />Mark read
         </ConfirmButton>
         <button
           v-else-if="lastAnswer"
           type="button"
-          class="icon-button"
-          aria-label="Mark unread"
+          role="menuitem"
           title="Mark this fork unread"
-          @click="markUnread(lastAnswer.id)"
+          @click="(close(), markUnread(lastAnswer.id))"
         >
-          <MediaIcon name="unread" />
+          <MediaIcon name="unread" />Mark unread
         </button>
         <ForkArchiveControl
           v-if="fork.parentForkId"
           :exploration-id="explorationId"
           :fork="fork"
           :archived-by="archivedBy"
+          @done="close"
         />
         <button
           v-if="mapColumn"
           type="button"
-          class="icon-button"
-          aria-label="Close"
+          role="menuitem"
           title="Close this fork, back to the map"
-          @click="router.push(`/e/${explorationId}/map`)"
+          @click="(close(), router.push(`/e/${explorationId}/map`))"
         >
-          <MediaIcon name="close" />
+          <MediaIcon name="close" />Close
         </button>
       </template>
       <BookmarkList
@@ -774,10 +770,6 @@ watch(
 
 .archived-label a {
   color: inherit;
-}
-
-.bookmarks-button {
-  gap: 0.25rem;
 }
 
 .answering {

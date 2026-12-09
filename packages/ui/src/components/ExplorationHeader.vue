@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import type { Fork } from '@shared/types';
-import { computed } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api';
+import { useCopied } from '../composables/useCopied';
 import { useLayout, type LayoutPage } from '../composables/useLayout';
+import { usePopover } from '../composables/usePopover';
 import { forkLineage, forkTitle } from '../lib/conversation';
 import { awaitsAnswer } from '../lib/read-state';
 import type { ExplorationState } from '../stores/exploration';
 import ConfirmButton from './ConfirmButton.vue';
-import CopyableId from './CopyableId.vue';
 import MediaIcon from './MediaIcon.vue';
 import OutboxFailures from './OutboxFailures.vue';
 import SessionStatusBar from './SessionStatusBar.vue';
@@ -61,6 +62,50 @@ const runnerFork = computed(() => {
     awaitingAnswer: awaitsAnswer(props.fork, props.state.messages, run),
   };
 });
+
+// A fork's own actions sit in one menu, so its name gets the whole width and the header stays
+// short on a phone. The `actions` slot gets `close`, for items that should shut the menu once
+// picked. Focus goes to the first item on opening and back to the button on closing, so the menu
+// works from the keyboard.
+const { open: actionsOpen, closeOnEscape } = usePopover('actionsRoot');
+const actionsButton = ref<HTMLButtonElement | null>(null);
+const actionsMenu = ref<HTMLElement | null>(null);
+const menuItems = () => [
+  ...(actionsMenu.value?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []),
+];
+
+watch(actionsOpen, async (isOpen) => {
+  if (!isOpen) return;
+  await nextTick();
+  menuItems()[0]?.focus();
+});
+
+function closeActions() {
+  actionsOpen.value = false;
+  actionsButton.value?.focus();
+}
+
+function closeActionsOnEscape(event: KeyboardEvent) {
+  if (!actionsOpen.value) return;
+  closeOnEscape(event);
+  actionsButton.value?.focus();
+}
+
+function moveFocus(step: number) {
+  const items = menuItems();
+  const current = items.indexOf(document.activeElement as HTMLElement);
+  items[(current + step + items.length) % items.length]?.focus();
+}
+
+// Tabbing out of the menu closes it, as a tap outside does.
+function closeActionsOnFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget;
+  if (next instanceof Node && !actionsMenu.value?.parentElement?.contains(next)) {
+    actionsOpen.value = false;
+  }
+}
+
+const { copied, copy } = useCopied();
 
 const chatTitle = computed(() => props.state.exploration?.title || 'Untitled chat');
 const forksBetween = computed(() =>
@@ -125,17 +170,55 @@ const forksBetween = computed(() =>
         </template>
       </p>
       <div class="title-row">
-        <div class="title-column">
-          <div class="title-group">
-            <h1 class="title" :class="{ 'fork-title': fork }">
-              {{ fork ? forkTitle(fork) : chatTitle }}
-            </h1>
-            <slot name="title-badge" />
-          </div>
-          <CopyableId v-if="fork" class="fork-id" label="ID" :id="fork.id" />
+        <div class="title-group">
+          <h1 class="title" :class="{ 'fork-title': fork }">
+            {{ fork ? forkTitle(fork) : chatTitle }}
+          </h1>
+          <slot name="title-badge" />
         </div>
-        <div v-if="$slots['title-actions']" class="title-actions">
-          <slot name="title-actions" />
+        <div
+          v-if="fork"
+          ref="actionsRoot"
+          class="fork-actions"
+          @keydown.escape="closeActionsOnEscape"
+          @focusout="closeActionsOnFocusOut"
+        >
+          <button
+            ref="actionsButton"
+            type="button"
+            class="icon-button"
+            aria-haspopup="menu"
+            :aria-expanded="actionsOpen"
+            aria-label="Fork actions"
+            title="Fork actions"
+            @click="actionsOpen = !actionsOpen"
+          >
+            <MediaIcon name="more" />
+          </button>
+          <div
+            v-if="actionsOpen"
+            ref="actionsMenu"
+            class="drop-down-menu"
+            role="menu"
+            aria-label="Fork actions"
+            @keydown.down.prevent="moveFocus(1)"
+            @keydown.up.prevent="moveFocus(-1)"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              class="fork-id"
+              :title="copied ? 'Copied' : 'Copy the fork ID'"
+              @click="copy({ plain: fork.id })"
+            >
+              <MediaIcon :name="copied ? 'check' : 'copy'" />
+              <span>
+                {{ copied ? 'Copied' : 'Copy ID' }}
+                <code>{{ fork.id }}</code>
+              </span>
+            </button>
+            <slot name="actions" :close="closeActions" />
+          </div>
         </div>
       </div>
     </template>
@@ -217,34 +300,15 @@ const forksBetween = computed(() =>
   color: inherit;
 }
 
-.title-actions {
-  display: flex;
+.fork-actions {
+  position: relative;
   flex: none;
-  align-items: center;
-  gap: 0.4rem;
 }
 
-/* The title and the fork's ID form one column, so the ID sits right under the name. */
-.title-column {
-  flex: 1;
-  min-width: 0;
-}
-
-.fork-id {
-  margin-top: 0.1rem;
-  font-size: 0.7rem;
-}
-
-.fork-id :deep(.icon-button) {
-  width: 1.5rem;
-  height: 1.5rem;
-  min-width: 0;
-  padding: 0;
-}
-
-.fork-id :deep(.icon-button svg) {
-  width: 0.85rem;
-  height: 0.85rem;
+.fork-id code {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
 .title-row {
@@ -261,6 +325,7 @@ const forksBetween = computed(() =>
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.15rem 0.5rem;
+  flex: 1;
   min-width: 0;
 }
 
