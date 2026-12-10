@@ -5,7 +5,7 @@ import { StoreError } from '../store/errors.js';
 import { speechText } from './announcements.js';
 import type { SpeechEngine } from './engines.js';
 import { speechCacheKey, type SpeechCache } from './speech-cache.js';
-import type { SpeechInspection } from './voices.js';
+import { limitToSpeechLanguages, type SpeechInspection } from './voices.js';
 
 export interface SpeakerOptions {
   // In order of preference: a message is read by the first engine that is installed and speaks
@@ -86,7 +86,9 @@ export class Speaker {
   // Chosen again for every block, so a newly installed voice is used at once. The same message
   // always detects as the same language, so its blocks still share one voice.
   private async voiceFor(content: string): Promise<Voice> {
-    const inspection = await this.options.inspect(proseOf(content)).catch(() => unknownLanguage);
+    const inspection = limitToSpeechLanguages(
+      await this.options.inspect(proseOf(content)).catch(() => unknownLanguage),
+    );
     for (const engine of this.options.engines) {
       if (!engine.available()) continue;
       const voice = engine.voiceFor(inspection);

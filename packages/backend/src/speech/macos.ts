@@ -16,6 +16,7 @@ ObjC.import('NaturalLanguage');
 ObjC.import('AVFAudio');
 function run(argv) {
   const recognizer = $.NLLanguageRecognizer.alloc.init;
+  recognizer.languageConstraints = $(['en', 'pl']);
   recognizer.processString(argv[0]);
   const language = ObjC.unwrap(recognizer.dominantLanguage) ?? null;
   const voices = ObjC.unwrap($.AVSpeechSynthesisVoice.speechVoices).map((voice) => ({

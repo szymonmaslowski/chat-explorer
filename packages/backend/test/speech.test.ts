@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { speechText } from '../src/speech/announcements.js';
-import { chooseVoice } from '../src/speech/voices.js';
+import { chooseVoice, limitToSpeechLanguages } from '../src/speech/voices.js';
 import { createFakeEngine, createTestApp, createTestSpeaker, seedConversation } from './helpers.js';
 
 const daniel = {
@@ -46,6 +46,30 @@ describe('voice choice', () => {
   });
 });
 
+describe('speech languages', () => {
+  const inspect = (language: string | null, preferredVoice: string | null = null) =>
+    limitToSpeechLanguages({ language, voices: [daniel, zosia], preferredVoice });
+
+  it('reads any other detected language as English', () => {
+    expect(inspect('nl', 'com.apple.voice.compact.nl-NL.Xander').language).toBe('en');
+    expect(inspect('de').language).toBe('en');
+  });
+
+  it('reads text with no detected language as English', () => {
+    expect(inspect(null).language).toBe('en');
+  });
+
+  it('keeps Polish and English, without a region', () => {
+    expect(inspect('pl').language).toBe('pl');
+    expect(inspect('en-GB').language).toBe('en');
+  });
+
+  it("drops the system's voice chosen for a language that was replaced", () => {
+    expect(inspect('nl', 'com.apple.voice.compact.nl-NL.Xander').preferredVoice).toBeNull();
+    expect(inspect('pl', zosia.identifier).preferredVoice).toBe(zosia.identifier);
+  });
+});
+
 describe('speech text', () => {
   it('reads text as it is', () => {
     expect(speechText({ kind: 'text', text: 'Hello there.' }, 'en')).toBe('Hello there.');
@@ -84,6 +108,21 @@ describe('speech text', () => {
 });
 
 describe('speaker', () => {
+  it('reads text detected as another language with an English voice', async () => {
+    const { speaker, spoken } = createTestSpeaker({
+      language: 'nl',
+      voices: [daniel, zosia],
+      preferredVoice: null,
+    });
+    await speaker.speak({
+      messageId: 'm',
+      content: 'Hello',
+      block: { kind: 'text', text: 'Hello.' },
+      signal: new AbortController().signal,
+    });
+    expect(spoken).toEqual([{ text: 'Hello.', voice: daniel.identifier }]);
+  });
+
   it('picks the voice from the language of the prose, for every block', async () => {
     const { speaker, inspected, spoken } = createTestSpeaker({
       language: 'pl',
