@@ -820,5 +820,7 @@ watch(
   /* Above an expanded card or editor (7), so its menus show over it. */
   z-index: 8;
   background: var(--background);
+  /* With the page drawn under the gesture bar, the reply box stays above it. */
+  padding-bottom: env(safe-area-inset-bottom);
 }
 </style>

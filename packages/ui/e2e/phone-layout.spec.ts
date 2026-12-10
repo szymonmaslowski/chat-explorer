@@ -513,3 +513,18 @@ test('keeps the banner with the unsent count at the top of a long fork', async (
   await page.unroute('**/reply-draft');
   await expect(banners).toHaveText('', { timeout: 20_000 });
 });
+
+test('draws the page under the gesture bar in its own colour', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
+    'content',
+    /viewport-fit=cover/,
+  );
+  const colours = await page.evaluate(() => [
+    getComputedStyle(document.documentElement).backgroundColor,
+    getComputedStyle(document.body).backgroundColor,
+  ]);
+  expect(colours[0]).toBe(colours[1]);
+  expect(colours[0]).toBe('rgb(22, 22, 21)');
+});
