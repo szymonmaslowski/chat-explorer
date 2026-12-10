@@ -36,6 +36,11 @@
   box-sizing: border-box;
 }
 
+/* The page's own colour behind the system bars, which Chrome on Android lets it draw under. */
+html {
+  background: var(--background);
+}
+
 body {
   margin: 0;
   background: var(--background);
