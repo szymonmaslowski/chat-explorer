@@ -8,6 +8,7 @@ import {
   appJwt,
   GitHubAppTokens,
   GitHubRefusedError,
+  GitHubUnreachableError,
   mintInstallationToken,
   retryDelaysMs,
 } from '../src/github-app.js';
@@ -133,7 +134,7 @@ describe("the runner's GitHub App tokens", () => {
     const tokens = new GitHubAppTokens([app], {
       mint: async () => {
         calls += 1;
-        if (failing) throw new Error("GitHub couldn't be reached (fetch failed)");
+        if (failing) throw new GitHubUnreachableError("GitHub couldn't be reached (fetch failed)");
         return { token: 'ghs_back', expiresAt: Date.now() + hour };
       },
       log: (message) => logged.push(message),
@@ -214,6 +215,67 @@ describe("the runner's GitHub App tokens", () => {
     const refusal = await failWith(refused);
     expect(refusal).toContain('GitHub refused a token for "Forks App": 404 Not Found');
     expect(refusal).toContain('Check its "appId", "installationId" and key');
+  });
+
+  it('retries soon only the Apps GitHub could not be reached for, and drops the retry on success', async () => {
+    const calls = new Map<string, number>();
+    let unreachable = true;
+    const timers: { run: () => void; delayMs: number }[] = [];
+    const cleared: number[] = [];
+    const other: Credential = { ...app, name: 'Other App' };
+    const tokens = new GitHubAppTokens([app, other], {
+      mint: async (credential) => {
+        calls.set(credential.name, (calls.get(credential.name) ?? 0) + 1);
+        if (credential.name === 'Forks App' && unreachable) {
+          throw new GitHubUnreachableError("GitHub couldn't be reached (fetch failed)");
+        }
+        return { token: 'ghs_ok', expiresAt: Date.now() + hour };
+      },
+      setTimer: (run, delayMs) => {
+        timers.push({ run, delayMs });
+        return setTimeout(() => {}, 0);
+      },
+      clearTimer: () => cleared.push(timers.length),
+    });
+    await tokens.refresh();
+    timers.at(-1)!.run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(Object.fromEntries(calls)).toEqual({ 'Forks App': 2, 'Other App': 1 });
+    unreachable = false;
+    await tokens.refresh();
+    expect(cleared).toEqual([2]);
+  });
+
+  it("doesn't retry a refusal soon: retrying can't fix the config", async () => {
+    const timers: number[] = [];
+    const tokens = new GitHubAppTokens([app], {
+      mint: async () => {
+        throw new GitHubRefusedError('GitHub refused a token for "Forks App": 404 Not Found');
+      },
+      setTimer: (_run, delayMs) => {
+        timers.push(delayMs);
+        return setTimeout(() => {}, 0);
+      },
+    });
+    await tokens.refresh();
+    expect(timers).toEqual([]);
+  });
+
+  it("points at the config when the App's key file can't be read", async () => {
+    const tokens = new GitHubAppTokens([{ ...app, file: join(tmpdir(), 'no-such-app.pem') }], {
+      setTimer: () => setTimeout(() => {}, 0),
+    });
+    await tokens.ensure(['Forks App']);
+    expect(() => tokens.token('Forks App')).toThrow(
+      /ENOENT.*Check its "appId", "installationId" and key/,
+    );
+  });
+
+  it('waits out a rate limit like an unreachable GitHub', async () => {
+    const limited = (async () => new Response('', { status: 429 })) as unknown as typeof fetch;
+    await expect(mintInstallationToken(app, limited)).rejects.toBeInstanceOf(
+      GitHubUnreachableError,
+    );
   });
 
   it('does nothing without a GitHub App', async () => {

@@ -57,7 +57,8 @@ export async function mintInstallationToken(
     expires_at?: string;
     message?: string;
   };
-  if (response.status >= 500) {
+  // A server error or a rate limit passes, so it is retried like a network failure.
+  if (response.status >= 500 || response.status === 429) {
     throw new GitHubUnreachableError(`GitHub answered ${response.status}`);
   }
   if (!response.ok || !body.token || !body.expires_at) {
@@ -75,7 +76,9 @@ const usableForAtLeastMs = 10 * 60_000;
 // wakes before its network does.
 export const retryDelaysMs = [15_000, 30_000, 60_000, 120_000, 300_000];
 
-type Failure = { reason: string; refused: boolean };
+// Only an unreachable GitHub is waited out. Anything else, such as a refusal or a key file the
+// runner can't read or use, needs the config fixed.
+type Failure = { reason: string; unreachable: boolean };
 
 // The current installation token of each GitHub App in the runner's config. The runner refreshes
 // them on a timer and hands them to containers as files; the App's key stays with the runner.
@@ -94,6 +97,7 @@ export class GitHubAppTokens {
       log?: (message: string) => void;
       now?: () => number;
       setTimer?: (run: () => void, delayMs: number) => ReturnType<typeof setTimeout>;
+      clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
     } = {},
   ) {}
 
@@ -116,7 +120,7 @@ export class GitHubAppTokens {
         const reason = error instanceof Error ? error.message : String(error);
         this.failures.set(credential.name, {
           reason,
-          refused: error instanceof GitHubRefusedError,
+          unreachable: error instanceof GitHubUnreachableError,
         });
         this.options.log?.(`Runner: no token for "${credential.name}": ${reason}`);
       })
@@ -126,14 +130,28 @@ export class GitHubAppTokens {
   }
 
   async refresh() {
-    await Promise.all(this.apps.map((credential) => this.mintOne(credential)));
+    await this.mintAll(this.apps);
+  }
+
+  private async mintAll(credentials: Credential[]) {
+    await Promise.all(credentials.map((credential) => this.mintOne(credential)));
     for (const listener of this.listeners) listener();
     this.scheduleRetry();
   }
 
+  private get waitingOut() {
+    return this.apps.filter((credential) => this.failures.get(credential.name)?.unreachable);
+  }
+
+  // Only the Apps GitHub couldn't be reached for are retried soon. A refusal waits for the
+  // half-hourly refresh, since retrying can't fix the config.
   private scheduleRetry() {
-    if (this.failures.size === 0) {
+    if (this.waitingOut.length === 0) {
       this.retries = 0;
+      if (this.retryTimer) {
+        (this.options.clearTimer ?? clearTimeout)(this.retryTimer);
+        this.retryTimer = null;
+      }
       return;
     }
     if (this.retryTimer) return;
@@ -142,7 +160,7 @@ export class GitHubAppTokens {
     const setTimer = this.options.setTimer ?? ((run, delayMs) => setTimeout(run, delayMs).unref());
     this.retryTimer = setTimer(() => {
       this.retryTimer = null;
-      void this.refresh();
+      void this.mintAll(this.waitingOut);
     }, delay);
   }
 
@@ -170,9 +188,7 @@ export class GitHubAppTokens {
       (credential) => names.includes(credential.name) && !this.usable(credential.name),
     );
     if (missing.length === 0) return;
-    await Promise.all(missing.map((credential) => this.mintOne(credential)));
-    for (const listener of this.listeners) listener();
-    this.scheduleRetry();
+    await this.mintAll(missing);
   }
 
   // The token to hand a container. Throws with the reason when there is none fit to use, so the
@@ -183,13 +199,13 @@ export class GitHubAppTokens {
     const failure = this.failures.get(name);
     const start = `The GitHub App credential "${name}" has no token`;
     if (!failure) throw new Error(`${start} yet.`);
-    if (failure.refused) {
+    if (failure.unreachable) {
       throw new Error(
-        `${start}: ${failure.reason}. Check its "appId", "installationId" and key, then restart the daemon.`,
+        `${start}: ${failure.reason}. The runner tries again by itself; send your message again in a minute.`,
       );
     }
     throw new Error(
-      `${start}: ${failure.reason}. The runner tries again by itself; send your message again in a minute.`,
+      `${start}: ${failure.reason}. Check its "appId", "installationId" and key, then restart the daemon.`,
     );
   }
 }
