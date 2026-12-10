@@ -35,12 +35,20 @@ Round 2 uses revised rules (`RULES_V2`): start with what the conversation handle
 | C2  | As C, with the revised rules.                                                                                     |
 | F   | The previous Brief plus the last 20 messages, with the revised rules, every `--f-every` turns and at checkpoints. |
 
+Round 3 adds `RULES_V3`: at most 1,000 characters, dropping the least important part first, and what the messages show as approved, merged, answered or decided is no longer waiting.
+
+|     | What it does                                                                                                                                                                                            |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F2  | As F, with `RULES_V3` and the model of `--f-model` (default `--small`).                                                                                                                                 |
+| G   | Diagnosis of the output tokens. One update run four times in stream-json mode with different thinking settings. It saves the kinds and sizes of the blocks, `num_turns` and `modelUsage`, not the text. |
+
 ## Run
 
 ```sh
 cd scripts/brief-test
 python3 -I run.py --only B,C,D
-python3 -I run.py --only B2,C2,F   # round 2: about 24 calls with the default --f-every 4 on 100 messages
+python3 -I run.py --only B2,C2,F   # round 2: about 21 calls with the default --f-every 4 on 100 messages
+python3 -I run.py --only F2,G --f-model sonnet   # round 3: 13 calls of F2, and 4 of G
 ```
 
 Other options: `--only A --resume` continues variant A after the last turn file, `--small haiku --large sonnet` sets the models, and `--f-every` sets how often F rewrites its Brief. Without `--only`, variants A to D run, and A starts again from turn 1.

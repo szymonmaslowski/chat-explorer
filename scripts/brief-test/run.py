@@ -24,8 +24,17 @@ decisions kept, asked versus done told apart):
      every --f-every turns and at every checkpoint, each time from its own previous Brief, as the
      app's writer would. It should keep lasting facts from the old Brief while the messages correct it.
 
-Usage:  python3 -I run.py [--only A,B,C,D,E,B2,C2,F] [--resume] [--small haiku] [--large sonnet]
-                          [--f-every 4]
+Round 3 (RULES_V3 adds a length cap that drops the least important part first, and says that what the
+messages show as approved, merged, answered or decided is no longer waiting):
+  F2 as F, with RULES_V3 and the model of --f-model (default: --small). Round 2's F found the most facts
+     but kept finished items as waiting, and its Briefs grew to 1,500 to 2,000 characters.
+  G  diagnosis of the output tokens: one update (turn 21, as E) run four times with the claude command
+     in stream-json mode, once per setting: default, MAX_THINKING_TOKENS=0,
+     CLAUDE_CODE_DISABLE_THINKING=1 and --effort low. It saves the kinds and sizes of the blocks the
+     model produced, num_turns and modelUsage in out/G-diagnose/, and never the text itself.
+
+Usage:  python3 -I run.py [--only A,B,C,D,E,B2,C2,F,F2,G] [--resume] [--small haiku] [--large sonnet]
+                          [--f-every 4] [--f-model sonnet]
         --resume continues variant A after the last turn file in out/A-incremental.
 Output: out/<variant>/..., and out/log.jsonl with the time and tokens of every call.
 """
@@ -51,6 +60,14 @@ RULES_V2 = """Rules:
 - Keep standing rules and decisions, such as where a topic is discussed or how work is merged, even when they were set long ago and nothing has changed them since.
 - Keep the ids someone would need to continue: fork ids, request ids, PR numbers, commit hashes.
 - Describe the state now. Replace what is outdated and drop what is finished and no longer matters.
+- Write only what the messages say. When a request or card only asked for something, say it was asked, not that it happened. Do not guess."""
+
+RULES_V3 = """Rules:
+- One paragraph of plain prose, at most 1,000 characters. If it would be longer, drop the least important parts first, and never the standing rules.
+- Start with one sentence on what the conversation handles. Then say what is done and decided, what is waiting for the user, and what is open.
+- Keep standing rules and decisions, such as where a topic is discussed or how work is merged, even when they were set long ago and nothing has changed them since.
+- Keep the ids someone would need to continue: fork ids, request ids, PR numbers, commit hashes.
+- Describe the state now. Anything the messages show as approved, merged, answered, sent or decided is no longer waiting: move it to what is done, or drop it. Keep a card or request as waiting only when the last messages show it still is.
 - Write only what the messages say. When a request or card only asked for something, say it was asked, not that it happened. Do not guess."""
 
 def render(messages):
@@ -88,7 +105,7 @@ def scratch_prompt(messages, rules=RULES):
 {rules}
 Reply with the Brief only."""
 
-def previous_prompt(brief, messages):
+def previous_prompt(brief, messages, rules=RULES_V2):
     return f"""Write the Brief of one conversation: a short paragraph that lets someone who has not read the conversation pick it up. You see the Brief written earlier and the conversation's last messages, which may overlap with what the earlier Brief covers.
 
 The earlier Brief:
@@ -102,7 +119,7 @@ The last messages:
 </messages>
 
 Write the Brief as it should be after the last message. Keep what the earlier Brief says that still holds, such as standing rules, decisions and finished work that still matters, and correct what the messages show is outdated.
-{RULES_V2}
+{rules}
 Reply with the Brief only."""
 
 def ask(model, prompt, label, thinking=True):
@@ -128,11 +145,51 @@ def ask(model, prompt, label, thinking=True):
                     + usage.get('cache_creation_input_tokens', 0)
                     + usage.get('cache_read_input_tokens', 0),
                     'output_tokens': usage.get('output_tokens', 0),
+                    'num_turns': data.get('num_turns'),
+                    'model_usage': {
+                        name: {'input': used.get('inputTokens'), 'output': used.get('outputTokens')}
+                        for name, used in (data.get('modelUsage') or {}).items()
+                    },
                 }) + '\n')
             return data['result'].strip()
         last_error = (data or {}).get('result') or run.stderr[-300:] or 'no output'
         time.sleep(3)
     raise SystemExit(f'{label}: the claude command failed: {last_error}')
+
+def diagnose(model, prompt, label, extra_env, extra_args):
+    """One call in stream-json mode. Saves the kinds and sizes of the blocks, never their text."""
+    run = subprocess.run(
+        ['claude', '-p', '--model', model, '--tools', '', '--output-format', 'stream-json', '--verbose',
+         '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence', *extra_args],
+        input=prompt, capture_output=True, text=True, cwd=tempfile.gettempdir(), timeout=300,
+        env={**os.environ, **extra_env},
+    )
+    started_lines, blocks, messages_seen, result = 0, [], [], {}
+    for line in run.stdout.splitlines():
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        started_lines += 1
+        if item.get('type') == 'assistant':
+            message = item.get('message', {})
+            messages_seen.append({'output_tokens': (message.get('usage') or {}).get('output_tokens')})
+            for block in message.get('content', []):
+                text = block.get('text') or block.get('thinking') or ''
+                blocks.append({'type': block.get('type'), 'characters': len(text)})
+        if item.get('type') == 'result':
+            result = {
+                'num_turns': item.get('num_turns'),
+                'output_tokens': (item.get('usage') or {}).get('output_tokens'),
+                'model_usage': {
+                    name: {'input': used.get('inputTokens'), 'output': used.get('outputTokens')}
+                    for name, used in (item.get('modelUsage') or {}).items()
+                },
+            }
+    summary = {'label': label, 'model': model, 'lines': started_lines, 'assistant_messages': messages_seen,
+               'blocks': blocks, 'result': result, 'stderr_tail': run.stderr[-200:]}
+    save('G-diagnose', f'{label}.json', json.dumps(summary, indent=1))
+    print(f'G {label}: blocks {[(b["type"], b["characters"]) for b in blocks]} result {result}', flush=True)
 
 def turns_of(messages):
     turns, pending = [], []
@@ -162,6 +219,7 @@ def main():
     parser.add_argument('--small', default='haiku')
     parser.add_argument('--large', default='sonnet')
     parser.add_argument('--f-every', type=int, default=4)
+    parser.add_argument('--f-model', default=None)
     args = parser.parse_args()
     wanted = set(args.only.split(','))
     os.makedirs(OUT, exist_ok=True)
@@ -225,5 +283,30 @@ def main():
                 save(f'F-previous-{args.small}', f'checkpoint-C{CHECKPOINTS.index(turn["end"]) + 1}.md', brief)
             print(f'F {number}/{len(turns)} brief {len(brief)} characters', flush=True)
         print(f'F done: {calls} calls', flush=True)
+    if 'F2' in wanted:
+        model, brief, calls = args.f_model or args.small, '', 0
+        for number, turn in enumerate(turns, 1):
+            if turn['end'] > CHECKPOINTS[-1]:
+                break
+            at_checkpoint = turn['end'] in CHECKPOINTS
+            if number % args.f_every and not at_checkpoint:
+                continue
+            brief = ask(model, previous_prompt(brief, tail(messages, turn['end']), RULES_V3), f'F2 turn {number}')
+            calls += 1
+            save(f'F2-previous-{model}', f'turn-{number:02d}.md', brief)
+            if at_checkpoint:
+                save(f'F2-previous-{model}', f'checkpoint-C{CHECKPOINTS.index(turn["end"]) + 1}.md', brief)
+            print(f'F2 {number}/{len(turns)} brief {len(brief)} characters', flush=True)
+        print(f'F2 done: {calls} calls', flush=True)
+    if 'G' in wanted:
+        brief = open(os.path.join(OUT, 'A-incremental', 'turn-20.md')).read().strip()
+        prompt = update_prompt(brief, turns[20]['messages'])
+        for label, extra_env, extra_args in (
+            ('default', {}, []),
+            ('max-thinking-tokens-0', {'MAX_THINKING_TOKENS': '0'}, []),
+            ('disable-thinking', {'CLAUDE_CODE_DISABLE_THINKING': '1'}, []),
+            ('effort-low', {}, ['--effort', 'low']),
+        ):
+            diagnose(args.small, prompt, label, extra_env, extra_args)
 
 main()
