@@ -56,6 +56,7 @@ describe('the post-tool-use hook', () => {
       inReplyTo: 'm2',
       userMessages: [{ id: 'm2', text: 'Also the tests' }],
       repliesTo: null,
+      briefRequest: null,
     };
     const context = postToolUseOutput('abc', [fork])?.hookSpecificOutput.additionalContext;
     expect(context).toContain('exploration abc');

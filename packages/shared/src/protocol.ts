@@ -73,6 +73,8 @@ export interface PendingFork {
   // The start of the message the user answered, so Claude can tell which answer they mean when
   // one session answers many forks.
   repliesTo: { messageId: string; excerpt: string } | null;
+  // Set when the fork's Brief is missing or old: end the reply with a new one in a <brief> block.
+  briefRequest: string | null;
 }
 
 export interface ForkMapEntry {
