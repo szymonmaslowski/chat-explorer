@@ -28,6 +28,7 @@ This file is for coding agents: Claude Code (through `CLAUDE.md`), Codex, and an
 - **Changes reach `main` through a pull request,** and only the owner approves it: see [docs/development-process.md](docs/development-process.md).
   - Push only branches named `fork/<fork id>/<topic>`. Never push `main` or another fork's branch, and never force-push a branch you didn't create.
   - Never approve a PR or merge one by hand: turn on auto-merge, and the PR merges once the owner approves it. Never change `.github/workflows` from a fork.
+  - Always turn on auto-merge, even when the owner should check something first: their approval is that check. Say what to check in the PR, and confirm auto-merge is on in your report. See [docs/development-process.md](docs/development-process.md#2-open-the-pull-request).
   - Pushing needs the GitHub credential: see [docs/runner-github-credential.md](docs/runner-github-credential.md).
 
 - **Every delete button asks to confirm.** Use `ConfirmButton`.
