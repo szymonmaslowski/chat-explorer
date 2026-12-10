@@ -27,13 +27,22 @@ The conversation is not in the repository, because the one it was written for is
 | D   | As B, with thinking turned off (`CLAUDE_CODE_DISABLE_THINKING=1`).                                     |
 | E   | One incremental update, run twice with thinking on and twice off.                                      |
 
+Round 2 uses revised rules (`RULES_V2`): start with what the conversation handles, keep standing rules and decisions, and tell what a request only asked for from what happened.
+
+|     | What it does                                                                                                      |
+| --- | ----------------------------------------------------------------------------------------------------------------- |
+| B2  | As B, with the revised rules.                                                                                     |
+| C2  | As C, with the revised rules.                                                                                     |
+| F   | The previous Brief plus the last 20 messages, with the revised rules, every `--f-every` turns and at checkpoints. |
+
 ## Run
 
 ```sh
 cd scripts/brief-test
 python3 -I run.py --only B,C,D
+python3 -I run.py --only B2,C2,F   # round 2: about 24 calls with the default --f-every 4 on 100 messages
 ```
 
-Other options: `--only A --resume` continues variant A after the last turn file, and `--small haiku --large sonnet` sets the models. Without `--only`, all variants run, and A starts again from turn 1.
+Other options: `--only A --resume` continues variant A after the last turn file, `--small haiku --large sonnet` sets the models, and `--f-every` sets how often F rewrites its Brief. Without `--only`, variants A to D run, and A starts again from turn 1.
 
 The Briefs are written to `out/` (ignored by git), and the time and tokens of every call to `out/log.jsonl`. Scoring is by hand: write the facts a reader must find at each checkpoint before you look at any output, then check each Brief against them.

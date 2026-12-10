@@ -16,7 +16,16 @@ Variants:
   E  one incremental update (turn 21, from the saved turn-20 Brief) run twice with thinking on and
      twice with it off, to see why A's calls output about 4,400 tokens and B's about 500.
 
-Usage:  python3 -I run.py [--only A,B,C,D,E] [--resume] [--small haiku] [--large sonnet]
+Round 2 uses the revised rules (RULES_V2: what the conversation handles first, standing rules and
+decisions kept, asked versus done told apart):
+  B2 as B, with the revised rules: does the instruction alone fix what B missed?
+  C2 as C, with the revised rules: does the stronger model still keep to the length?
+  F  the previous Brief plus the last 20 messages, rewritten with the revised rules (no KEEP). It runs
+     every --f-every turns and at every checkpoint, each time from its own previous Brief, as the
+     app's writer would. It should keep lasting facts from the old Brief while the messages correct it.
+
+Usage:  python3 -I run.py [--only A,B,C,D,E,B2,C2,F] [--resume] [--small haiku] [--large sonnet]
+                          [--f-every 4]
         --resume continues variant A after the last turn file in out/A-incremental.
 Output: out/<variant>/..., and out/log.jsonl with the time and tokens of every call.
 """
@@ -35,6 +44,14 @@ RULES = """Rules:
 - Keep the ids someone would need to continue: fork ids, request ids, PR numbers, commit hashes.
 - Describe the state now. Replace what is outdated and drop what is finished and no longer matters.
 - Write only what the messages say. Do not guess."""
+
+RULES_V2 = """Rules:
+- One paragraph of plain prose, 600 to 1,000 characters.
+- Start with one sentence on what the conversation handles. Then say what is done and decided, what is waiting for the user, and what is open.
+- Keep standing rules and decisions, such as where a topic is discussed or how work is merged, even when they were set long ago and nothing has changed them since.
+- Keep the ids someone would need to continue: fork ids, request ids, PR numbers, commit hashes.
+- Describe the state now. Replace what is outdated and drop what is finished and no longer matters.
+- Write only what the messages say. When a request or card only asked for something, say it was asked, not that it happened. Do not guess."""
 
 def render(messages):
     parts = []
@@ -61,14 +78,31 @@ Rewrite the Brief so it is correct after these messages.
 - If the new messages change nothing the Brief says, reply with exactly KEEP.
 Reply with the Brief only."""
 
-def scratch_prompt(messages):
+def scratch_prompt(messages, rules=RULES):
     return f"""Write the Brief of one conversation: a short paragraph that lets someone who has not read the conversation pick it up. You see only its last messages.
 
 <messages>
 {render(messages)}
 </messages>
 
-{RULES}
+{rules}
+Reply with the Brief only."""
+
+def previous_prompt(brief, messages):
+    return f"""Write the Brief of one conversation: a short paragraph that lets someone who has not read the conversation pick it up. You see the Brief written earlier and the conversation's last messages, which may overlap with what the earlier Brief covers.
+
+The earlier Brief:
+<brief>
+{brief or '(none yet)'}
+</brief>
+
+The last messages:
+<messages>
+{render(messages)}
+</messages>
+
+Write the Brief as it should be after the last message. Keep what the earlier Brief says that still holds, such as standing rules, decisions and finished work that still matters, and correct what the messages show is outdated.
+{RULES_V2}
 Reply with the Brief only."""
 
 def ask(model, prompt, label, thinking=True):
@@ -127,6 +161,7 @@ def main():
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--small', default='haiku')
     parser.add_argument('--large', default='sonnet')
+    parser.add_argument('--f-every', type=int, default=4)
     args = parser.parse_args()
     wanted = set(args.only.split(','))
     os.makedirs(OUT, exist_ok=True)
@@ -168,5 +203,27 @@ def main():
             brief = ask(model, scratch_prompt(tail(messages, end)), f'{variant} C{number}', thinking)
             save(f'{variant}-scratch-{model}' + ('' if thinking else '-nothinking'), f'checkpoint-C{number}.md', brief)
             print(f'{variant} C{number} brief {len(brief)} characters', flush=True)
+    for variant, model in (('B2', args.small), ('C2', args.large)):
+        if variant not in wanted:
+            continue
+        for number, end in enumerate(CHECKPOINTS, 1):
+            brief = ask(model, scratch_prompt(tail(messages, end), RULES_V2), f'{variant} C{number}')
+            save(f'{variant}-scratch-{model}-rules2', f'checkpoint-C{number}.md', brief)
+            print(f'{variant} C{number} brief {len(brief)} characters', flush=True)
+    if 'F' in wanted:
+        brief, calls = '', 0
+        for number, turn in enumerate(turns, 1):
+            if turn['end'] > CHECKPOINTS[-1]:
+                break
+            at_checkpoint = turn['end'] in CHECKPOINTS
+            if number % args.f_every and not at_checkpoint:
+                continue
+            brief = ask(args.small, previous_prompt(brief, tail(messages, turn['end'])), f'F turn {number}')
+            calls += 1
+            save(f'F-previous-{args.small}', f'turn-{number:02d}.md', brief)
+            if at_checkpoint:
+                save(f'F-previous-{args.small}', f'checkpoint-C{CHECKPOINTS.index(turn["end"]) + 1}.md', brief)
+            print(f'F {number}/{len(turns)} brief {len(brief)} characters', flush=True)
+        print(f'F done: {calls} calls', flush=True)
 
 main()
