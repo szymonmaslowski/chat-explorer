@@ -39,7 +39,16 @@ This file is for coding agents: Claude Code (through `CLAUDE.md`), Codex, and an
 
 - Match the style of the file you're in.
 - Touch only what the task needs: no drive-by refactors.
+- **Leave the code you touch a little cleaner than you found it, without big refactors.** This is the Boy Scout rule.
+  - In the lines you already change, or right next to them, fix a vague name, delete a dead line or a stale comment, or tidy a small mess.
+  - Keep a clean-up small and put it in its own commit. Anything bigger isn't part of the task: report it instead of doing it.
 - Use full, descriptive names. Avoid abbreviations, including in type parameters.
+- **Name things by their role, not by a product or vendor.** In identifiers, types, comments, file names and test names, use general terms such as agent, engine, model, provider, registry or speech engine. Don't write Claude, Anthropic, Haiku, Docker Desktop, GitHub or macOS where a role word says the same. This covers every area: the model, the container engine, the git host, the speech engine and so on.
+  - A product name is fine in three places:
+    - the one adapter that talks to that product, such as the code that runs the `claude` command;
+    - a value the outside world fixes: a binary name, a model id, an API path, `CLAUDE.md`, a plugin manifest;
+    - user-facing docs and UI text that tell someone what to install or sign in to.
+  - Anywhere else, name the role. Existing code that breaks this rule gets renamed when you touch it, within the Boy Scout rule above. Don't start a repo-wide rename.
 - Before writing a helper, look for one that already does the job, in this package and the ones next to it.
 - Write comments only for the reason behind something the code can't show, never for what the code does.
 - Avoid loose types (`any`, `unknown`, `Record<string, unknown>`) unless they're required. Don't annotate return types that inference already gets right.
