@@ -20,6 +20,10 @@ Open it with `gh pr create` against `main`. The description says:
 
 Then turn on auto-merge with `gh pr merge --auto --merge`, so the PR merges once the owner approves it. Use merge commits: the repository allows no squash or rebase merges.
 
+**Always turn on auto-merge, with no exceptions,** even when you think the owner should check something first. Auto-merge never skips the owner's approval: the approval is the check. Without it, a PR the owner approved sits unmerged until someone notices. If the owner should check something before approving, say so in the PR description and in your report, and still turn auto-merge on.
+
+Then check that it took effect: `gh pr view <number> --json autoMergeRequest` shows a non-null `autoMergeRequest`. Say "auto-merge: on" in your report.
+
 ## 3. CI
 
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`, on Ubuntu. Three jobs start at once, each after `pnpm install --frozen-lockfile`:
