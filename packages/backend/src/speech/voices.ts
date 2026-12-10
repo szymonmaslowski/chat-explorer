@@ -21,6 +21,26 @@ const regularVoicePrefix = 'com.apple.voice.';
 
 export const primaryLanguage = (language: string) => language.split(/[-_]/)[0]!.toLowerCase();
 
+// Reading aloud supports only these. Detection that picks any other language (a short or mixed
+// message can look Dutch) makes an engine read English text with the wrong voice.
+export const speechLanguages = ['en', 'pl'] as const;
+const fallbackLanguage = 'en';
+
+// Whatever was detected, an engine only ever gets Polish or English. Anything else, or nothing,
+// is English.
+export function limitToSpeechLanguages(inspection: SpeechInspection): SpeechInspection {
+  const detected = inspection.language && primaryLanguage(inspection.language);
+  const language = (speechLanguages as readonly string[]).includes(detected ?? '')
+    ? detected!
+    : fallbackLanguage;
+  return {
+    ...inspection,
+    language,
+    // The system's preferred voice was chosen for the detected language.
+    preferredVoice: language === detected ? inspection.preferredVoice : null,
+  };
+}
+
 export function chooseVoice({ language, voices, preferredVoice }: SpeechInspection): SpeakingVoice {
   if (!language) return { language: null, identifier: null };
   const [best] = voices
