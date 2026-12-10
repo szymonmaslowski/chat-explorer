@@ -1,11 +1,33 @@
-// A fork's Brief, which the runner's and the terminal's set_brief tool write.
+// A fork's Brief: a short paragraph on what the fork handles, its current goal and where it stands.
+// Claude returns it at the end of a reply, and the daemon keeps it with that reply.
 export const briefMaxLength = 2_000;
 
-export const setBriefDescription = `Write this fork's Brief: a short paragraph on what the fork handles, its current goal and where it stands, so another session can pick it up without reading the whole conversation. Aim for 600 to 1,000 characters; more than ${briefMaxLength.toLocaleString('en-GB')} is refused. It replaces the previous Brief and needs no approval.`;
+// A fork this many of its own messages past its newest Brief is asked for a new one.
+export const briefStaleAfter = 6;
 
 export interface ForkBrief {
   text: string;
   updatedAt: number;
-  // The fork's newest message when the Brief was written.
-  coversMessageId: string | null;
+  // The message the Brief came with; it describes the fork up to there.
+  coversMessageId: string;
+}
+
+const openTag = '<brief>';
+const closingAtEnd = /<\/brief>\s*$/;
+
+// Splits a reply into the text to show and its Brief. Only a block that ends the reply, starting on
+// a line of its own, counts, so a reply that merely mentions the tag keeps its text. A block that is
+// empty, over the limit or the whole reply stays in the text too, so nothing is lost silently.
+export function takeBrief(content: string): { content: string; brief: string | null } {
+  const closing = closingAtEnd.exec(content);
+  if (!closing) return { content, brief: null };
+  const lineStart = content.lastIndexOf(`\n${openTag}`, closing.index);
+  const start = lineStart === -1 ? (content.startsWith(openTag) ? 0 : -1) : lineStart + 1;
+  if (start === -1) return { content, brief: null };
+  const brief = content.slice(start + openTag.length, closing.index).trim();
+  const rest = content.slice(0, start).trimEnd();
+  if (brief === '' || brief.length > briefMaxLength || rest.trim() === '') {
+    return { content, brief: null };
+  }
+  return { content: rest, brief };
 }

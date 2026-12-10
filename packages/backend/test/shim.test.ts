@@ -118,24 +118,10 @@ describe('MCP shim', () => {
     await call('add_message', {
       forkId: started.mainForkId,
       inReplyTo: feedback.forks[0].inReplyTo,
-      content: 'A branch of the conversation.',
+      content: 'A branch of the conversation.\n\n<brief>\nExplains what forks are.\n</brief>',
     });
     await call('update_fork', { forkId: started.mainForkId, summary: 'Forks explained' });
     await call('update_exploration', { title: 'Forks', summary: 'What forks are' });
-
-    const { value: noBrief } = await call('read_fork', { forkId: started.mainForkId, limit: 1 });
-    expect(noBrief.brief).toBeNull();
-    const { value: written } = await call('set_brief', {
-      forkId: started.mainForkId,
-      text: 'Explains what forks are.',
-    });
-    expect(written).toEqual({ forkId: started.mainForkId, length: 24 });
-    const tooLong = await call('set_brief', {
-      forkId: started.mainForkId,
-      text: 'x'.repeat(2_005),
-    });
-    expect(tooLong.isError).toBe(true);
-    expect(tooLong.text).toContain('Cut at least 5 characters');
 
     const { value: read } = await call('read_fork', { forkId: started.mainForkId });
     expect(read.messages.map((message: { text: string }) => message.text)).toEqual([

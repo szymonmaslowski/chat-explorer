@@ -36,7 +36,7 @@ Repeat until the user interrupts you in the terminal:
    - Each fork you get is held for you until you answer it; the app's own runner leaves it alone meanwhile. A fork you did not answer comes back in the next `await_feedback`.
    - Call `add_message` with the fork's `forkId`, its `inReplyTo`, and your answer in markdown. Leave a blank line before every list and after a bold line that heads a section; the daemon adds missing ones, but only for the common cases.
    - For a new fork (`isNewFork: true`), call `update_fork` with a summary under 60 characters of what the fork is about. For an existing fork, update the summary only when its topic changed.
-   - Call `set_brief` with the fork's Brief, a short paragraph on what it handles, its current goal and where it stands: on your first answer in the fork, and again when the goal or the state changes.
+   - When the fork has a `briefRequest`, and whenever the fork's goal or state changes, end your answer with the fork's Brief in a block of its own: `<brief>` on its own line, a short paragraph on what the fork handles, its current goal and where it stands (600 to 1,000 characters), then `</brief>`. The daemon takes it out of the answer and keeps it with it.
 3. After your first answer, and whenever the topic shifts, call `update_exploration` with a short title and a one-sentence summary.
 4. Print one short status line in the terminal, such as "Answered main and 1 new fork." Do not repeat the answers in the terminal.
 
