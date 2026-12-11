@@ -126,6 +126,7 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
     ...conversation,
     runner,
     makeRunner,
+    engine,
     engineRuns,
     engineCalls,
     prompts,
@@ -479,6 +480,21 @@ describe('the runner', () => {
     await until(() => otherRun()?.status === 'idle', 5_000);
     expect(otherRun()?.handledUpTo).toBe(store.readFork(other.mainForkId).messages.at(-1)!.id);
     expect(engineRuns).toHaveLength(1);
+    await runner.stop();
+  });
+
+  it('lets the reader stop a fork while its engine is still getting ready, its message handled', async () => {
+    const { runner, engine, engineRuns, store, explorationId, mainForkId, runs } = setup({}, true);
+    engine.ready = () => new Promise(() => {});
+    store.setForkCoding(mainForkId, true);
+    const run = () => store.snapshot(explorationId).forkRuns[0];
+    runner.start();
+    store.submit(explorationId, mainForkId, 'Clone it');
+    await until(() => run()?.status === 'answering');
+    expect(runs.requestStop(mainForkId)).toBe(true);
+    await until(() => run()?.status === 'idle', 5_000);
+    expect(run()?.handledUpTo).toBe(store.readFork(mainForkId).messages.at(-1)!.id);
+    expect(engineRuns).toHaveLength(0);
     await runner.stop();
   });
 

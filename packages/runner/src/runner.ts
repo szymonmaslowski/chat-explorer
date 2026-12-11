@@ -62,6 +62,13 @@ export const cutOffNotice =
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Rejects once the signal fires, so an await raced against it ends when its run is stopped.
+const aborted = (signal: AbortSignal) =>
+  new Promise<never>((_resolve, reject) => {
+    if (signal.aborted) reject(new Error('Stopped.'));
+    else signal.addEventListener('abort', () => reject(new Error('Stopped.')), { once: true });
+  });
+
 const maxTopicLength = 60;
 
 export const noteTopicPrompt = (description: string) =>
@@ -244,7 +251,9 @@ class ForkWorker {
           this.timings.diskCheckMs,
         );
       }
-      await engine.ready?.(spec);
+      // Getting ready can wait on the network, as for a credential's token, so a stop doesn't wait
+      // for it.
+      await Promise.race([engine.ready?.(spec), aborted(this.abort.signal)]);
       const engineRun = engine.start(spec);
       this.engineRun = engineRun;
       this.exited = new Promise((resolve) =>
