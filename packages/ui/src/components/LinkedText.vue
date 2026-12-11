@@ -11,8 +11,9 @@ const props = withDefaults(defineProps<{ text: string; explorationId: string; li
 
 const parts = computed(() => {
   const lookup = referenceLookup(props.explorationId);
-  const result: ({ text: string } | { text: string; id: string; title: string; href: string })[] =
-    [];
+  const result: (
+    { text: string } | { text: string; id: string; title: string; href: string; muted: boolean }
+  )[] = [];
   let position = 0;
   for (const match of findReferences(props.text)) {
     const target = lookup(match);
@@ -23,6 +24,7 @@ const parts = computed(() => {
       id: match.id,
       title: target.title,
       href: target.href,
+      muted: target.muted === true,
     });
     position = match.end;
   }
@@ -38,6 +40,7 @@ const parts = computed(() => {
       :is="link ? 'a' : 'span'"
       v-else
       class="ref-chip"
+      :class="{ 'ref-muted': part.muted }"
       :href="link ? part.href : undefined"
       :data-ref-id="part.id"
       :data-title="part.title"

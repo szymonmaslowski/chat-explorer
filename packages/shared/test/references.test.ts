@@ -79,7 +79,7 @@ describe('finding references', () => {
 });
 
 describe('chips in markdown', () => {
-  const chipOf = (html: string) => /<a class="ref-chip"[^>]*>/.exec(html)?.[0];
+  const chipOf = (html: string) => /<a class="ref-chip[^"]*"[^>]*>/.exec(html)?.[0];
 
   it('turns a bare id into a chip with a path-only link and the id and title', () => {
     const html = renderMarkdown(`See ${fork} now`, undefined, undefined, lookup);
@@ -132,6 +132,17 @@ describe('chips in markdown', () => {
     );
     expect(html).not.toContain('ref-chip');
     expect(html).toContain(unknown);
+  });
+
+  it('shows the chip of an archived target quieter, and still as a link', () => {
+    const archived: ReferenceLookup = (reference) => ({
+      title: 'Old fork',
+      href: referenceHref('fork', chat, reference.id),
+      muted: true,
+    });
+    const html = renderMarkdown(fork, undefined, undefined, archived);
+    expect(chipOf(html)).toContain('class="ref-chip ref-muted"');
+    expect(chipOf(html)).toContain(`href="/e/${chat}/f/${fork}"`);
   });
 
   it('does nothing without a lookup', () => {

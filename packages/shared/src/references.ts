@@ -26,6 +26,8 @@ export interface ReferenceTarget {
   title: string;
   // A path with no protocol and no domain.
   href: string;
+  // The target is archived: the chip still links, and shows quieter.
+  muted?: boolean;
 }
 
 // Null when the page does not know the target, so the text stays as written.

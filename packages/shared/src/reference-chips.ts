@@ -112,7 +112,7 @@ export function referenceChips(markdown: MarkdownIt) {
     const { reference, target } = token.meta as { reference: Reference; target: ReferenceTarget };
     const label = referenceLabel(reference.id, target.title);
     return (
-      `<a class="ref-chip" href="${escapeHtml(target.href)}" data-ref-kind="${reference.kind}"` +
+      `<a class="ref-chip${target.muted ? ' ref-muted' : ''}" href="${escapeHtml(target.href)}" data-ref-kind="${reference.kind}"` +
       ` data-ref-id="${escapeHtml(reference.id)}" data-title="${escapeHtml(target.title)}"` +
       ` title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">` +
       `<span class="ref-source">${escapeHtml(token.content)}</span>` +
