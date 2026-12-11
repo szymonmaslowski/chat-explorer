@@ -35,6 +35,17 @@ export function referenceChips(markdown: MarkdownIt) {
     return token;
   }
 
+  // The id and the title a chip shows, as an inserted element: anchors, copies and reading aloud
+  // leave it out.
+  function labelHtml(reference: Reference, target: ReferenceTarget) {
+    return (
+      `<span class="ref-label" ${insertedAttribute} aria-hidden="true">` +
+      `<span class="ref-id">${escapeHtml(reference.id)}</span>` +
+      (target.title ? `<span class="ref-title">${escapeHtml(target.title)}</span>` : '') +
+      `</span>`
+    );
+  }
+
   function convertLink(
     state: StateCore,
     children: Token[],
@@ -46,15 +57,21 @@ export function referenceChips(markdown: MarkdownIt) {
     const reference = referenceOfAddress(String(open.attrGet('href') ?? ''));
     const target = reference && lookup(reference);
     if (end === -1 || !reference || !target) return null;
-    const source = children
-      .slice(start + 1, end)
-      .map((child) => child.content)
-      .join('');
-    // Words the author put on the link stay: only a link that is itself the id or the address is
-    // shown as a chip.
+    const inner = children.slice(start + 1, end);
+    const source = inner.map((child) => child.content).join('');
     const [written] = findReferences(source);
-    if (!written || written.start !== 0 || written.end !== source.length) return null;
-    return { end, token: chip(state, source, reference, target) };
+    if (written && written.start === 0 && written.end === source.length) {
+      return { end, tokens: [chip(state, source, reference, target)] };
+    }
+    // Words the author put on the link stay, and count as the message's text. The chip's border
+    // encloses them, with the id and the title after.
+    open.attrSet('href', target.href);
+    open.attrSet('class', `ref-chip ref-worded${target.muted ? ' ref-muted' : ''}`);
+    open.attrSet('data-ref-kind', reference.kind);
+    open.attrSet('data-ref-id', reference.id);
+    const label = new state.Token('html_inline', '', 0);
+    label.content = labelHtml(reference, target);
+    return { end, tokens: [open, ...inner, label, children[end]!] };
   }
 
   function convertText(state: StateCore, token: Token, lookup: ReferenceLookup) {
@@ -90,7 +107,7 @@ export function referenceChips(markdown: MarkdownIt) {
         if (child.type === 'link_open') {
           const link = convertLink(state, children, index, lookup);
           if (link) {
-            converted.push(link.token);
+            converted.push(...link.tokens);
             index = link.end;
             continue;
           }
@@ -120,10 +137,8 @@ export function referenceChips(markdown: MarkdownIt) {
       ` data-ref-id="${escapeHtml(reference.id)}" data-title="${escapeHtml(target.title)}"` +
       ` title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">` +
       `<span class="ref-source">${escapeHtml(token.content)}</span>` +
-      `<span class="ref-label" ${insertedAttribute} aria-hidden="true">` +
-      `<span class="ref-id">${escapeHtml(reference.id)}</span>` +
-      (target.title ? `<span class="ref-title">${escapeHtml(target.title)}</span>` : '') +
-      `</span></a>`
+      labelHtml(reference, target) +
+      `</a>`
     );
   };
 }

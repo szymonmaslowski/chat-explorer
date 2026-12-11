@@ -435,3 +435,22 @@ a.ref-chip:hover {
 .ref-chip.ref-muted {
   opacity: 0.6;
 }
+
+/* A link the author put words on: the border encloses the words, and the id and title follow
+   inside it. The words are the message's text, so they wrap like any text. */
+.ref-chip.ref-worded {
+  display: inline;
+  max-width: none;
+  padding: 0 0.5em;
+  white-space: normal;
+  overflow: visible;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.ref-chip.ref-worded .ref-label {
+  margin-left: 0.4em;
+  padding-left: 0.4em;
+  border-left: 1px solid var(--border);
+  white-space: nowrap;
+}

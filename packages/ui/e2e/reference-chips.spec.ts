@@ -44,7 +44,7 @@ test('fork ids, pasted addresses and paths in an answer become chips with no dom
   await page.goto(`/e/${explorationId}`);
   const answer = page.locator('.message.assistant .content');
   const chips = answer.locator('a.ref-chip');
-  await expect(chips).toHaveCount(3);
+  await expect(chips).toHaveCount(4);
 
   // The id first, then the title.
   await expect(chips.nth(0).locator('.ref-id')).toHaveText(forkId);
@@ -59,8 +59,18 @@ test('fork ids, pasted addresses and paths in an answer become chips with no dom
   await expect(answer).toContainText('fork_zzzzzzzzzz');
   await expect(answer).toContainText('/e/chat_aaaaaaaaaa/f/fork_bbbbbbbbbb');
 
-  // The words an author put on a link stay: it is not turned into a chip.
-  await expect(answer.getByRole('link', { name: 'the plan' })).toHaveCount(1);
+  // A link with the author's own words is one chip: the words stay, and the id and title follow
+  // inside the same border.
+  const worded = answer.locator('a.ref-worded');
+  await expect(worded).toHaveCount(1);
+  await expect(worded).toHaveAttribute('href', `/e/${explorationId}`);
+  await expect(worded.locator('.ref-label .ref-id')).toHaveText(forkId);
+  expect(await worded.evaluate((link) => link.firstChild!.textContent)).toBe('the plan');
+  const [box, label] = [
+    (await worded.boundingBox())!,
+    (await worded.locator('.ref-label').boundingBox())!,
+  ];
+  expect(label.x + label.width).toBeLessThanOrEqual(box.x + box.width + 1);
   await expect(chips.nth(0).locator('.ref-label')).toHaveCSS('user-select', 'none');
 
   // A click goes there inside the app, with no reload.
@@ -77,7 +87,7 @@ test('a comment on text after a chip keeps its place, and the comment shows chip
   const { explorationId, forkId } = await chatWithReferences(request);
   await page.goto(`/e/${explorationId}`);
   const answer = page.locator('.message.assistant .content');
-  await expect(answer.locator('a.ref-chip')).toHaveCount(3);
+  await expect(answer.locator('a.ref-chip')).toHaveCount(4);
 
   await page.evaluate(() => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -111,7 +121,7 @@ test('a comment on text after a chip keeps its place, and the comment shows chip
   // After a reload the comment is still found in the text that follows the chips: a tap on its
   // text opens its card again.
   await page.reload();
-  await expect(answer.locator('a.ref-chip')).toHaveCount(3);
+  await expect(answer.locator('a.ref-chip')).toHaveCount(4);
   await clickQuotedText(page, 'A sentence after');
   await expect(page.locator('.comment-card', { hasText: 'Compare with' })).toBeVisible();
 });
@@ -127,7 +137,7 @@ test('the same chip works from another address of the app', async ({ page, reque
 test('a comment on text that holds a chip quotes the id as written', async ({ page, request }) => {
   const { explorationId, forkId } = await chatWithReferences(request);
   await page.goto(`/e/${explorationId}`);
-  await expect(page.locator('.message.assistant .content a.ref-chip')).toHaveCount(3);
+  await expect(page.locator('.message.assistant .content a.ref-chip')).toHaveCount(4);
 
   // From "The fork" through the chip to "is", as a reader dragging over it would.
   await page.evaluate(() => {
@@ -150,4 +160,36 @@ test('a comment on text that holds a chip quotes the id as written', async ({ pa
     })
     .toEqual([`The fork is ${forkId}`]);
   await expect(page.locator('.comment-card', { hasText: 'This one.' })).toBeVisible();
+});
+
+test('a comment on a link with the author’s own words quotes those words, not the id and title', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await chatWithReferences(request);
+  await page.goto(`/e/${explorationId}`);
+  const worded = page.locator('.message.assistant .content a.ref-worded');
+  await expect(worded).toHaveCount(1);
+
+  // From "the plan" on the chip through " keeps its" after it.
+  await page.evaluate(() => {
+    const paragraph = document.querySelector(
+      '.message.assistant .content a.ref-worded',
+    )!.parentElement!;
+    const first = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT).nextNode() as Text;
+    const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+    let last = walker.nextNode() as Text;
+    while (!last.data.includes(' keeps its own')) last = walker.nextNode() as Text;
+    window.getSelection()!.setBaseAndExtent(first, 0, last, ' keeps its'.length);
+    paragraph.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await page.getByPlaceholder('Your comment').fill('The words.');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect
+    .poll(async () => {
+      const chat = await (await request.get(`/api/explorations/${explorationId}`)).json();
+      return chat.comments.map((comment: { quote: string }) => comment.quote);
+    })
+    .toEqual(['the plan keeps its']);
 });

@@ -79,7 +79,7 @@ describe('finding references', () => {
 });
 
 describe('chips in markdown', () => {
-  const chipOf = (html: string) => /<a class="ref-chip[^"]*"[^>]*>/.exec(html)?.[0];
+  const chipOf = (html: string) => /<a [^>]*class="ref-chip[^"]*"[^>]*>/.exec(html)?.[0];
 
   it('turns a bare id into a chip with a path-only link and the id and title', () => {
     const html = renderMarkdown(`See ${fork} now`, undefined, undefined, lookup);
@@ -116,18 +116,40 @@ describe('chips in markdown', () => {
     expect(html).toContain(`<span class="ref-source">${note}</span>`);
   });
 
-  it('keeps the words written on a link: only a link that is itself the id or address is a chip', () => {
-    const address = `/e/${chat}/f/${fork}#m-abcdefghjk`;
-    const worded = renderMarkdown(
-      `[the plan](${address}) has questions`,
+  it("shows a link with the author's own words as one chip: the words, then the id and title", () => {
+    const address = `https://my.tailnet.ts.net/e/${chat}/f/${fork}#m-abcdefghjk`;
+    const html = renderMarkdown(
+      `[the **plan**](${address}) has questions`,
       undefined,
       undefined,
       lookup,
     );
-    expect(worded).not.toContain('ref-chip');
-    expect(worded).toContain(`<a href="${address}">the plan</a>`);
-    const bare = renderMarkdown(`[${address}](${address})`, undefined, undefined, lookup);
-    expect(bare).toContain('ref-chip');
+    const chip = chipOf(html)!;
+    expect(chip).toContain('class="ref-chip ref-worded"');
+    // The whole chip links to the address, message part included, with no domain.
+    expect(chip).toContain(`href="/e/${chat}/f/${fork}#m-abcdefghjk"`);
+    expect(chip).not.toContain('tailnet');
+    // The words are text of the message; the id and title are inserted after them.
+    expect(html).toContain('>the <strong>plan</strong><span class="ref-label" data-inserted');
+    expect(html).toContain('<span class="ref-id">fork_em2ejp6bd4</span>');
+    expect(html).not.toContain('ref-source');
+  });
+
+  it('shows a link that is itself the id or address as a plain chip, with hidden source text', () => {
+    const address = `/e/${chat}/f/${fork}#m-abcdefghjk`;
+    const html = renderMarkdown(`[${address}](${address})`, undefined, undefined, lookup);
+    expect(html).toContain('<span class="ref-source">');
+    expect(html).not.toContain('ref-worded');
+  });
+
+  it('leaves a link to what the page does not know as an ordinary link', () => {
+    const html = renderMarkdown(
+      `[the plan](/e/${chat}/f/fork_zzzzzzzzzz)`,
+      undefined,
+      undefined,
+      lookup,
+    );
+    expect(html).toBe(`<p><a href="/e/${chat}/f/fork_zzzzzzzzzz">the plan</a></p>\n`);
   });
 
   it('leaves an id with a message part it cannot read as written', () => {
@@ -169,6 +191,18 @@ describe('chips in markdown', () => {
 });
 
 describe('chips and reading aloud', () => {
+  it("reads a link with the author's own words as those words", () => {
+    const html = renderMarkdown(
+      `See [the plan](/e/${chat}/f/${fork}).`,
+      undefined,
+      undefined,
+      lookup,
+    );
+    const { document } = parseHTML(`<!doctype html><html><body>${html}</body></html>`);
+    const [block] = speechBlocks(document.body).map((spoken) => spoken.block);
+    expect(block).toEqual({ kind: 'text', text: 'See the plan.' });
+  });
+
   it('reads a chip as its title, not as the id or address it was written as', () => {
     const html = renderMarkdown(
       `See ${fork} and /e/${chat}/notes#n-${note}.`,
