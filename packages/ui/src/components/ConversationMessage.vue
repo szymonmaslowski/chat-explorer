@@ -4,7 +4,7 @@ import type { Comment, Message, MessageFile } from '@shared/types';
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { withoutTagLines } from '@shared/answer-tags';
-import { renderComment, renderMarkdown } from '@shared/markdown';
+import { renderMarkdown } from '@shared/markdown';
 import { useCopied } from '../composables/useCopied';
 import { fileIdOfImage, useImageViewer } from '../composables/useImageViewer';
 import { commentLink } from '../lib/conversation';
@@ -51,15 +51,6 @@ const html = computed(() =>
   props.message.content
     ? renderMarkdown(props.message.content, props.answeredPart, imageSize, references.value)
     : '',
-);
-const commentHtmls = computed(
-  () =>
-    new Map(
-      props.quotedComments.map((comment) => [
-        comment.id,
-        renderComment(comment.body, references.value),
-      ]),
-    ),
 );
 // A file the text already shows, such as a screenshot in an answer, is not listed again below.
 const listedFiles = computed(() =>
@@ -346,12 +337,9 @@ onMounted(findBlocks);
             />
           </blockquote>
         </RouterLink>
-        <!-- eslint-disable-next-line vue/no-v-html -->
-        <div
-          class="comment-body"
-          @click="followReference($event, router)"
-          v-html="commentHtmls.get(comment.id)"
-        />
+        <p>
+          <LinkedText :text="comment.body" :exploration-id="message.explorationId" />
+        </p>
       </div>
       <FileLinks :files="listedFiles" />
       <div
@@ -472,16 +460,9 @@ onMounted(findBlocks);
   border-left-color: var(--accent);
 }
 
-.quoted-comment .comment-body {
+.quoted-comment p {
   margin: 0.25rem 0 0.75rem;
-}
-
-.quoted-comment .comment-body :deep(> :first-child) {
-  margin-top: 0;
-}
-
-.quoted-comment .comment-body :deep(> :last-child) {
-  margin-bottom: 0;
+  white-space: pre-wrap;
 }
 
 /* A card's text comes from its attributes, so it is not part of the answer's text: comments

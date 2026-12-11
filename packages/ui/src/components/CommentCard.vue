@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { renderComment } from '@shared/markdown';
 import type { Comment, CommentChanges, CommentType } from '@shared/types';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useAutosave } from '../composables/useAutosave';
@@ -10,7 +9,6 @@ import { scrollToAndFlash } from '../lib/flash';
 import { insertAtCursor } from '../lib/insert-text';
 import { sortedGroups } from '../lib/notes';
 import { followReference } from '../lib/reference-click';
-import { referenceLookup } from '../lib/reference-lookup';
 import { transferredFiles } from '../lib/transferred-files';
 import { openExploration } from '../stores/exploration';
 import { explorationIndex } from '../stores/exploration-index';
@@ -130,9 +128,6 @@ function goToAnswer() {
   scrollToAndFlash(card);
 }
 const bodyElement = ref<HTMLElement | null>(null);
-const bodyHtml = computed(() =>
-  renderComment(props.comment.body, referenceLookup(props.comment.explorationId)),
-);
 // A body cut short by its line limit offers to expand, so a long comment can be read whole.
 const bodyClipped = ref(false);
 function checkBodyClipped() {
@@ -392,13 +387,9 @@ function onEditorKeydown(event: KeyboardEvent) {
         </span>
         <CopyableId label="ID" :id="comment.id" @click.stop />
       </div>
-      <!-- eslint-disable-next-line vue/no-v-html -->
-      <div
-        ref="bodyElement"
-        class="body"
-        @click="followReference($event, router)"
-        v-html="bodyHtml"
-      />
+      <p ref="bodyElement" class="body" @click="followReference($event, router)">
+        <LinkedText :text="comment.body" :exploration-id="comment.explorationId" />
+      </p>
       <FileLinks :files="savedFiles" />
       <div v-if="joinRole === 'start'" class="actions">
         <span class="join-hint">Pick the comments to join</span>
@@ -657,6 +648,7 @@ function onEditorKeydown(event: KeyboardEvent) {
 
 .body {
   margin: 0.1rem 0 0;
+  white-space: pre-wrap;
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
@@ -665,14 +657,6 @@ function onEditorKeydown(event: KeyboardEvent) {
 
 .submitted .body {
   -webkit-line-clamp: 1;
-}
-
-.body :deep(> :first-child) {
-  margin-top: 0;
-}
-
-.body :deep(> :last-child) {
-  margin-bottom: 0;
 }
 
 .attachments {
