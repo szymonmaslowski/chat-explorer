@@ -130,7 +130,7 @@ const terminalPaused = computed(() => {
   return (
     state.value.connected &&
     (!run || run.heldByTerminal) &&
-    state.value.sessionStatus === 'attached' &&
+    state.value.sessionStatus === 'paused' &&
     state.value.queuedSubmissions.size > 0
   );
 });

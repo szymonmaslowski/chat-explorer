@@ -90,7 +90,7 @@ describe('feedback hub', () => {
     const waiting = hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 60_000 });
     store.submit(explorationId, mainForkId, 'hello');
     await waiting;
-    expect(hub.status(explorationId)).toBe('answering');
+    expect(hub.status(explorationId)).toBe('working');
     hub.stop();
   });
 
@@ -98,7 +98,7 @@ describe('feedback hub', () => {
     const { store, hub, explorationId, mainForkId } = setup();
     store.submit(explorationId, mainForkId, 'hello');
     store.deliverQueued(explorationId);
-    expect(hub.status(explorationId)).toBe('answering');
+    expect(hub.status(explorationId)).toBe('working');
     hub.stop();
   });
 

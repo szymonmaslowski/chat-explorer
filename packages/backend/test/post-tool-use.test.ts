@@ -129,7 +129,7 @@ describe('steps of an attached terminal session', () => {
       status: 'answering',
       heldByTerminal: true,
     });
-    expect(hub.status(explorationId)).toBe('answering');
+    expect(hub.status(explorationId)).toBe('working');
 
     await step({ texts: ['Step 1: the store'], tool: 'Editing store.ts' });
     const activities = store.snapshot(explorationId).activities;
