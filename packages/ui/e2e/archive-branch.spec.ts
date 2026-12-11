@@ -43,6 +43,29 @@ test('archiving one fork keeps the forks above and below it, and the graph keeps
   await expect(
     answer('Answer to Bottom').getByRole('button', { name: 'Fork from here' }),
   ).toBeVisible();
+  // A comment on the archived fork's answer offers no Fork type, and its text is kept.
+  const commentOn = async (text: string) => {
+    await answer(text)
+      .locator('.content p')
+      .first()
+      .evaluate((paragraph) => {
+        const range = document.createRange();
+        range.setStart(paragraph.firstChild!, 0);
+        range.setEnd(paragraph.firstChild!, 6);
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(range);
+        paragraph.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await page.getByPlaceholder('Your comment').fill(`About ${text}`);
+    await page.getByRole('button', { name: /^Type:/ }).click();
+  };
+  await commentOn('Answer to Middle');
+  await expect(page.getByRole('menuitemradio', { name: 'Comment' })).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: 'Fork' })).toHaveCount(0);
+  await page.getByRole('menuitemradio', { name: 'Comment' }).click();
+  await page.getByPlaceholder('Your comment').press('ControlOrMeta+Enter');
+  await expect(page.locator('.comment-card', { hasText: 'About Answer to Middle' })).toBeVisible();
 
   // The live graph keeps the archived middle fork, so the bottom one still hangs from Main.
   await page.evaluate(

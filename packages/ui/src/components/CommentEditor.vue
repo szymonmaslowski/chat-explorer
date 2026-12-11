@@ -7,6 +7,7 @@ import type { TextAnchor } from '../lib/anchoring';
 import { insertAtCursor } from '../lib/insert-text';
 import { sortedGroups } from '../lib/notes';
 import { transferredFiles } from '../lib/transferred-files';
+import { forkableFrom } from '../lib/conversation';
 import { openExploration } from '../stores/exploration';
 import { commentFilesOwner, useFileDrafts } from '../stores/file-drafts';
 import { newId, outbox } from '../stores/outbox';
@@ -182,7 +183,10 @@ function onKeydown(event: KeyboardEvent) {
     <FileDraftList class="attachments" :drafts="files.drafts.value" @remove="files.remove" />
     <div class="actions">
       <div class="tools">
-        <CommentTypePicker v-model="type" />
+        <CommentTypePicker
+          v-model="type"
+          :forkable="forkableFrom(messageId, openExploration(explorationId))"
+        />
         <AttachButton @files="files.add" />
         <DictationButton :hint="anchor.quote" @text="insertDictation" />
         <ExpandButton v-model="expanded" />

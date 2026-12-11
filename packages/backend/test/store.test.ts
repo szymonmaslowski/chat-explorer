@@ -790,6 +790,8 @@ describe('archiving a fork', () => {
     expect(() => store.updateComment(inline.id, { type: 'fork' })).toThrow(
       expect.objectContaining({ code: 'archived' }),
     );
+    // A fork comment drafted before the archiving can still be edited: autosave sends its type too.
+    store.updateComment(later.id, { body: 'Edited after archiving', editBody: null, type: 'fork' });
     expect(() => store.forkNow(later.id)).toThrow(expect.objectContaining({ code: 'archived' }));
     store.updateComment(inline.id, { selected: false });
     expect(() => store.submit(explorationId, grandchild.id, '')).toThrow(

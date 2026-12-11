@@ -304,7 +304,7 @@ function onEditorKeydown(event: KeyboardEvent) {
       />
       <div class="edit-actions">
         <div class="tools">
-          <CommentTypePicker v-if="!grouped" v-model="editedType" />
+          <CommentTypePicker v-if="!grouped" v-model="editedType" :forkable="forkable" />
           <AttachButton @files="editedFiles.add" />
           <DictationButton :hint="comment.quote" @text="insertDictation" />
           <ExpandButton v-model="expanded" />

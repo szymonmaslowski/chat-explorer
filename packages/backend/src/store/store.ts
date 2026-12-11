@@ -1222,7 +1222,9 @@ export class ChatStore {
       throw new StoreError('invalid', 'A comment body cannot be empty.');
     }
     if (changes.noteGroupId) this.requireNoteGroupRow(changes.noteGroupId, row.exploration_id);
-    if (changes.type === 'fork') this.requireForkableMessage(row.message_id);
+    // A fork comment drafted before its message's fork was archived keeps its type, so its text can
+    // still be edited and saved.
+    if (changes.type === 'fork' && row.type !== 'fork') this.requireForkableMessage(row.message_id);
     const leavesGroup = changes.type === 'note';
     const groupChanges = leavesGroup ? this.forkGroupChangesWithout(row) : new Map();
     const currentFileIds = this.commentFiles(commentId).map((file) => file.id);
@@ -3213,7 +3215,12 @@ export class ChatStore {
   // above the fork in view, and an archived fork grows no new forks.
   private requireForkableMessage(messageId: string) {
     const message = this.requireMessageRow(messageId);
-    this.requireWritableFork(message.fork_id);
+    if (this.requireForkRow(message.fork_id).archived_at !== null) {
+      throw new StoreError(
+        'archived',
+        'A fork comment quotes a message of an archived fork. Make it a plain comment, or restore that fork.',
+      );
+    }
     return message;
   }
 
