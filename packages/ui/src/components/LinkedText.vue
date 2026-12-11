@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PrefixedKind } from '@shared/ids';
 import { findReferences, referenceLabel } from '@shared/references';
 import { insertedAttribute } from '@shared/speech-blocks';
 import { computed } from 'vue';
@@ -14,7 +15,7 @@ const parts = computed(() => {
   const lookup = referenceLookup(props.explorationId);
   const result: (
     | { text: string }
-    | { text: string; kind: string; id: string; title: string; href: string; muted: boolean }
+    | { text: string; kind: PrefixedKind; id: string; title: string; href: string; muted: boolean }
   )[] = [];
   let position = 0;
   for (const match of findReferences(props.text)) {
