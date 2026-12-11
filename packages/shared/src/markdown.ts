@@ -3,11 +3,16 @@ import { answerTags, type AnsweredPartLookup } from './answer-tags.js';
 import { referenceChips } from './reference-chips.js';
 import type { ReferenceLookup } from './references.js';
 
-// A comment keeps the line breaks it was typed with; an answer's single line break is a space.
-function createMarkdown(breaks: boolean) {
+interface MarkdownOptions {
+  // A single line break shows as one, as typed; otherwise it is a space.
+  breaks: boolean;
+  // A line holding only a tag is a card; otherwise it is text.
+  answerCards: boolean;
+}
+
+function createMarkdown({ breaks, answerCards }: MarkdownOptions) {
   const markdown = new MarkdownIt({ html: false, linkify: true, breaks });
-  // A comment is not an answer: a line holding only a tag is text there, not a card.
-  if (!breaks) markdown.use(answerTags);
+  if (answerCards) markdown.use(answerTags);
   markdown.use(referenceChips);
 
   // Not loaded lazily: an image above the screen that loads late grows the page there, and Safari,
@@ -54,8 +59,8 @@ function createMarkdown(breaks: boolean) {
   return markdown;
 }
 
-const markdown = createMarkdown(false);
-const commentMarkdown = createMarkdown(true);
+const markdown = createMarkdown({ breaks: false, answerCards: true });
+const commentMarkdown = createMarkdown({ breaks: true, answerCards: false });
 
 export type ImageSizeLookup = (fileId: string) => { width: number; height: number } | null;
 
