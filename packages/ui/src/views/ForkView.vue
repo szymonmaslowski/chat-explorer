@@ -27,6 +27,7 @@ import AttentionDot from '../components/AttentionDot.vue';
 import ForkRunStatus from '../components/ForkRunStatus.vue';
 import CodingRoomHint from '../components/CodingRoomHint.vue';
 import MediaIcon from '../components/MediaIcon.vue';
+import { useAllInView } from '../composables/useAllInView';
 import { useCommentTyping } from '../composables/useCommentTyping';
 import { useLayout } from '../composables/useLayout';
 import { useMediaQuery } from '../composables/useMediaQuery';
@@ -205,6 +206,12 @@ const requestsAt = computed(() =>
 );
 const waitingHere = computed(() =>
   fork.value ? waitingRequests(state.value.requests.values(), fork.value.id) : [],
+);
+// The bar leads to the cards, so it goes while all of them are on screen. Measured against the reply
+// box, not the dock, since the bar itself is in the dock.
+const waitingCardsInView = useAllInView(
+  computed(() => waitingHere.value.map((request) => `r-${request.id}`)),
+  () => document.querySelector<HTMLElement>('[data-dock] .reply-bar'),
 );
 const credentialNames = ref<string[]>([]);
 onMounted(() => {
@@ -682,7 +689,7 @@ watch(
         class="dock"
         :data-dock="dockHidden || reviewing ? undefined : ''"
       >
-        <RequestBar :requests="waitingHere" />
+        <RequestBar v-if="!draftsOnly && !waitingCardsInView" :requests="waitingHere" />
         <ReplyBar
           v-if="!archived"
           ref="replyBar"
