@@ -4,10 +4,13 @@ import type { Comment, Message, MessageFile } from '@shared/types';
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { withoutTagLines } from '@shared/answer-tags';
-import { renderMarkdown } from '@shared/markdown';
+import { renderComment, renderMarkdown } from '@shared/markdown';
 import { useCopied } from '../composables/useCopied';
 import { fileIdOfImage, useImageViewer } from '../composables/useImageViewer';
 import { commentLink } from '../lib/conversation';
+import { followReference } from '../lib/reference-click';
+import { referenceLookup } from '../lib/reference-lookup';
+import LinkedText from './LinkedText.vue';
 import { formatDateTime } from '../lib/date-time';
 import { isUnread } from '../lib/read-state';
 import { bringToReadingLine, scrollToEdge } from '../lib/reading-line';
@@ -43,9 +46,13 @@ const imageSize = (fileId: string) => {
   const file = chatFiles.value.get(fileId);
   return file?.width && file.height ? { width: file.width, height: file.height } : null;
 };
+const references = computed(() => referenceLookup(props.message.explorationId));
 const html = computed(() =>
-  props.message.content ? renderMarkdown(props.message.content, props.answeredPart, imageSize) : '',
+  props.message.content
+    ? renderMarkdown(props.message.content, props.answeredPart, imageSize, references.value)
+    : '',
 );
+const commentHtml = (body: string) => renderComment(body, references.value);
 // A file the text already shows, such as a screenshot in an answer, is not listed again below.
 const listedFiles = computed(() =>
   props.files.filter((file) => !props.message.content.includes(`/api/files/${file.id}`)),
@@ -143,6 +150,7 @@ function onCardAction(event: MouseEvent) {
 }
 
 function onContentClick(event: MouseEvent) {
+  if (followReference(event, router)) return;
   openContentImage(event);
   openAnsweredComment(event);
   onCardAction(event);
@@ -322,9 +330,20 @@ onMounted(findBlocks);
           class="quote-link"
           title="Show where this was commented"
         >
-          <blockquote>{{ comment.quote }}</blockquote>
+          <blockquote>
+            <LinkedText
+              :text="comment.quote"
+              :exploration-id="message.explorationId"
+              :link="false"
+            />
+          </blockquote>
         </RouterLink>
-        <p>{{ comment.body }}</p>
+        <!-- eslint-disable-next-line vue/no-v-html -->
+        <div
+          class="comment-body"
+          @click="followReference($event, router)"
+          v-html="commentHtml(comment.body)"
+        />
       </div>
       <FileLinks :files="listedFiles" />
       <div
@@ -445,9 +464,16 @@ onMounted(findBlocks);
   border-left-color: var(--accent);
 }
 
-.quoted-comment p {
+.quoted-comment .comment-body {
   margin: 0.25rem 0 0.75rem;
-  white-space: pre-wrap;
+}
+
+.quoted-comment .comment-body :deep(> :first-child) {
+  margin-top: 0;
+}
+
+.quoted-comment .comment-body :deep(> :last-child) {
+  margin-bottom: 0;
 }
 
 /* A card's text comes from its attributes, so it is not part of the answer's text: comments

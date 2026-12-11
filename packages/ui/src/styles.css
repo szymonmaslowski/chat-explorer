@@ -374,3 +374,58 @@ html.image-viewer-open {
 :is(th, td).align-right {
   text-align: right;
 }
+
+/* A reference to a fork, a note or a chat in text. Its own text, the id or address as written,
+   is hidden but stays in the text, so quotes and copies hold it; the label shows the id and the
+   title. */
+.ref-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35em;
+  max-width: min(100%, 28rem);
+  padding: 0 0.5em;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 0.85em;
+  line-height: 1.5;
+  vertical-align: baseline;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+a.ref-chip:hover {
+  border-color: var(--accent);
+}
+
+.ref-chip .ref-source {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ref-chip .ref-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35em;
+  min-width: 0;
+}
+
+.ref-chip .ref-id {
+  flex: none;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+  color: var(--text-muted);
+}
+
+.ref-chip .ref-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

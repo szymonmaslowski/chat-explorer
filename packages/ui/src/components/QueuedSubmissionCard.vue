@@ -4,6 +4,7 @@ import { computed } from 'vue';
 import { replyFilesOwner, restoreFileDrafts } from '../stores/file-drafts';
 import { outbox } from '../stores/outbox';
 import { replyDrafts } from '../stores/reply-drafts';
+import LinkedText from './LinkedText.vue';
 import MediaIcon from './MediaIcon.vue';
 import { offline } from '../lib/online';
 
@@ -41,7 +42,9 @@ function cancel() {
         <template v-if="fileCount && (commentCount || submission.globalMessage)">, </template>
         <template v-if="fileCount">{{ fileCount }} file{{ fileCount === 1 ? '' : 's' }}</template>
       </span>
-      <p v-if="submission.globalMessage" class="message">{{ submission.globalMessage }}</p>
+      <p v-if="submission.globalMessage" class="message">
+        <LinkedText :text="submission.globalMessage" :exploration-id="submission.explorationId" />
+      </p>
     </div>
     <button
       type="button"

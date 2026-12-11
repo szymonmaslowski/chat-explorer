@@ -11,6 +11,7 @@ import { relativeTime } from '@shared/time';
 import { chatHomePath } from '../lib/conversation';
 import { openEventStream } from '../lib/event-stream';
 import { readList, writeList } from '../lib/local-store';
+import { rememberChats } from '../lib/reference-lookup';
 import { syncChats } from '../stores/offline-sync';
 import { offline } from '../lib/online';
 
@@ -33,12 +34,16 @@ async function load() {
   const key = listKey();
   if (explorations.value === null) {
     const stored = await readList(key);
-    if (stored && explorations.value === null && key === listKey()) explorations.value = stored;
+    if (stored && explorations.value === null && key === listKey()) {
+      explorations.value = stored;
+      rememberChats(stored);
+    }
   }
   try {
     const fresh = await api.listExplorations(props.archived);
     if (key !== listKey()) return;
     explorations.value = fresh;
+    rememberChats(fresh);
     failed.value = false;
     void writeList(key, fresh);
     if (!props.archived) syncChats(fresh);
