@@ -8,6 +8,9 @@ import { renderMarkdown } from '@shared/markdown';
 import { useCopied } from '../composables/useCopied';
 import { fileIdOfImage, useImageViewer } from '../composables/useImageViewer';
 import { commentLink } from '../lib/conversation';
+import { followReference } from '../lib/reference-click';
+import { referenceLookup } from '../lib/reference-lookup';
+import LinkedText from './LinkedText.vue';
 import { formatDateTime } from '../lib/date-time';
 import { isUnread } from '../lib/read-state';
 import { bringToReadingLine, scrollToEdge } from '../lib/reading-line';
@@ -43,8 +46,11 @@ const imageSize = (fileId: string) => {
   const file = chatFiles.value.get(fileId);
   return file?.width && file.height ? { width: file.width, height: file.height } : null;
 };
+const references = computed(() => referenceLookup(props.message.explorationId));
 const html = computed(() =>
-  props.message.content ? renderMarkdown(props.message.content, props.answeredPart, imageSize) : '',
+  props.message.content
+    ? renderMarkdown(props.message.content, props.answeredPart, imageSize, references.value)
+    : '',
 );
 // A file the text already shows, such as a screenshot in an answer, is not listed again below.
 const listedFiles = computed(() =>
@@ -143,6 +149,7 @@ function onCardAction(event: MouseEvent) {
 }
 
 function onContentClick(event: MouseEvent) {
+  if (followReference(event, router)) return;
   openContentImage(event);
   openAnsweredComment(event);
   onCardAction(event);
@@ -322,9 +329,17 @@ onMounted(findBlocks);
           class="quote-link"
           title="Show where this was commented"
         >
-          <blockquote>{{ comment.quote }}</blockquote>
+          <blockquote>
+            <LinkedText
+              :text="comment.quote"
+              :exploration-id="message.explorationId"
+              :link="false"
+            />
+          </blockquote>
         </RouterLink>
-        <p>{{ comment.body }}</p>
+        <p>
+          <LinkedText :text="comment.body" :exploration-id="message.explorationId" />
+        </p>
       </div>
       <FileLinks :files="listedFiles" />
       <div

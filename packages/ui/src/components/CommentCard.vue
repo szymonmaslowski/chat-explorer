@@ -8,6 +8,7 @@ import { isSentMessageComment } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
 import { insertAtCursor } from '../lib/insert-text';
 import { sortedGroups } from '../lib/notes';
+import { followReference } from '../lib/reference-click';
 import { transferredFiles } from '../lib/transferred-files';
 import { openExploration } from '../stores/exploration';
 import { explorationIndex } from '../stores/exploration-index';
@@ -29,6 +30,7 @@ import CopyableId from './CopyableId.vue';
 import DictationButton from './DictationButton.vue';
 import ExpandButton from './ExpandButton.vue';
 import FileDraftList from './FileDraftList.vue';
+import LinkedText from './LinkedText.vue';
 import FileLinks from './FileLinks.vue';
 import ListenButton from './ListenButton.vue';
 import MediaIcon from './MediaIcon.vue';
@@ -225,12 +227,6 @@ const parentForkId = computed(
   () => openExploration(props.comment.explorationId).messages.get(props.comment.messageId)?.forkId,
 );
 const isGeneral = computed(() => props.comment.quote === '');
-const draftedBy = computed(() => {
-  const forkId = props.comment.draftedByForkId;
-  if (!forkId) return null;
-  const fork = openExploration(props.comment.explorationId).forks.get(forkId);
-  return fork?.summary || forkId;
-});
 const firstNoteGroupId = () =>
   sortedGroups(openExploration(props.comment.explorationId).noteGroups)[0]?.id ?? null;
 function toggleType(target: 'fork' | 'note') {
@@ -367,7 +363,9 @@ function onEditorKeydown(event: KeyboardEvent) {
         @click.stop="emit('jump', comment)"
       >
         <span class="arrow" aria-hidden="true">↑</span>
-        <span class="quoted">{{ comment.quote }}</span>
+        <span class="quoted">
+          <LinkedText :text="comment.quote" :exploration-id="comment.explorationId" :link="false" />
+        </span>
       </button>
       <BoardColumnPicker
         v-if="isDraft && comment.type === 'fork' && !grouped && joinRole === null"
@@ -382,11 +380,16 @@ function onEditorKeydown(event: KeyboardEvent) {
         :model-value="comment.noteGroupId"
         :exploration-id="comment.explorationId"
       />
-      <div v-if="draftedBy" class="drafted-by muted">
-        <span>Drafted by the fork: {{ draftedBy }}</span>
+      <div v-if="comment.draftedByForkId" class="drafted-by muted">
+        <span>
+          Drafted by the fork:
+          <LinkedText :text="comment.draftedByForkId" :exploration-id="comment.explorationId" />
+        </span>
         <CopyableId label="ID" :id="comment.id" @click.stop />
       </div>
-      <p ref="bodyElement" class="body">{{ comment.body }}</p>
+      <p ref="bodyElement" class="body" @click="followReference($event, router)">
+        <LinkedText :text="comment.body" :exploration-id="comment.explorationId" />
+      </p>
       <FileLinks :files="savedFiles" />
       <div v-if="joinRole === 'start'" class="actions">
         <span class="join-hint">Pick the comments to join</span>

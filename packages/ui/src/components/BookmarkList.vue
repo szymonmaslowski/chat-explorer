@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Bookmark } from '@shared/types';
+import LinkedText from './LinkedText.vue';
 
 defineProps<{ bookmarks: Bookmark[] }>();
 const emit = defineEmits<{ jump: [] }>();
@@ -9,7 +10,7 @@ const emit = defineEmits<{ jump: [] }>();
   <ol class="bookmark-list" aria-label="Bookmarks">
     <li v-for="bookmark in bookmarks" :key="bookmark.id">
       <RouterLink :to="{ hash: `#b-${bookmark.id}` }" class="row" @click="emit('jump')">
-        {{ bookmark.quote }}
+        <LinkedText :text="bookmark.quote" :exploration-id="bookmark.explorationId" :link="false" />
       </RouterLink>
     </li>
   </ol>

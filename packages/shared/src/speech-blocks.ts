@@ -26,6 +26,10 @@ const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
 // A link written out as an address is read as its host name instead of letter by letter.
 function spokenText(element: Element) {
   const copy = element.cloneNode(true) as Element;
+  // A chip is read as its title, not as the id or address it was written as. One with the author's
+  // own words on it is read as those words.
+  for (const chip of copy.querySelectorAll('a.ref-chip:not(.ref-worded)'))
+    chip.replaceWith(chip.getAttribute('data-title') || chip.getAttribute('data-ref-id') || '');
   for (const removed of copy.querySelectorAll(`ul, ol, pre, table, [${insertedAttribute}]`))
     removed.remove();
   for (const link of copy.querySelectorAll('a')) {

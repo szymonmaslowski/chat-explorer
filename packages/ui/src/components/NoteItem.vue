@@ -2,11 +2,14 @@
 import { renderMarkdown } from '@shared/markdown';
 import type { Note, NoteGroup } from '@shared/types';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { useCopied } from '../composables/useCopied';
 import { useMediaQuery } from '../composables/useMediaQuery';
 import { placeUnderRange } from '../lib/action-placement';
 import { blockClipboardText, noteQuote } from '../lib/clipboard';
 import { bringToReadingLine } from '../lib/reading-line';
+import { followReference } from '../lib/reference-click';
+import { referenceLookup } from '../lib/reference-lookup';
 import {
   blockIndexAt,
   blockTextRange,
@@ -50,7 +53,17 @@ const expandedByButton = ref(false);
 const expanded = computed(() => (props.checklist ? expandedByButton.value : props.selected));
 const choosingGroup = ref(false);
 const forking = ref(false);
-const html = computed(() => (props.note.description ? renderMarkdown(props.note.description) : ''));
+const router = useRouter();
+const html = computed(() =>
+  props.note.description
+    ? renderMarkdown(
+        props.note.description,
+        undefined,
+        undefined,
+        referenceLookup(props.note.explorationId),
+      )
+    : '',
+);
 
 const article = ref<HTMLElement | null>(null);
 const descriptionElement = ref<HTMLElement | null>(null);
@@ -130,6 +143,7 @@ function pickBlockAt(target: EventTarget | null) {
 
 // Ending a text selection inside the note is not a tap on it.
 function onClick(event: MouseEvent) {
+  if (followReference(event, router)) return;
   if (window.getSelection()?.toString()) return;
   if (pickBlockAt(event.target)) return;
   emit('toggleSelected');

@@ -377,7 +377,12 @@ test("shows a comment another fork's Claude drafted, as a draft the user sends",
   const card = page.locator('.comment-card.draft');
   await expect(card).toContainText('From the side fork: compare with Memcached.');
   const draftedBy = card.locator('.drafted-by');
-  await expect(draftedBy).toContainText('Drafted by the fork: Side topic');
+  await expect(draftedBy).toContainText('Drafted by the fork:');
+  // The fork that drafted it shows as a chip: its id and title, linking to it with no domain.
+  const chip = draftedBy.locator('a.ref-chip');
+  await expect(chip.locator('.ref-title')).toHaveText('Side topic');
+  await expect(chip.locator('.ref-id')).toHaveText(side.lease.forkId);
+  await expect(chip).toHaveAttribute('href', `/e/${explorationId}/f/${side.lease.forkId}`);
   await expect(draftedBy.locator('code')).toHaveText(commentId);
   await draftedBy.getByRole('button', { name: 'Copy ID' }).click();
   await expect(draftedBy.getByRole('button', { name: 'Copied' })).toBeVisible();

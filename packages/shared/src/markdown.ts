@@ -1,7 +1,11 @@
 import MarkdownIt from 'markdown-it';
 import { answerTags, type AnsweredPartLookup } from './answer-tags.js';
+import { referenceChips } from './reference-chips.js';
+import type { ReferenceLookup } from './references.js';
 
-const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false }).use(answerTags);
+const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false })
+  .use(answerTags)
+  .use(referenceChips);
 
 // Not loaded lazily: an image above the screen that loads late grows the page there, and Safari,
 // which does not anchor the scroll position, then jumps.
@@ -50,10 +54,17 @@ export type ImageSizeLookup = (fileId: string) => { width: number; height: numbe
 interface RenderEnv {
   answeredPart?: AnsweredPartLookup;
   imageSize?: ImageSizeLookup;
+  referenceLookup?: ReferenceLookup;
 }
 
 export const renderMarkdown = (
   source: string,
   answeredPart?: AnsweredPartLookup,
   imageSize?: ImageSizeLookup,
-) => markdown.render(source, { answeredPart, imageSize } satisfies RenderEnv);
+  references?: ReferenceLookup,
+) =>
+  markdown.render(source, {
+    answeredPart,
+    imageSize,
+    referenceLookup: references,
+  } satisfies RenderEnv);
