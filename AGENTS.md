@@ -50,6 +50,7 @@ This file is for coding agents: Claude Code (through `CLAUDE.md`), Codex, and an
     - a value the outside world fixes: a binary name, a model id, an API path, `CLAUDE.md`, a plugin manifest;
     - user-facing docs and UI text that tell someone what to install or sign in to.
   - Anywhere else, name the role. Existing code that breaks this rule gets renamed when you touch it, within the Boy Scout rule above. Don't start a repo-wide rename.
+- **One concept, one name,** from the database and backend through the `shared` types to the UI. When the UI says a different word than the code, rename it in the code: don't map one term to another. A label map in the UI is fine only when it adds something: it turns an identifier into a phrase (`waiting_limit` → "waiting for the limit"), it combines several facts into one display state, or it translates. A map that only swaps a word for a synonym is a smell, and the fix goes at the root. For example, the session status is `working` and `paused` in the code, because that's what the page shows.
 - Before writing a helper, look for one that already does the job, in this package and the ones next to it.
 - Write comments only for the reason behind something the code can't show, never for what the code does.
 - Avoid loose types (`any`, `unknown`, `Record<string, unknown>`) unless they're required. Don't annotate return types that inference already gets right.
