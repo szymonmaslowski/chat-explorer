@@ -27,6 +27,8 @@ describe('the context of a new engine session', () => {
     expect(context.history).toMatch(/2 earlier messages are left out; read them with read_fork/);
     expect(context.history).not.toContain('New question');
     expect(context.systemPrompt).toContain('[c:');
+    expect(context.systemPrompt).toContain('"Drafted by the fork <forkId>." under its tag');
+    expect(context.systemPrompt).toMatch(/draft_comment .*It returns the comment id/);
   });
 
   it('tells every fork to write its Brief, next to the summary line', () => {

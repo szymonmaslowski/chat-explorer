@@ -384,6 +384,11 @@ describe('job tools', () => {
       status: 'draft',
       draftedByForkId: mainForkId,
     });
+    store.submit(explorationId, side.id, '');
+    const sent = runs.pendingInput(side.id, sideLease.leaseId).at(-1);
+    expect(sent!.text).toBe(
+      `[c:${comment!.id}]\nDrafted by the fork ${mainForkId}.\nFrom the main fork: check this.`,
+    );
 
     const own = await call(client, 'draft_comment', { forkId: mainForkId, text: 'Hi' });
     expect(own).toMatchObject({ isError: true, value: expect.stringContaining('another fork') });
