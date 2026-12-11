@@ -27,6 +27,7 @@ async function chatWithReferences(request: APIRequestContext) {
     `The fork is ${forkId} and the note is ${note.id}.`,
     `As a pasted address: https://some-machine.tailnet.ts.net/e/${explorationId}/f/${forkId} and as a path: /e/${explorationId}/f/${forkId}`,
     `Not chips: \`${forkId}\`, fork_zzzzzzzzzz and /e/chat_aaaaaaaaaa/f/fork_bbbbbbbbbb.`,
+    `[the plan](/e/${explorationId}/f/${forkId}) keeps its own words.`,
     `A sentence after the chips.`,
   ].join('\n\n');
   await attachFakeSession(request, explorationId);
@@ -57,6 +58,10 @@ test('fork ids, pasted addresses and paths in an answer become chips with no dom
   await expect(answer).toContainText(noteId);
   await expect(answer).toContainText('fork_zzzzzzzzzz');
   await expect(answer).toContainText('/e/chat_aaaaaaaaaa/f/fork_bbbbbbbbbb');
+
+  // The words an author put on a link stay: it is not turned into a chip.
+  await expect(answer.getByRole('link', { name: 'the plan' })).toHaveCount(1);
+  await expect(chips.nth(0).locator('.ref-label')).toHaveCSS('user-select', 'none');
 
   // A click goes there inside the app, with no reload.
   await page.evaluate(() => ((window as unknown as { kept: boolean }).kept = true));

@@ -5,10 +5,8 @@ import { idAlphabet, idLength, withPrefix, type PrefixedKind } from './ids.js';
 // domain, so it works from whichever address the app is opened on. The text itself is never
 // changed: what was typed is what is stored, and what the agent receives.
 
-export type ReferenceKind = PrefixedKind;
-
 export interface Reference {
-  kind: ReferenceKind;
+  kind: PrefixedKind;
   // With its prefix, whether it was written with one or not.
   id: string;
   // The chat the address names; for a bare id, null: it is taken to be in the open chat.
@@ -34,23 +32,22 @@ export interface ReferenceTarget {
 export type ReferenceLookup = (reference: Reference) => ReferenceTarget | null;
 
 const idBody = `[${idAlphabet}]{${idLength}}`;
-const prefixed = (kind: ReferenceKind) => `${kind}_${idBody}`;
+const prefixed = (kind: PrefixedKind) => `${kind}_${idBody}`;
 // Older addresses name a fork or a note without the prefix.
-const maybePrefixed = (kind: ReferenceKind) => `(?:${kind}_)?${idBody}`;
+const maybePrefixed = (kind: PrefixedKind) => `(?:${kind}_)?${idBody}`;
 
 // The address of a page, with an optional protocol and domain that are ignored. The domain is
-// never read: the same text works from the Tailscale name and from the local address.
+// never read: the same text works from every address the app is opened on.
 const address = [
   `(?:https?://[^\\s/?#<>()\\[\\]]+)?`,
   `/e/(?<chat>${prefixed('chat')}|${idBody})`,
   `(?:/f/(?<fork>${maybePrefixed('fork')})(?<forkHash>#[mc]-${idBody})?`,
   `|/notes#n-(?<note>${maybePrefixed('note')}))?`,
 ].join('');
-const bareId = `(?<bare>(?:chat|fork|note)_${idBody})`;
+// A bare id followed by `#` is half of an address this does not know, so it is left as written.
+const bareId = `(?<bare>(?:chat|fork|note)_${idBody})(?!#)`;
 
 const finder = new RegExp(`(?<![\\w/.:#-])(?:${address}|${bareId})(?![\\w/-])`, 'g');
-
-const prefixedOrNot = (kind: ReferenceKind, id: string) => withPrefix(kind, id);
 
 // Where text names something. Several matches come in the order they stand.
 export function findReferences(text: string): ReferenceMatch[] {
@@ -60,13 +57,13 @@ export function findReferences(text: string): ReferenceMatch[] {
     const start = match.index;
     const end = start + match[0].length;
     if (bare) {
-      const kind = bare.slice(0, bare.indexOf('_')) as ReferenceKind;
+      const kind = bare.slice(0, bare.indexOf('_')) as PrefixedKind;
       found.push({ kind, id: bare, chatId: null, hash: '', start, end });
     } else if (fork) {
       found.push({
         kind: 'fork',
-        id: prefixedOrNot('fork', fork),
-        chatId: prefixedOrNot('chat', chat!),
+        id: withPrefix('fork', fork),
+        chatId: withPrefix('chat', chat!),
         hash: forkHash ?? '',
         start,
         end,
@@ -74,8 +71,8 @@ export function findReferences(text: string): ReferenceMatch[] {
     } else if (note) {
       found.push({
         kind: 'note',
-        id: prefixedOrNot('note', note),
-        chatId: prefixedOrNot('chat', chat!),
+        id: withPrefix('note', note),
+        chatId: withPrefix('chat', chat!),
         hash: '',
         start,
         end,
@@ -83,8 +80,8 @@ export function findReferences(text: string): ReferenceMatch[] {
     } else {
       found.push({
         kind: 'chat',
-        id: prefixedOrNot('chat', chat!),
-        chatId: prefixedOrNot('chat', chat!),
+        id: withPrefix('chat', chat!),
+        chatId: withPrefix('chat', chat!),
         hash: '',
         start,
         end,
@@ -102,7 +99,7 @@ export function referenceOfAddress(target: string): Reference | null {
 
 // The path of a page, from the ids alone: what a chip links to.
 export function referenceHref(
-  kind: ReferenceKind,
+  kind: PrefixedKind,
   chatId: string,
   id: string,
   options: { main?: boolean; hash?: string } = {},

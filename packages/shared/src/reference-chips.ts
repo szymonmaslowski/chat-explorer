@@ -50,6 +50,10 @@ export function referenceChips(markdown: MarkdownIt) {
       .slice(start + 1, end)
       .map((child) => child.content)
       .join('');
+    // Words the author put on the link stay: only a link that is itself the id or the address is
+    // shown as a chip.
+    const [written] = findReferences(source);
+    if (!written || written.start !== 0 || written.end !== source.length) return null;
     return { end, token: chip(state, source, reference, target) };
   }
 

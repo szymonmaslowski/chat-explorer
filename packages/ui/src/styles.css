@@ -411,6 +411,8 @@ a.ref-chip:hover {
 }
 
 .ref-chip .ref-label {
+  /* The hidden source text is what a copy holds, so the label is not copied a second time. */
+  user-select: none;
   display: inline-flex;
   align-items: baseline;
   gap: 0.35em;

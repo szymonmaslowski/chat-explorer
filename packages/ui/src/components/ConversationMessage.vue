@@ -52,7 +52,15 @@ const html = computed(() =>
     ? renderMarkdown(props.message.content, props.answeredPart, imageSize, references.value)
     : '',
 );
-const commentHtml = (body: string) => renderComment(body, references.value);
+const commentHtmls = computed(
+  () =>
+    new Map(
+      props.quotedComments.map((comment) => [
+        comment.id,
+        renderComment(comment.body, references.value),
+      ]),
+    ),
+);
 // A file the text already shows, such as a screenshot in an answer, is not listed again below.
 const listedFiles = computed(() =>
   props.files.filter((file) => !props.message.content.includes(`/api/files/${file.id}`)),
@@ -342,7 +350,7 @@ onMounted(findBlocks);
         <div
           class="comment-body"
           @click="followReference($event, router)"
-          v-html="commentHtml(comment.body)"
+          v-html="commentHtmls.get(comment.id)"
         />
       </div>
       <FileLinks :files="listedFiles" />

@@ -5,9 +5,10 @@ import type { ReferenceLookup } from './references.js';
 
 // A comment keeps the line breaks it was typed with; an answer's single line break is a space.
 function createMarkdown(breaks: boolean) {
-  const markdown = new MarkdownIt({ html: false, linkify: true, breaks })
-    .use(answerTags)
-    .use(referenceChips);
+  const markdown = new MarkdownIt({ html: false, linkify: true, breaks });
+  // A comment is not an answer: a line holding only a tag is text there, not a card.
+  if (!breaks) markdown.use(answerTags);
+  markdown.use(referenceChips);
 
   // Not loaded lazily: an image above the screen that loads late grows the page there, and Safari,
   // which does not anchor the scroll position, then jumps.

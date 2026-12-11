@@ -102,18 +102,36 @@ describe('chips in markdown', () => {
     expect(html).toContain('<span class="ref-source">https://my.tailnet.ts.net/e/');
   });
 
-  it('turns a path with no domain and a markdown link into chips', () => {
+  it('turns a path with no domain, and a link that is itself the id, into chips', () => {
     expect(renderMarkdown(`/e/${chat}/notes#n-${note}`, undefined, undefined, lookup)).toContain(
       `href="/e/${chat}/notes#n-${note}"`,
     );
     const html = renderMarkdown(
-      `[the memory note](/e/${chat}/notes#n-${note})`,
+      `[${note}](/e/${chat}/notes#n-${note})`,
       undefined,
       undefined,
       lookup,
     );
     expect(html).toContain('<span class="ref-title">Memory</span>');
-    expect(html).toContain('<span class="ref-source">the memory note</span>');
+    expect(html).toContain(`<span class="ref-source">${note}</span>`);
+  });
+
+  it('keeps the words written on a link: only a link that is itself the id or address is a chip', () => {
+    const address = `/e/${chat}/f/${fork}#m-abcdefghjk`;
+    const worded = renderMarkdown(
+      `[the plan](${address}) has questions`,
+      undefined,
+      undefined,
+      lookup,
+    );
+    expect(worded).not.toContain('ref-chip');
+    expect(worded).toContain(`<a href="${address}">the plan</a>`);
+    const bare = renderMarkdown(`[${address}](${address})`, undefined, undefined, lookup);
+    expect(bare).toContain('ref-chip');
+  });
+
+  it('leaves an id with a message part it cannot read as written', () => {
+    expect(findReferences(`${fork}#m-abcdefghjk`)).toEqual([]);
   });
 
   it('keeps the message part of a link to a fork', () => {
@@ -147,6 +165,12 @@ describe('chips in markdown', () => {
 
   it('does nothing without a lookup', () => {
     expect(renderMarkdown(fork)).not.toContain('ref-chip');
+  });
+
+  it('shows a line holding only a tag as text in a comment, not as an answer card', () => {
+    const html = renderComment('[c:abcdefghjk]\nWhy?', lookup);
+    expect(html).not.toContain('answer-card');
+    expect(html).toContain('[c:abcdefghjk]');
   });
 
   it('makes chips in a comment, which keeps its line breaks', () => {
