@@ -1,7 +1,7 @@
 import { parseHTML } from 'linkedom';
 import { describe, expect, it } from 'vitest';
 import { speechBlocks } from '@chat-explorer/shared/speech-blocks.js';
-import { renderMarkdown } from '@chat-explorer/shared/markdown.js';
+import { renderComment, renderMarkdown } from '@chat-explorer/shared/markdown.js';
 import {
   findReferences,
   referenceHref,
@@ -187,6 +187,18 @@ describe('chips in markdown', () => {
 
   it('does nothing without a lookup', () => {
     expect(renderMarkdown(fork)).not.toContain('ref-chip');
+  });
+
+  it('shows a line holding only a tag as text in a comment, not as an answer card', () => {
+    const html = renderComment('[c:abcdefghjk]\nWhy?', lookup);
+    expect(html).not.toContain('answer-card');
+    expect(html).toContain('[c:abcdefghjk]');
+  });
+
+  it('makes chips in a comment, which keeps its line breaks', () => {
+    const html = renderComment(`one\n${fork}`, lookup);
+    expect(html).toContain('<br>');
+    expect(html).toContain('ref-chip');
   });
 });
 

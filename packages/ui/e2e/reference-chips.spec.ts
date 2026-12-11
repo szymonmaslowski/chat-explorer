@@ -105,12 +105,10 @@ test('a comment on text after a chip keeps its place, and the comment shows chip
   await page.getByPlaceholder('Your comment').fill(`Compare with ${forkId}, **please**.`);
   await page.keyboard.press('ControlOrMeta+Enter');
 
-  // The comment's text has a chip in it.
+  // The comment's text is markdown with a chip in it.
   const card = page.locator('.comment-card', { hasText: 'Compare with' });
   await expect(card.locator('a.ref-chip .ref-id')).toHaveText(forkId);
-  // A comment is plain text: its markup stays as typed, and its line breaks stay.
-  await expect(card.locator('.body')).toContainText('**please**');
-  await expect(card.locator('strong')).toHaveCount(0);
+  await expect(card.locator('strong')).toHaveText('please');
   await expect
     .poll(async () => {
       const chat = await (await request.get(`/api/explorations/${explorationId}`)).json();
