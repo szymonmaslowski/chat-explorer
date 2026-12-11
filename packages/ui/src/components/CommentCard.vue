@@ -25,6 +25,7 @@ import BoardColumnPicker from './BoardColumnPicker.vue';
 import CommentTypePicker from './CommentTypePicker.vue';
 import NoteGroupPicker from './NoteGroupPicker.vue';
 import ConfirmButton from './ConfirmButton.vue';
+import CopyableId from './CopyableId.vue';
 import DictationButton from './DictationButton.vue';
 import ExpandButton from './ExpandButton.vue';
 import FileDraftList from './FileDraftList.vue';
@@ -381,7 +382,10 @@ function onEditorKeydown(event: KeyboardEvent) {
         :model-value="comment.noteGroupId"
         :exploration-id="comment.explorationId"
       />
-      <p v-if="draftedBy" class="drafted-by muted">Drafted by the fork: {{ draftedBy }}</p>
+      <div v-if="draftedBy" class="drafted-by muted">
+        <span>Drafted by the fork: {{ draftedBy }}</span>
+        <CopyableId label="ID" :id="comment.id" @click.stop />
+      </div>
       <p ref="bodyElement" class="body">{{ comment.body }}</p>
       <FileLinks :files="savedFiles" />
       <div v-if="joinRole === 'start'" class="actions">
@@ -605,6 +609,10 @@ function onEditorKeydown(event: KeyboardEvent) {
 }
 
 .drafted-by {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.6rem;
   margin: 0 0 0.25rem;
   font-size: 0.8em;
 }

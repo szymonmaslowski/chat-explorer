@@ -368,10 +368,18 @@ test("shows a comment another fork's Claude drafted, as a draft the user sends",
       },
     },
   });
-  expect((await drafted.json()).result.isError).toBeFalsy();
+  const { result } = await drafted.json();
+  expect(result.isError).toBeFalsy();
+  const { commentId } = JSON.parse(result.content[0].text);
 
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(`/e/${explorationId}/f/${mainForkId}`);
   const card = page.locator('.comment-card.draft');
   await expect(card).toContainText('From the side fork: compare with Memcached.');
-  await expect(card.locator('.drafted-by')).toHaveText('Drafted by the fork: Side topic');
+  const draftedBy = card.locator('.drafted-by');
+  await expect(draftedBy).toContainText('Drafted by the fork: Side topic');
+  await expect(draftedBy.locator('code')).toHaveText(commentId);
+  await draftedBy.getByRole('button', { name: 'Copy ID' }).click();
+  await expect(draftedBy.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(commentId);
 });
