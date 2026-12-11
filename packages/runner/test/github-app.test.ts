@@ -271,11 +271,42 @@ describe("the runner's GitHub App tokens", () => {
     );
   });
 
-  it('waits out a rate limit like an unreachable GitHub', async () => {
-    const limited = (async () => new Response('', { status: 429 })) as unknown as typeof fetch;
-    await expect(mintInstallationToken(app, limited)).rejects.toBeInstanceOf(
-      GitHubUnreachableError,
-    );
+  it('waits out a rate limit like an unreachable GitHub, including the secondary limit', async () => {
+    const answer = (status: number, message: string) =>
+      (async () =>
+        new Response(JSON.stringify({ message }), { status })) as unknown as typeof fetch;
+    for (const fetchStub of [
+      answer(429, 'Too many requests'),
+      answer(403, 'You have exceeded a secondary rate limit.'),
+    ]) {
+      await expect(mintInstallationToken(app, fetchStub)).rejects.toBeInstanceOf(
+        GitHubUnreachableError,
+      );
+    }
+    await expect(
+      mintInstallationToken(app, answer(403, 'Resource not accessible by integration')),
+    ).rejects.toBeInstanceOf(GitHubRefusedError);
+  });
+
+  it('logs a failure once per reason, however often it repeats', async () => {
+    const logged: string[] = [];
+    let reason = "GitHub couldn't be reached (fetch failed)";
+    const tokens = new GitHubAppTokens([app], {
+      mint: async () => {
+        throw new GitHubUnreachableError(reason);
+      },
+      log: (message) => logged.push(message),
+      setTimer: () => setTimeout(() => {}, 0),
+    });
+    await tokens.refresh();
+    await tokens.refresh();
+    await tokens.refresh();
+    reason = 'GitHub answered 503';
+    await tokens.refresh();
+    expect(logged).toEqual([
+      'Runner: no token for "Forks App": GitHub couldn\'t be reached (fetch failed)',
+      'Runner: no token for "Forks App": GitHub answered 503',
+    ]);
   });
 
   it('does nothing without a GitHub App', async () => {

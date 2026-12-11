@@ -58,7 +58,10 @@ export async function mintInstallationToken(
     message?: string;
   };
   // A server error or a rate limit passes, so it is retried like a network failure.
-  if (response.status >= 500 || response.status === 429) {
+  // GitHub's secondary rate limit answers 403 rather than 429, and says so in its message.
+  const rateLimited =
+    response.status === 429 || (response.status === 403 && /rate limit/i.test(body.message ?? ''));
+  if (response.status >= 500 || rateLimited) {
     throw new GitHubUnreachableError(`GitHub answered ${response.status}`);
   }
   if (!response.ok || !body.token || !body.expires_at) {
@@ -118,11 +121,13 @@ export class GitHubAppTokens {
       })
       .catch((error: unknown) => {
         const reason = error instanceof Error ? error.message : String(error);
+        // Logged once per reason, so a long time offline doesn't fill the log.
+        const repeated = this.failures.get(credential.name)?.reason === reason;
         this.failures.set(credential.name, {
           reason,
           unreachable: error instanceof GitHubUnreachableError,
         });
-        this.options.log?.(`Runner: no token for "${credential.name}": ${reason}`);
+        if (!repeated) this.options.log?.(`Runner: no token for "${credential.name}": ${reason}`);
       })
       .finally(() => this.minting.delete(credential.name));
     this.minting.set(credential.name, attempt);
