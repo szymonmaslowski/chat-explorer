@@ -656,9 +656,9 @@ test('leaves a sent comment in place when clicked, so its text can be selected',
   await expect(page).toHaveURL(url);
   await sent.locator('.body').evaluate((body) => {
     const range = document.createRange();
-    const text = [...body.childNodes].find((node) => node.textContent);
-    range.setStart(text!, 0);
-    range.setEnd(text!, 4);
+    const text = body.querySelector('p')!.firstChild!;
+    range.setStart(text, 0);
+    range.setEnd(text, 4);
     window.getSelection()!.removeAllRanges();
     window.getSelection()!.addRange(range);
     body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
