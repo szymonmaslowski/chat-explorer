@@ -66,6 +66,70 @@ describe('runner API', () => {
     expect(store.readFork(mainForkId).messages.at(-1)).toMatchObject({ text: 'A minute.' });
   });
 
+  it('keeps the Brief of a final "[no reply]" with the answer posted earlier in the turn', async () => {
+    const { runner, store, explorationId, mainForkId } = setup();
+    store.submit(explorationId, mainForkId, 'Quick and long');
+    const { leaseId } = (await runner('claim', { runnerId: 'runner-a' })).body.lease;
+    await runner(`forks/${mainForkId}/input`, { leaseId });
+    const quick = await runner(`forks/${mainForkId}/answer`, {
+      leaseId,
+      content: 'The quick part.',
+    });
+    expect(quick.status).toBe(201);
+    const count = store.readFork(mainForkId).messages.length;
+
+    const silent = await runner(`forks/${mainForkId}/answer`, {
+      leaseId,
+      content: '[no reply]\n\n<brief>\nAll answered.\n</brief>',
+    });
+    expect(silent).toEqual({ status: 200, body: { posted: false } });
+    expect(store.readFork(mainForkId).messages).toHaveLength(count);
+    expect(store.forkBrief(mainForkId)).toMatchObject({
+      text: 'All answered.',
+      coversMessageId: quick.body.id,
+    });
+
+    const final = await runner(`forks/${mainForkId}/answer`, {
+      leaseId,
+      content: 'Done.\n\n<brief>\nFinished.\n</brief>',
+    });
+    expect(final.status).toBe(201);
+    expect(final.body.content).toBe('Done.');
+    expect(store.forkBrief(mainForkId)).toMatchObject({
+      text: 'Finished.',
+      coversMessageId: final.body.id,
+    });
+  });
+
+  it('drops the Brief of a final "[no reply]" when the turn posted no answer', async () => {
+    const { runner, store, explorationId, mainForkId } = setup();
+    store.submit(explorationId, mainForkId, 'First');
+    const { leaseId } = (await runner('claim', { runnerId: 'runner-a' })).body.lease;
+    const first = await runner(`forks/${mainForkId}/input`, { leaseId });
+    const earlier = await runner(`forks/${mainForkId}/answer`, {
+      leaseId,
+      content: 'Answer.\n\n<brief>\nThe earlier Brief.\n</brief>',
+    });
+    await runner(`forks/${mainForkId}/turn/finish`, {
+      leaseId,
+      upToMessageId: first.body.messages[0].id,
+    });
+    store.submit(explorationId, mainForkId, 'Second');
+    await runner(`forks/${mainForkId}/input`, { leaseId });
+    const count = store.readFork(mainForkId).messages.length;
+
+    const silent = await runner(`forks/${mainForkId}/answer`, {
+      leaseId,
+      content: '[no reply]\n\n<brief>\nNo answer to go with.\n</brief>',
+    });
+    expect(silent).toEqual({ status: 200, body: { posted: false } });
+    expect(store.readFork(mainForkId).messages).toHaveLength(count);
+    expect(store.forkBrief(mainForkId)).toMatchObject({
+      text: 'The earlier Brief.',
+      coversMessageId: earlier.body.id,
+    });
+  });
+
   it('hands a message sent during a turn to the runner waiting for input', async () => {
     const { runner, store, explorationId, mainForkId } = setup();
     store.submit(explorationId, mainForkId, 'First');

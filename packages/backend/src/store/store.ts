@@ -1107,15 +1107,26 @@ export class ChatStore {
   // An answer from a runner's turn. It goes after the fork's newest message, which may be one the
   // reader sent while Claude was working; its tags say which messages it answers.
   // A final reply that posts nothing, because everything went out mid-turn, may still bring a Brief:
-  // it goes with the newest of those answers. False for a reply that has text to post.
+  // it goes with the newest of those answers. An answer from before the user's newest message
+  // belongs to an earlier turn, so with none since, the Brief is dropped and the staleness line asks
+  // again next turn. False for a reply that has text to post.
   keepBriefOfSilentReply(forkId: string, content: string) {
     const fork = this.requireWritableFork(forkId);
     const { content: text, brief } = takeBrief(content);
     if (text.trim() !== noReply) return false;
-    const newest = this.pathTo(fork.tip_message_id).findLast(
-      (row) => row.fork_id === fork.id && row.role === 'assistant',
-    );
-    if (brief !== null && newest) this.keepBrief(newest.id, brief);
+    if (brief === null) return true;
+    const path = this.pathTo(fork.tip_message_id);
+    const lastUser = path.findLastIndex((row) => row.role === 'user');
+    const thisTurn = path
+      .slice(lastUser + 1)
+      .findLast((row) => row.fork_id === fork.id && row.role === 'assistant');
+    if (thisTurn) {
+      this.keepBrief(thisTurn.id, brief);
+    } else {
+      console.warn(
+        `Dropped the Brief of fork ${fork.id}: its turn ended with no answer to keep it.`,
+      );
+    }
     return true;
   }
 
