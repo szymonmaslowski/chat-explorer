@@ -13,6 +13,8 @@ export interface Lease {
   sessionId: string | null;
   // What the engine sends to the job tools; it stops working when the lease ends.
   toolsToken: string;
+  // The attempt before this one died mid-turn: Claude is told its last turn was cut off.
+  cutOff: boolean;
 }
 
 export interface PendingMessage {

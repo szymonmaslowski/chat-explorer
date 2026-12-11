@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { leaseMs, maxFailedAttempts, RunStore } from '../src/store/runs.js';
+import { shimRunnerId } from '../src/db/rows.js';
 import { createTestStore, seedConversation } from './helpers.js';
 
 function setup() {
@@ -78,6 +79,44 @@ describe('leases', () => {
     const taken = runs.claim(mainForkId, 'runner-b')!;
     expect(taken.attempt).toBe(2);
     expect(() => runs.heartbeat(mainForkId, lease.leaseId)).toThrow('no longer yours');
+  });
+
+  describe('telling Claude its last turn was cut off', () => {
+    it('does when the lease ran out in the middle of a turn', () => {
+      const { runs, ask, clock, mainForkId } = setup();
+      ask('A question');
+      const lease = runs.claim(mainForkId, 'runner-a')!;
+      expect(lease.cutOff).toBe(false);
+      runs.startTurn(mainForkId, lease.leaseId);
+      clock.now += leaseMs + 1;
+      expect(runs.claim(mainForkId, 'runner-b')!.cutOff).toBe(true);
+    });
+
+    it('does not when the lease ran out between turns, after a turn that ended normally', () => {
+      const { runs, ask, clock, mainForkId } = setup();
+      const question = ask('A question');
+      const lease = runs.claim(mainForkId, 'runner-a')!;
+      runs.startTurn(mainForkId, lease.leaseId);
+      runs.finishTurn(mainForkId, lease.leaseId, question.id);
+      clock.now += leaseMs + 1;
+      ask('Another question');
+      expect(runs.claim(mainForkId, 'runner-b')!.cutOff).toBe(false);
+    });
+
+    it('does not for a fork a terminal session answered after a runner was cut off', () => {
+      const { runs, ask, mainForkId } = setup();
+      const question = ask('A question');
+      const lease = runs.claim(mainForkId, 'runner-a')!;
+      runs.startTurn(mainForkId, lease.leaseId);
+      runs.fail(mainForkId, lease.leaseId, 'The runner stopped during the answer.');
+
+      expect(runs.claim(mainForkId, shimRunnerId('shim-a'), 'shim-a')!.cutOff).toBe(true);
+      runs.finishShimTurn(mainForkId, 'shim-a', question.id, 'answer-id');
+      runs.releaseShimFollowUps('shim-a');
+
+      ask('Another question');
+      expect(runs.claim(mainForkId, 'runner-a')!.cutOff).toBe(false);
+    });
   });
 
   it('marks what a dead attempt did as interrupted and stops after too many attempts', () => {

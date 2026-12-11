@@ -101,28 +101,31 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
   );
   const { engine, runs: engineRuns, prompts, calls: engineCalls } = fakeEngine();
   const errors: unknown[] = [];
-  const runner = new Runner({
-    client,
-    engine,
-    config: {
-      path: '/runner/config.json',
-      coding: { enabled: coding, ...defaultCodingLimits, allowedHosts: null, credentials },
-      localBackend: true,
-      autonomousForksPerHour: 5,
-    },
-    diskGuard,
-    memoryGate,
-    runnerId: 'runner-test',
-    toolsUrl: 'http://host.docker.internal:4999/api/tools/mcp',
-    maxParallel: 2,
-    timings: { claimWaitMs: 50, inputWaitMs: 20, heartbeatMs: 1_000, ...timings },
-    onError: (error) => errors.push(error),
-  });
+  const makeRunner = () =>
+    new Runner({
+      client,
+      engine,
+      config: {
+        path: '/runner/config.json',
+        coding: { enabled: coding, ...defaultCodingLimits, allowedHosts: null, credentials },
+        localBackend: true,
+        autonomousForksPerHour: 5,
+      },
+      diskGuard,
+      memoryGate,
+      runnerId: 'runner-test',
+      toolsUrl: 'http://host.docker.internal:4999/api/tools/mcp',
+      maxParallel: 2,
+      timings: { claimWaitMs: 50, inputWaitMs: 20, heartbeatMs: 1_000, ...timings },
+      onError: (error) => errors.push(error),
+    });
+  const runner = makeRunner();
   const messages = () => context.store.readFork(conversation.mainForkId).messages;
   return {
     ...context,
     ...conversation,
     runner,
+    makeRunner,
     engineRuns,
     engineCalls,
     prompts,
@@ -611,5 +614,152 @@ describe('the runner', () => {
     expect(engineRuns[1]!.sent[0]).toMatch(/Do this instead$/);
     expect(messages().at(-1)?.text).toBe('Do this instead');
     await runner.stop();
+  });
+
+  describe('a turn cut off', () => {
+    const turnEnd = {
+      type: 'turn-finished',
+      answer: '',
+      failed: false,
+      contextWindow: null,
+    } as const;
+    const handledUpTo = (context: ReturnType<typeof setup>) =>
+      context.store.snapshot(context.explorationId).forkRuns[0]?.handledUpTo;
+    const userId = (context: ReturnType<typeof setup>, text: string) =>
+      context.messages().find((message) => message.text === text)!.id;
+
+    it('does not count a message sent mid-turn as handled when the first turn ends', async () => {
+      const context = setup({ followUpMs: 60_000 });
+      const { runner, engineRuns, store, explorationId, mainForkId } = context;
+      runner.start();
+      store.submit(explorationId, mainForkId, 'Long question');
+      await until(() => engineRuns[0]?.sent.length === 1);
+      engineRuns[0]!.emit({ type: 'tool', name: 'Bash', summary: 'Running' });
+      store.submit(explorationId, mainForkId, 'Quick one');
+      await until(() => engineRuns[0]!.sent.length === 2);
+
+      engineRuns[0]!.emit({ ...turnEnd, answer: 'First.' });
+      await until(() => handledUpTo(context) === userId(context, 'Long question'));
+      expect(store.snapshot(explorationId).forkRuns[0]!.status).toBe('answering');
+
+      engineRuns[0]!.emit({ type: 'tool', name: 'Bash', summary: 'Running' });
+      engineRuns[0]!.emit({ ...turnEnd, answer: 'Second.' });
+      await until(() => handledUpTo(context) === userId(context, 'Quick one'));
+      await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+      await runner.stop();
+    });
+
+    it('keeps waiting for a follow-up turn that has only printed its init line', async () => {
+      const context = setup({ followUpMs: 80 });
+      const { runner, engineRuns, store, explorationId, mainForkId } = context;
+      runner.start();
+      store.submit(explorationId, mainForkId, 'Long question');
+      await until(() => engineRuns[0]?.sent.length === 1);
+      engineRuns[0]!.emit({ type: 'tool', name: 'Bash', summary: 'Running' });
+      store.submit(explorationId, mainForkId, 'Quick one');
+      await until(() => engineRuns[0]!.sent.length === 2);
+      engineRuns[0]!.emit({ ...turnEnd, answer: 'First.' });
+      await until(() => handledUpTo(context) === userId(context, 'Long question'));
+      engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(handledUpTo(context)).toBe(userId(context, 'Long question'));
+      expect(store.snapshot(explorationId).forkRuns[0]!.status).toBe('answering');
+      await runner.stop();
+    });
+
+    it('counts it as handled when no turn follows, because the first turn took it in', async () => {
+      const context = setup({ followUpMs: 30 });
+      const { runner, engineRuns, store, explorationId, mainForkId } = context;
+      runner.start();
+      store.submit(explorationId, mainForkId, 'Long question');
+      await until(() => engineRuns[0]?.sent.length === 1);
+      engineRuns[0]!.emit({ type: 'tool', name: 'Bash', summary: 'Running' });
+      store.submit(explorationId, mainForkId, 'Quick one');
+      await until(() => engineRuns[0]!.sent.length === 2);
+      engineRuns[0]!.emit({ ...turnEnd, answer: 'Both.' });
+      await until(() => handledUpTo(context) === userId(context, 'Quick one'));
+      await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+      await runner.stop();
+    });
+
+    it('resumes the fork on start after a stop in the middle of a follow-up turn', async () => {
+      const context = setup({ followUpMs: 60_000 });
+      const { runner, makeRunner, engineRuns, store, explorationId, mainForkId } = context;
+      runner.start();
+      store.submit(explorationId, mainForkId, 'Long question');
+      await until(() => engineRuns[0]?.sent.length === 1);
+      engineRuns[0]!.emit({ type: 'tool', name: 'Bash', summary: 'Running' });
+      store.submit(explorationId, mainForkId, 'Quick one');
+      await until(() => engineRuns[0]!.sent.length === 2);
+      engineRuns[0]!.emit({ ...turnEnd, answer: 'First.' });
+      await until(() => handledUpTo(context) === userId(context, 'Long question'));
+      await runner.stop();
+      expect(context.runs.claimable()).toHaveLength(1);
+
+      const restarted = makeRunner();
+      restarted.start();
+      await until(() => engineRuns[1]?.sent.length === 1);
+      expect(engineRuns[1]!.sent[0]).toContain('Your last turn was cut off');
+      expect(engineRuns[1]!.sent[0]).toMatch(/Quick one$/);
+      await restarted.stop();
+    });
+
+    it('resumes a turn the runner stopped in, and answers the cut-off message', async () => {
+      const context = setup();
+      const { runner, makeRunner, engineRuns, store, explorationId, mainForkId, messages } =
+        context;
+      runner.start();
+      store.submit(explorationId, mainForkId, 'Build it');
+      await until(() => engineRuns[0]?.sent.length === 1);
+      expect(engineRuns[0]!.sent[0]).not.toContain('cut off');
+      await runner.stop();
+      expect(handledUpTo(context)).toBeFalsy();
+
+      const restarted = makeRunner();
+      restarted.start();
+      await until(() => engineRuns[1]?.sent.length === 1);
+      expect(engineRuns[1]!.sent[0]).toContain('Your last turn was cut off');
+      expect(engineRuns[1]!.sent[0]).toMatch(/Build it$/);
+      engineRuns[1]!.emit({ ...turnEnd, answer: 'Built.' });
+      await until(() => messages().at(-1)?.text === 'Built.');
+      await until(() => handledUpTo(context) === userId(context, 'Build it'));
+      await restarted.stop();
+    });
+
+    it('does not resume a turn that ended normally', async () => {
+      const context = setup();
+      const { runner, makeRunner, engineRuns, store, explorationId, mainForkId, messages } =
+        context;
+      runner.start();
+      store.submit(explorationId, mainForkId, 'Quick');
+      await until(() => engineRuns[0]?.sent.length === 1);
+      engineRuns[0]!.emit({ ...turnEnd, answer: 'Done.' });
+      await until(() => messages().at(-1)?.text === 'Done.');
+      await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+      await runner.stop();
+      expect(context.runs.claimable()).toEqual([]);
+
+      const restarted = makeRunner();
+      restarted.start();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(engineRuns).toHaveLength(1);
+      await restarted.stop();
+    });
+
+    it('stops resuming after two resumes without a finished turn', async () => {
+      const context = setup();
+      const { runner, engineRuns, store, explorationId, mainForkId } = context;
+      runner.start();
+      store.submit(explorationId, mainForkId, 'Crashes the runner');
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await until(() => engineRuns[attempt]?.sent.length === 1);
+        engineRuns[attempt]!.exit(1, 'cut off');
+        if (attempt < 2) await until(() => engineRuns.length === attempt + 2);
+      }
+      await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'failed');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(engineRuns).toHaveLength(3);
+      await runner.stop();
+    });
   });
 });

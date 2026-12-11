@@ -76,8 +76,8 @@ export class RunnerClient {
     return this.fork(lease, 'turn/start', {});
   }
 
-  finishTurn(lease: Lease, upToMessageId: string) {
-    return this.fork(lease, 'turn/finish', { upToMessageId });
+  finishTurn(lease: Lease, upToMessageId: string, more = false) {
+    return this.fork(lease, 'turn/finish', { upToMessageId, more });
   }
 
   answer(lease: Lease, content: string) {

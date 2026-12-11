@@ -24,6 +24,9 @@ export interface RunnerTimings {
   retryMs: number;
   // How often a coding fork's disk use is measured while it runs.
   diskCheckMs: number;
+  // After a turn ends with messages sent mid-turn, how long to wait for the turn that answers
+  // them to show a sign of life, before taking them as answered within the turn that just ended.
+  followUpMs: number;
 }
 
 export interface RunnerOptions {
@@ -50,7 +53,12 @@ const defaultTimings: RunnerTimings = {
   inputWaitMs: 30_000,
   retryMs: 5_000,
   diskCheckMs: 60_000,
+  followUpMs: 20_000,
 };
+
+// Said to Claude when the attempt before died mid-turn, with the messages it had not answered.
+export const cutOffNotice =
+  'Your last turn was cut off before it finished, for example by a restart. Check git status and your work, then carry on.';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -161,6 +169,12 @@ class ForkWorker {
   private history: string | null = null;
   private recordedSessionId: string | null;
   private newestSentId: string | null = null;
+  // The newest message sent before the open turn showed any sign of life: the turn that ends next
+  // answers up to it. Messages sent later may be answered by a turn that follows.
+  private coveredId: string | null = null;
+  private turnActive = false;
+  private followUpTimer: NodeJS.Timeout | null = null;
+  private cutOffNotice = false;
   private turnOpen = false;
   private lastEventAt = Date.now();
   private idleSince = Date.now();
@@ -188,6 +202,7 @@ class ForkWorker {
     private readonly timings: RunnerTimings,
   ) {
     this.recordedSessionId = lease.sessionId;
+    this.cutOffNotice = lease.cutOff;
   }
 
   async run() {
@@ -246,6 +261,7 @@ class ForkWorker {
       else await this.failAndStop(error instanceof Error ? error.message : String(error));
     } finally {
       if (this.heartbeat) clearInterval(this.heartbeat);
+      this.clearFollowUpTimer();
       if (this.diskChecks) clearInterval(this.diskChecks);
       await this.exited;
       this.releaseMemory?.();
@@ -348,19 +364,29 @@ class ForkWorker {
     if (!this.turnOpen) {
       this.turnOpen = true;
       this.lastEventAt = Date.now();
+      this.turnActive = false;
       await this.options.client.startTurn(this.lease);
     }
     for (const [index, message] of messages.entries()) {
-      const before = index === 0 ? [this.history, others].filter(Boolean) : [];
+      const notice = index === 0 && this.cutOffNotice ? cutOffNotice : null;
+      const before = index === 0 ? [this.history, others, notice].filter(Boolean) : [];
       this.engineRun!.send([...before, message.text].join('\n\n'));
       this.history = null;
+      this.cutOffNotice = false;
       this.newestSentId = message.id;
+      if (!this.turnActive) this.coveredId = message.id;
     }
   }
 
   private async onEvent(event: EngineEvent) {
     const { client } = this.options;
     this.lastEventAt = Date.now();
+    // Claude Code prints `system/init` at the start of every turn, so a follow-up turn shows itself
+    // at once, however slowly its first answer comes. A rate limit means it started too.
+    if (['session', 'text', 'tool', 'usage', 'rate-limited'].includes(event.type)) {
+      this.turnActive = true;
+      this.clearFollowUpTimer();
+    }
     switch (event.type) {
       case 'session':
         if (event.sessionId !== this.recordedSessionId) {
@@ -406,11 +432,41 @@ class ForkWorker {
         }
         const answer = event.answer.trim();
         if (answer && answer !== noReply) await client.answer(this.lease, event.answer);
-        await client.finishTurn(this.lease, this.newestSentId!);
-        this.turnOpen = false;
-        this.idleSince = Date.now();
-        if (this.restartAfterTurn) void this.close();
+        await this.endTurn();
     }
+  }
+
+  // A turn ended. It answered the messages sent before it showed any sign of life. Messages sent
+  // after that may wait for a turn that follows, so they stay unhandled: if the engine is cut off
+  // before that turn ends, they are answered again. If no sign of that turn comes, they were taken
+  // into the turn that just ended.
+  private async endTurn() {
+    const { client } = this.options;
+    this.clearFollowUpTimer();
+    const covered = this.coveredId ?? this.newestSentId!;
+    if (covered !== this.newestSentId) {
+      await client.finishTurn(this.lease, covered, true);
+      this.coveredId = this.newestSentId;
+      this.turnActive = false;
+      this.lastEventAt = Date.now();
+      this.followUpTimer = setTimeout(() => {
+        this.followUpTimer = null;
+        this.report(async () => {
+          if (this.finished || !this.turnOpen || this.turnActive) return;
+          await this.endTurn();
+        });
+      }, this.timings.followUpMs);
+      return;
+    }
+    await client.finishTurn(this.lease, covered);
+    this.turnOpen = false;
+    this.idleSince = Date.now();
+    if (this.restartAfterTurn) void this.close();
+  }
+
+  private clearFollowUpTimer() {
+    if (this.followUpTimer) clearTimeout(this.followUpTimer);
+    this.followUpTimer = null;
   }
 
   private async flushText() {
@@ -448,13 +504,18 @@ class ForkWorker {
       await client.stopped(this.lease, this.newestSentId);
       return;
     }
-    if (this.closing || (!this.turnOpen && result.code === 0)) {
+    if (!this.turnOpen && (this.closing || result.code === 0)) {
       await client.release(this.lease);
       return;
     }
+    // A turn cut off by the runner stopping fails the attempt like a crash, so the fork is claimed
+    // again and resumed.
     await client.fail(
       this.lease,
-      result.error ?? `Claude Code stopped with exit code ${result.code ?? 'unknown'}.`,
+      result.error ??
+        (this.closing
+          ? 'The runner stopped during the answer.'
+          : `Claude Code stopped with exit code ${result.code ?? 'unknown'}.`),
     );
   }
 

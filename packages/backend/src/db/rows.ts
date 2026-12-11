@@ -185,6 +185,7 @@ export interface ForkRunRow {
   tools_token: string | null;
   others_seen_rowid: number | null;
   stop_requested: number;
+  cut_off: number;
   attempt: number;
   failed_attempts: number;
   status: RunStatus;
