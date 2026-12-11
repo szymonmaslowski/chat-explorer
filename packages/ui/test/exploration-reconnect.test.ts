@@ -110,7 +110,7 @@ it('catches up from its own copy after a reconnect, even when a live event comes
   // has asked what it missed while it was away.
   const ready = stream.onReady();
   stream.events['session.status']!(
-    JSON.stringify({ type: 'session.status', status: 'answering', seq: 25 }),
+    JSON.stringify({ type: 'session.status', status: 'working', seq: 25 }),
   );
   await ready;
 

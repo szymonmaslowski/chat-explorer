@@ -111,7 +111,7 @@ describe('change log', () => {
 
     store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
     expect(await changesAfter(request, explorationId, store.latestChangeSeq())).toMatchObject({
-      sessionStatus: 'attached',
+      sessionStatus: 'paused',
     });
   });
 });

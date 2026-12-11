@@ -213,7 +213,7 @@ describe('status from the runner', () => {
     expect(runs.status(explorationId)).toBe('listening');
     ask('A question');
     const lease = runs.claim(mainForkId, 'runner-a')!;
-    expect(runs.status(explorationId)).toBe('answering');
+    expect(runs.status(explorationId)).toBe('working');
     runs.finishTurn(mainForkId, lease.leaseId, runs.pendingInput(mainForkId, lease.leaseId)[0]!.id);
     runs.release(mainForkId, lease.leaseId);
     expect(runs.status(explorationId)).toBe('listening');

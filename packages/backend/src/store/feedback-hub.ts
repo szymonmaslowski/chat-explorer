@@ -12,7 +12,7 @@ interface Waiter {
 // With a runner in use, the attached session is a runner for its chat: it claims forks with
 // leases, and the chat's status without a session follows the runner.
 export interface SessionLeases {
-  status(explorationId: string): 'answering' | 'listening' | 'detached';
+  status(explorationId: string): 'working' | 'listening' | 'detached';
   claimForShim(explorationId: string, shimId: string): string[];
   shimFollowUps(explorationId: string, shimId: string): string[];
 }
@@ -101,10 +101,10 @@ export class FeedbackHub {
       return 'detached';
     }
     if (this.isListening(explorationId)) return 'listening';
-    if (this.store.pendingForks(explorationId).length > 0) return 'answering';
+    if (this.store.pendingForks(explorationId).length > 0) return 'working';
     // It answered and works on before waiting for feedback again.
-    if (this.leases?.shimFollowUps(explorationId, attachment.shimId).length) return 'answering';
-    return 'attached';
+    if (this.leases?.shimFollowUps(explorationId, attachment.shimId).length) return 'working';
+    return 'paused';
   }
 
   refreshStatus(explorationId: string) {

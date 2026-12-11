@@ -123,12 +123,12 @@ export class RunStore {
 
   // How the chat looks from the runner's side: working while one of its forks is answered,
   // listening while a runner is around, detached otherwise.
-  status(explorationId: string): 'answering' | 'listening' | 'detached' {
+  status(explorationId: string): 'working' | 'listening' | 'detached' {
     const answering = this.db.get<{ fork_id: string }>(
       "SELECT fork_id FROM fork_runs WHERE exploration_id = ? AND status = 'answering' LIMIT 1",
       explorationId,
     );
-    if (answering) return 'answering';
+    if (answering) return 'working';
     return this.runnerOnline() ? 'listening' : 'detached';
   }
 

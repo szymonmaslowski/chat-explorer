@@ -9,7 +9,7 @@ export type ForkKind = 'soft' | 'hard';
 export type ForkAwareness = 'aware' | 'separate';
 export type CommentType = 'inline' | 'fork' | 'note';
 export type CommentStatus = 'draft' | 'queued' | 'submitted';
-export type SessionStatus = 'listening' | 'answering' | 'attached' | 'detached';
+export type SessionStatus = 'listening' | 'working' | 'paused' | 'detached';
 
 export interface Exploration {
   id: string;

@@ -152,7 +152,7 @@ describe('MCP shim', () => {
     expect(map.forks).toMatchObject([{ summary: 'Forks explained', awaitingAnswer: false }]);
     const { value: list } = await call('list_explorations');
     expect(list).toMatchObject([
-      { id: started.explorationId, title: 'Forks', sessionStatus: 'attached' },
+      { id: started.explorationId, title: 'Forks', sessionStatus: 'paused' },
     ]);
   });
 

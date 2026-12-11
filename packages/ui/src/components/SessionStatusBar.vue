@@ -32,17 +32,10 @@ const runState = computed<RunState | null>(() => {
   return props.run.status === 'idle' && props.run.awaitingAnswer ? 'waiting' : props.run.status;
 });
 
-const labels: Record<SessionStatus, string> = {
-  listening: 'listening',
-  answering: 'working',
-  attached: 'paused',
-  detached: 'detached',
-};
-
 const explanations: Record<SessionStatus, string> = {
   listening: 'Claude is listening',
-  answering: 'Claude is answering',
-  attached: 'A session is attached, but Claude is not listening',
+  working: 'Claude is answering',
+  paused: 'A session is attached, but Claude is not listening',
   detached: 'No session attached; one starts when you submit',
 };
 
@@ -50,13 +43,13 @@ const explanations: Record<SessionStatus, string> = {
 // paused terminal with messages queued gets a box above the reply box.
 const label = computed(() => {
   if (!props.connected) return 'reconnecting…';
-  return runState.value ? runLabels[runState.value] : labels[props.status];
+  return runState.value ? runLabels[runState.value] : props.status;
 });
 const title = computed(() => {
   if (props.connected && runState.value) return runExplanations[runState.value];
   const explanation = props.connected ? explanations[props.status] : 'Reconnecting to the daemon';
   const command = `run /explore-chat ${props.explorationId} in Claude Code`;
-  return props.status === 'listening' || props.status === 'answering'
+  return props.status === 'listening' || props.status === 'working'
     ? explanation
     : `${explanation}. Or ${command}.`;
 });
