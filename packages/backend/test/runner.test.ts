@@ -649,6 +649,24 @@ describe('the runner', () => {
       await runner.stop();
     });
 
+    it('keeps waiting for a follow-up turn that has only printed its init line', async () => {
+      const context = setup({ followUpMs: 80 });
+      const { runner, engineRuns, store, explorationId, mainForkId } = context;
+      runner.start();
+      store.submit(explorationId, mainForkId, 'Long question');
+      await until(() => engineRuns[0]?.sent.length === 1);
+      engineRuns[0]!.emit({ type: 'tool', name: 'Bash', summary: 'Running' });
+      store.submit(explorationId, mainForkId, 'Quick one');
+      await until(() => engineRuns[0]!.sent.length === 2);
+      engineRuns[0]!.emit({ ...turnEnd, answer: 'First.' });
+      await until(() => handledUpTo(context) === userId(context, 'Long question'));
+      engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(handledUpTo(context)).toBe(userId(context, 'Long question'));
+      expect(store.snapshot(explorationId).forkRuns[0]!.status).toBe('answering');
+      await runner.stop();
+    });
+
     it('counts it as handled when no turn follows, because the first turn took it in', async () => {
       const context = setup({ followUpMs: 30 });
       const { runner, engineRuns, store, explorationId, mainForkId } = context;
@@ -681,7 +699,7 @@ describe('the runner', () => {
       const restarted = makeRunner();
       restarted.start();
       await until(() => engineRuns[1]?.sent.length === 1);
-      expect(engineRuns[1]!.sent[0]).toContain('cut off your last turn');
+      expect(engineRuns[1]!.sent[0]).toContain('Your last turn was cut off');
       expect(engineRuns[1]!.sent[0]).toMatch(/Quick one$/);
       await restarted.stop();
     });
@@ -700,7 +718,7 @@ describe('the runner', () => {
       const restarted = makeRunner();
       restarted.start();
       await until(() => engineRuns[1]?.sent.length === 1);
-      expect(engineRuns[1]!.sent[0]).toContain('cut off your last turn');
+      expect(engineRuns[1]!.sent[0]).toContain('Your last turn was cut off');
       expect(engineRuns[1]!.sent[0]).toMatch(/Build it$/);
       engineRuns[1]!.emit({ ...turnEnd, answer: 'Built.' });
       await until(() => messages().at(-1)?.text === 'Built.');

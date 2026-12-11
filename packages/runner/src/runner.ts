@@ -58,7 +58,7 @@ const defaultTimings: RunnerTimings = {
 
 // Said to Claude when the attempt before died mid-turn, with the messages it had not answered.
 export const cutOffNotice =
-  'The runner restarted and cut off your last turn. Check git status and your work, then carry on.';
+  'Your last turn was cut off before it finished, for example by a restart. Check git status and your work, then carry on.';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -381,7 +381,9 @@ class ForkWorker {
   private async onEvent(event: EngineEvent) {
     const { client } = this.options;
     this.lastEventAt = Date.now();
-    if (event.type === 'text' || event.type === 'tool' || event.type === 'usage') {
+    // Claude Code prints `system/init` at the start of every turn, so a follow-up turn shows itself
+    // at once, however slowly its first answer comes. A rate limit means it started too.
+    if (['session', 'text', 'tool', 'usage', 'rate-limited'].includes(event.type)) {
       this.turnActive = true;
       this.clearFollowUpTimer();
     }

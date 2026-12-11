@@ -176,7 +176,10 @@ export class RunStore {
         failedAttempts += 1;
         this.interrupt(row);
       }
-      const cutOff = died || row.cut_off === 1;
+      // A lease that ran out while idle belongs to a turn that ended normally, and a terminal
+      // session's lease is not a runner cut off mid-turn.
+      const cutOff =
+        (died && row.status !== 'idle' && !isShimRunnerId(row.runner_id)) || row.cut_off === 1;
       if (failedAttempts >= maxFailedAttempts) {
         this.update(forkId, {
           ...noLease,
@@ -584,7 +587,12 @@ export class RunStore {
   finishShimTurn(forkId: string, shimId: string, upToMessageId: string, answerId: string) {
     const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
     if (!row?.lease_id || row.runner_id !== shimRunnerId(shimId)) return;
-    this.update(forkId, { input_cursor: upToMessageId, failed_attempts: 0, status: 'answering' });
+    this.update(forkId, {
+      input_cursor: upToMessageId,
+      failed_attempts: 0,
+      cut_off: 0,
+      status: 'answering',
+    });
     this.followUps.set(forkId, { answerId, lastStepAt: this.now() });
     this.publishRun(forkId);
   }
@@ -629,7 +637,7 @@ export class RunStore {
     this.followUps.delete(forkId);
     const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
     if (!row || !isShimRunnerId(row.runner_id)) return;
-    this.update(forkId, { ...noLease, status: 'idle', status_detail: null });
+    this.update(forkId, { ...noLease, cut_off: 0, status: 'idle', status_detail: null });
     this.publishRun(forkId);
   }
 
@@ -648,8 +656,8 @@ export class RunStore {
 
   private hasUnanswered(forkId: string) {
     return (
-      this.db.get<unknown>(
-        `SELECT 1 FROM messages JOIN forks ON forks.id = messages.fork_id
+      this.db.get<{ found: number }>(
+        `SELECT 1 AS found FROM messages JOIN forks ON forks.id = messages.fork_id
          LEFT JOIN fork_runs ON fork_runs.fork_id = forks.id
          WHERE forks.id = ? AND messages.role = 'user' AND messages.rowid > ${unansweredAfter}`,
         forkId,
