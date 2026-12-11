@@ -189,6 +189,8 @@ const quoteBlock = (quote: string) =>
     .split('\n')
     .map((line) => `> ${line}`)
     .join('\n');
+// So the engine can tell a comment another fork drafted from one the user wrote.
+export const draftedByLine = (forkId: string) => `Drafted by the fork ${forkId}.`;
 // A general comment quotes nothing, so it is only its text.
 const quotedText = (quote: string, text: string, separator: string) =>
   quote ? `${quoteBlock(quote)}${separator}${text}` : text;
@@ -2104,7 +2106,9 @@ export class ChatStore {
     const taggedComments = (comments.length > 1 ? this.inTextOrder(comments) : comments).map(
       (comment) =>
         [
-          `${commentTag(comment.id)}\n${quotedText(comment.quote, comment.body, '\n')}`,
+          commentTag(comment.id),
+          comment.drafted_by_fork_id && draftedByLine(comment.drafted_by_fork_id),
+          quotedText(comment.quote, comment.body, '\n'),
           attachedFiles(this.commentFiles(comment.id)),
         ]
           .filter(Boolean)

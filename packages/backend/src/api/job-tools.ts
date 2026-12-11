@@ -121,7 +121,7 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
       'draft_comment',
       {
         description:
-          "Draft a comment in another fork of this chat, for the user to read, edit and send there. You can't send it: it stays a draft until the user does. Use it when something you found belongs in another fork's conversation.",
+          "Draft a comment in another fork of this chat, for the user to read, edit and send there. You can't send it: it stays a draft until the user does. Use it when something you found belongs in another fork's conversation. It returns the comment id: the page shows it on the comment, and the comment's [c:<commentId>] tag carries the same id once the user sends it.",
         inputSchema: {
           forkId: z.string(),
           text: z.string().min(1),
