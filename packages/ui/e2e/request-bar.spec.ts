@@ -2,8 +2,9 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { fakeRunner, newChat } from './coordinator-helpers';
 import { test } from './helpers';
 
-// A message taller than the screen, with Claude's card waiting after it.
-async function longChatWithCard(request: APIRequestContext) {
+// A message taller than the screen, with Claude's cards waiting after it: one per turn, since
+// requests of one turn share a card.
+async function longChatWithCard(request: APIRequestContext, cards = 1) {
   const paragraphs = Array.from({ length: 60 }, (_, index) => `Paragraph ${index + 1}.`);
   const { explorationId, mainForkId } = await newChat(request, paragraphs.join('\n\n'));
   await request.patch(`/api/forks/${mainForkId}/coordination`, { data: { coordination: true } });
@@ -14,7 +15,18 @@ async function longChatWithCard(request: APIRequestContext) {
     waitMs: 5_000,
   });
   await runner.call(`forks/${mainForkId}/input`, { leaseId: lease.leaseId });
-  await runner.tool(lease.toolsToken, 'request_fork', { title: 'Research', brief: 'Look it up.' });
+  for (let card = 1; card <= cards; card++) {
+    if (card > 1) {
+      await runner.call(`forks/${mainForkId}/answer`, {
+        leaseId: lease.leaseId,
+        content: `Answer ${card - 1}.`,
+      });
+    }
+    await runner.tool(lease.toolsToken, 'request_fork', {
+      title: `Research ${card}`,
+      brief: 'Look it up.',
+    });
+  }
   return { explorationId, mainForkId };
 }
 
@@ -46,6 +58,34 @@ test('shows the waiting bar only while the cards are out of view', async ({ page
   await bar.getByRole('button', { name: '1 request waiting' }).click();
   await expect(card).toBeInViewport();
   await expect(bar).toHaveCount(0);
+});
+
+test('shows the waiting bar until every waiting card is in view', async ({ page, request }) => {
+  const { explorationId, mainForkId } = await longChatWithCard(request, 2);
+  await open(page, explorationId, mainForkId);
+  const cards = page.locator('.request-card.waiting');
+  await expect(cards).toHaveCount(2);
+  const bar = page.locator('.request-bar');
+
+  // The first card on screen, the second just under the top of the reply box.
+  await page.evaluate(() => {
+    const second = document.querySelectorAll<HTMLElement>('.request-card.waiting')[1]!;
+    const replyTop = document.querySelector('[data-dock] .reply-bar')!.getBoundingClientRect().top;
+    window.scrollBy(0, second.getBoundingClientRect().top - replyTop - 5);
+  });
+  await expect(cards.first()).toBeInViewport();
+  await expect(bar).toContainText('2 requests waiting');
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(bar).toHaveCount(0);
+  const second = cards.nth(1);
+  await second.getByRole('button', { name: 'Reject' }).click();
+  await second.getByRole('button', { name: 'Sure?' }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(bar).toHaveCount(0);
+
+  await scrollToTop(page);
+  await expect(bar).toContainText('1 request waiting');
 });
 
 test('keeps the waiting bar low', async ({ page, request }) => {
