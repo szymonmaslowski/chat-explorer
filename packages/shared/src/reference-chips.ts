@@ -1,5 +1,5 @@
-import type { MarkdownIt, Token } from 'markdown-it';
-import type { StateCore } from 'markdown-it';
+import MarkdownIt from 'markdown-it';
+import type { MarkdownIt as MarkdownRenderer, StateCore, Token } from 'markdown-it';
 import {
   findReferences,
   referenceLabel,
@@ -16,13 +16,60 @@ declare module 'markdown-it' {
   }
 }
 
+const { escapeHtml } = new MarkdownIt().utils;
+
+// The id and the title a chip shows, as an inserted element: anchors, copies and reading aloud
+// leave it out.
+function labelHtml(reference: Reference, target: ReferenceTarget) {
+  return (
+    `<span class="ref-label" ${insertedAttribute} aria-hidden="true">` +
+    `<span class="ref-id">${escapeHtml(reference.id)}</span>` +
+    (target.title ? `<span class="ref-title">${escapeHtml(target.title)}</span>` : '') +
+    `</span>`
+  );
+}
+
+// The one place that writes a chip. `source` is the text as it was written: the chip keeps it,
+// hidden. With `link` off the chip is a span, for a place that is already a button or a link.
+export function chipHtml(
+  reference: Reference,
+  target: ReferenceTarget,
+  source: string,
+  link = true,
+) {
+  const label = referenceLabel(reference.id, target.title);
+  const tag = link ? 'a' : 'span';
+  return (
+    `<${tag} class="ref-chip${target.muted ? ' ref-muted' : ''}"` +
+    (link ? ` href="${escapeHtml(target.href)}"` : '') +
+    ` data-ref-kind="${reference.kind}" data-ref-id="${escapeHtml(reference.id)}"` +
+    ` data-title="${escapeHtml(target.title)}" title="${escapeHtml(label)}"` +
+    ` aria-label="${escapeHtml(label)}">` +
+    `<span class="ref-source">${escapeHtml(source)}</span>` +
+    labelHtml(reference, target) +
+    `</${tag}>`
+  );
+}
+
+// Plain text, escaped, with its references as chips: for a text that is not markdown.
+export function linkedTextHtml(text: string, lookup: ReferenceLookup, link = true) {
+  let html = '';
+  let position = 0;
+  for (const match of findReferences(text)) {
+    const target = lookup(match);
+    if (!target) continue;
+    html += escapeHtml(text.slice(position, match.start));
+    html += chipHtml(match, target, text.slice(match.start, match.end), link);
+    position = match.end;
+  }
+  return html + escapeHtml(text.slice(position));
+}
+
 // A reference in text becomes a chip: a link with the id and the title. The chip keeps the text
 // as it was written, hidden, as the link's own text, so what a comment quotes, and what is
 // copied, is the written text. The label that shows is an inserted element, which anchors and
 // reading aloud leave out: a title that changes cannot move where a comment sits.
-export function referenceChips(markdown: MarkdownIt) {
-  const { escapeHtml } = markdown.utils;
-
+export function referenceChips(markdown: MarkdownRenderer) {
   function chip(
     state: StateCore,
     source: string,
@@ -33,17 +80,6 @@ export function referenceChips(markdown: MarkdownIt) {
     token.content = source;
     token.meta = { reference, target };
     return token;
-  }
-
-  // The id and the title a chip shows, as an inserted element: anchors, copies and reading aloud
-  // leave it out.
-  function labelHtml(reference: Reference, target: ReferenceTarget) {
-    return (
-      `<span class="ref-label" ${insertedAttribute} aria-hidden="true">` +
-      `<span class="ref-id">${escapeHtml(reference.id)}</span>` +
-      (target.title ? `<span class="ref-title">${escapeHtml(target.title)}</span>` : '') +
-      `</span>`
-    );
   }
 
   function convertLink(
@@ -131,14 +167,6 @@ export function referenceChips(markdown: MarkdownIt) {
   markdown.renderer.rules.reference_chip = (tokens, index) => {
     const token = tokens[index]!;
     const { reference, target } = token.meta as { reference: Reference; target: ReferenceTarget };
-    const label = referenceLabel(reference.id, target.title);
-    return (
-      `<a class="ref-chip${target.muted ? ' ref-muted' : ''}" href="${escapeHtml(target.href)}" data-ref-kind="${reference.kind}"` +
-      ` data-ref-id="${escapeHtml(reference.id)}" data-title="${escapeHtml(target.title)}"` +
-      ` title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">` +
-      `<span class="ref-source">${escapeHtml(token.content)}</span>` +
-      labelHtml(reference, target) +
-      `</a>`
-    );
+    return chipHtml(reference, target, token.content);
   };
 }

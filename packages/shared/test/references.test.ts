@@ -1,5 +1,6 @@
 import { parseHTML } from 'linkedom';
 import { describe, expect, it } from 'vitest';
+import { linkedTextHtml } from '@chat-explorer/shared/reference-chips.js';
 import { speechBlocks } from '@chat-explorer/shared/speech-blocks.js';
 import { renderComment, renderMarkdown } from '@chat-explorer/shared/markdown.js';
 import {
@@ -225,5 +226,35 @@ describe('chips and reading aloud', () => {
     const { document } = parseHTML(`<!doctype html><html><body>${html}</body></html>`);
     const [block] = speechBlocks(document.body).map((spoken) => spoken.block);
     expect(block).toEqual({ kind: 'text', text: 'See Plan: chips <b> and Memory.' });
+  });
+});
+
+describe('one writer for every chip', () => {
+  const chipsOf = (html: string) => html.match(/<a class="ref-chip.*?<\/a>/g) ?? [];
+
+  it('writes the same chip in markdown and in plain text', () => {
+    const markdown = renderMarkdown(`See ${fork} now`, undefined, undefined, lookup);
+    const plain = linkedTextHtml(`See ${fork} now`, lookup);
+    expect(chipsOf(plain)).toEqual(chipsOf(markdown));
+    expect(chipsOf(plain)).toHaveLength(1);
+  });
+
+  it('writes a span with no link where the chip is inside a button or a link', () => {
+    const html = linkedTextHtml(fork, lookup, false);
+    expect(html).toMatch(/^<span class="ref-chip"/);
+    expect(html).not.toContain('href');
+    expect(html).toContain('<span class="ref-source">fork_em2ejp6bd4</span>');
+  });
+
+  it('escapes the text around a chip and the title in it', () => {
+    const html = linkedTextHtml(`<img src=x onerror=alert(1)> ${fork} & more`, lookup);
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt; <a class="ref-chip"');
+    expect(html).toContain('Plan: chips &lt;b&gt;');
+    expect(html).toContain('</a> &amp; more');
+  });
+
+  it('leaves text that names nothing the page knows as escaped text', () => {
+    expect(linkedTextHtml('fork_zzzzzzzzzz <b>', lookup)).toBe('fork_zzzzzzzzzz &lt;b&gt;');
   });
 });
