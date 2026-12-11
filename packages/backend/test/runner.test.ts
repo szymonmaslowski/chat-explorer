@@ -93,6 +93,12 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
   const { diskGuard, memoryGate, credentials = [] } = extras;
   const context = createTestApp();
   const conversation = seedConversation(context.store);
+  // A fork with a fresh Brief, so no request for one is added to the turns these tests read.
+  context.database.run(
+    'INSERT INTO message_briefs (message_id, text, created_at) VALUES (?, ?, 0)',
+    conversation.answer.id,
+    'The seeded conversation.',
+  );
   const client = new RunnerClient('http://127.0.0.1:4999', testMachineToken, async (url, init) =>
     context.app.request(url, {
       ...init,

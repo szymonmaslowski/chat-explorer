@@ -339,6 +339,13 @@ export class RunStore {
     return message;
   }
 
+  // The reply that ends a turn. A "[no reply]" posts nothing, though a Brief it carries is kept.
+  finalAnswer(forkId: string, leaseId: string, content: string) {
+    this.requireLease(forkId, leaseId);
+    if (this.chats.keepBriefOfSilentReply(forkId, content)) return null;
+    return this.answer(forkId, leaseId, content);
+  }
+
   // Steps after an answer posted mid-turn, or after a fork made at the message, belong below it.
   private anchorStep(forkId: string, leaseId: string, reported: string) {
     let anchor = this.stepAnchors.get(forkId);

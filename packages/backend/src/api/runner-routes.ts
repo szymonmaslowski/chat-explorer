@@ -184,7 +184,11 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     // next message.
     const news =
       input.messages.length > 0
-        ? [runs.othersUpdate(forkId, leaseId), options.requests.takeOutcomes(forkId)]
+        ? [
+            runs.othersUpdate(forkId, leaseId),
+            options.requests.takeOutcomes(forkId),
+            store.briefRequest(forkId),
+          ]
         : [];
     const others = news.filter((part) => part !== null).join('\n\n') || null;
     return context.json<RunInput>({ ...input, others, restart, coding, model, network });
@@ -218,7 +222,8 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
 
   app.post('/api/runner/forks/:forkId/answer', async (context) => {
     const { leaseId, content } = answerBody.parse(await context.req.json());
-    return context.json(runs.answer(context.req.param('forkId'), leaseId, content), 201);
+    const answered = runs.finalAnswer(context.req.param('forkId'), leaseId, content);
+    return answered ? context.json(answered, 201) : context.json({ posted: false });
   });
 
   app.post('/api/runner/forks/:forkId/activity', async (context) => {

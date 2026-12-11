@@ -539,4 +539,18 @@ export const migrations = [
     covers_message_id TEXT
   );
   `,
+  `
+  -- Every Brief Claude wrote, kept with the reply it came in, so a fork made from an old message
+  -- still finds the Brief of that time. A fork's Brief is the newest one among its own messages.
+  -- The Briefs written with the old tool move over, kept with the message they covered.
+  CREATE TABLE message_briefs (
+    message_id TEXT PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  INSERT OR IGNORE INTO message_briefs (message_id, text, created_at)
+    SELECT covers_message_id, text, updated_at FROM fork_briefs
+    WHERE covers_message_id IN (SELECT id FROM messages);
+  DROP TABLE fork_briefs;
+  `,
 ];
