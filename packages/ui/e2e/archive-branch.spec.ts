@@ -34,7 +34,15 @@ test('archiving one fork keeps the forks above and below it, and the graph keeps
   // The fork below stays open for replies.
   await page.goto(`/e/${explorationId}/f/${bottom.id}`);
   await expect(page.getByPlaceholder('Reply to Claude')).toBeVisible();
-  await expect(page.locator('.archived-label')).toHaveCount(0);
+  await expect(page.getByRole('img', { name: 'Archived' })).toHaveCount(0);
+  // An archived fork grows no new forks, even from its messages shown in the fork below it.
+  const answer = (text: string) => page.locator('.message.assistant', { hasText: text });
+  await expect(
+    answer('Answer to Middle').getByRole('button', { name: 'Fork from here' }),
+  ).toHaveCount(0);
+  await expect(
+    answer('Answer to Bottom').getByRole('button', { name: 'Fork from here' }),
+  ).toBeVisible();
 
   // The live graph keeps the archived middle fork, so the bottom one still hangs from Main.
   await page.evaluate(

@@ -509,6 +509,7 @@ Nothing typed is lost when the page closes, which iOS does to a home-screen app 
 **Archive fork** under a fork's title sets `forks.archived_at` (`POST /api/forks/:id/archive`, `/unarchive`). It covers only that fork: the forks above and below it keep their own state.
 
 - An archived fork is read only: submits and new comments fail with `archived`. Drafts can still be saved, so text typed just before archiving comes back on restore.
+- An archived fork grows no new forks, even from its messages that show in a live fork below it. A fork comment on such a message, or **Fork from here** under it, is refused with `archived`. A fork asked for before the archiving, already queued, is still made.
 - The main fork cannot be archived; archiving the chat does that. A fork with a queued message cannot be archived until the message is answered or cancelled.
 - Its "↳ Fork" link under the parent's message goes, and the map hides it unless **Show archived forks** is ticked. The map ticks it by itself when opened from an archived fork. The chat list's fork count leaves archived forks out.
 - The graph never cuts a branch. The live view keeps an archived fork that sits above a live one, and the archived view keeps the live forks above an archived one. Those kept forks show in their own state. The board shows each fork by its own state only.

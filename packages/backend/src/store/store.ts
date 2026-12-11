@@ -1108,6 +1108,7 @@ export class ChatStore {
     if (existing) return toComment(existing);
     const viewFork = this.requireWritableFork(input.viewForkId, explorationId);
     this.requireShownIn(viewFork, input.messageId);
+    if (input.type === 'fork') this.requireForkableMessage(input.messageId);
     if (!input.body.trim() && input.editBody === undefined) {
       throw new StoreError('invalid', 'A comment needs a body.');
     }
@@ -1221,6 +1222,7 @@ export class ChatStore {
       throw new StoreError('invalid', 'A comment body cannot be empty.');
     }
     if (changes.noteGroupId) this.requireNoteGroupRow(changes.noteGroupId, row.exploration_id);
+    if (changes.type === 'fork') this.requireForkableMessage(row.message_id);
     const leavesGroup = changes.type === 'note';
     const groupChanges = leavesGroup ? this.forkGroupChangesWithout(row) : new Map();
     const currentFileIds = this.commentFiles(commentId).map((file) => file.id);
@@ -1402,6 +1404,7 @@ export class ChatStore {
     if (drafts.some((draft) => draft.edit_body !== null)) {
       throw new StoreError('invalid', 'Save or cancel the comments being edited first.');
     }
+    this.requireForkableDrafts(drafts);
     const noteDrafts = drafts.filter((draft) => draft.type === 'note');
     const claudeDrafts = drafts.filter((draft) => draft.type !== 'note');
     // Note comments alone ask nothing of Claude, so their submission is done at once. It is still
@@ -1465,6 +1468,7 @@ export class ChatStore {
     if (comments.some((comment) => comment.edit_body !== null)) {
       throw new StoreError('invalid', 'Save or cancel the comment being edited first.');
     }
+    this.requireForkableDrafts(comments);
     const id = options.id ?? newId();
     const forkId = draft.view_fork_id;
     this.db.transaction(() => {
@@ -3203,6 +3207,27 @@ export class ChatStore {
       throw new StoreError('not_found', `Exploration ${explorationId} does not exist.`);
     }
     return row;
+  }
+
+  // A new fork hangs from the fork its base message belongs to. That fork can be an archived one
+  // above the fork in view, and an archived fork grows no new forks.
+  private requireForkableMessage(messageId: string) {
+    const message = this.requireMessageRow(messageId);
+    this.requireWritableFork(message.fork_id);
+    return message;
+  }
+
+  // Checked when the fork is asked for, not when it is made: a fork queued before its parent was
+  // archived is still made, so delivery never stops on it.
+  private requireForkableDrafts(drafts: CommentRow[]) {
+    const groups = new Map<string, CommentRow[]>();
+    for (const draft of drafts.filter(startsAFork)) {
+      const key = draft.fork_group_id ?? draft.id;
+      groups.set(key, [...(groups.get(key) ?? []), draft]);
+    }
+    for (const members of groups.values()) {
+      this.requireForkableMessage(this.inTextOrder(members).at(-1)!.message_id);
+    }
   }
 
   // A fork is read only while it is archived. The forks above and below it keep their own state.

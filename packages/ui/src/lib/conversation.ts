@@ -31,6 +31,16 @@ export function forkLineage(fork: Fork, forks: Map<string, Fork>) {
   return lineage;
 }
 
+// A new fork hangs from the fork its base message belongs to, and an archived fork grows no new
+// forks, even when its messages show in a live fork below it.
+export function forkableFrom(
+  messageId: string,
+  state: Pick<ExplorationState, 'messages' | 'forks'>,
+) {
+  const forkId = state.messages.get(messageId)?.forkId;
+  return forkId !== undefined && state.forks.get(forkId)?.archivedAt === null;
+}
+
 export const commentLink = (comment: Comment) =>
   `/e/${comment.explorationId}/f/${comment.viewForkId}#c-${comment.id}`;
 

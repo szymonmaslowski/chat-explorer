@@ -37,6 +37,7 @@ import { useStickyHeaderHeight } from '../composables/useStickyHeaderHeight';
 import {
   answeredPartLookup,
   sentMessageComment,
+  forkableFrom,
   forkPath,
   forkTitle,
   mainFork,
@@ -584,7 +585,7 @@ watch(
             :shared="ownStart !== -1 && pathIndex.get(message.id)! < ownStart"
             :is-new="newIds.has(message.id)"
             :answered-part="answeredPart"
-            :forkable="!archived"
+            :forkable="!archived && forkableFrom(message.id, state)"
             :splittable="splittable(message, pathIndex.get(message.id)!)"
             :answer-index="answerIndexes.get(message.id) ?? null"
             @mark-unread="markUnread(message.id)"

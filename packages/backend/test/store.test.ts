@@ -750,12 +750,58 @@ describe('archiving a fork', () => {
     store.submit(explorationId, child.id, 'Child goes on');
   });
 
-  it('archives a fork whose child has a queued message', () => {
+  it('archives a fork whose child has a queued message, and still delivers it', () => {
     const { store, explorationId, mainForkId } = setup();
     const child = forkFrom(store, explorationId, mainForkId, 'Child');
     const grandchild = forkFrom(store, explorationId, child.id, 'Grandchild');
-    store.submit(explorationId, grandchild.id, 'Still waiting');
+    const waiting = store.submit(explorationId, grandchild.id, 'Still waiting');
     expect(store.archiveFork(child.id).archivedAt).not.toBeNull();
+    store.deliverQueued(explorationId);
+    expect(store.queuedSubmissions(explorationId).map((each) => each.id)).not.toContain(waiting.id);
+  });
+
+  it('grows no new fork from an archived fork, even from a live fork below it', () => {
+    const { store, explorationId, mainForkId } = setup();
+    const child = forkFrom(store, explorationId, mainForkId, 'Child');
+    const grandchild = forkFrom(store, explorationId, child.id, 'Grandchild');
+    const childMessage = store
+      .readFork(grandchild.id)
+      .messages.find((message) => message.forkId === child.id)!;
+    const queued = draft(store, explorationId, {
+      messageId: childMessage.id,
+      viewForkId: grandchild.id,
+      body: 'Asked before archiving',
+      type: 'fork',
+    });
+    store.forkNow(queued.id);
+    const later = draft(store, explorationId, {
+      messageId: childMessage.id,
+      viewForkId: grandchild.id,
+      body: 'Drafted before archiving',
+      type: 'fork',
+    });
+    store.archiveFork(child.id);
+
+    const fromArchived = { messageId: childMessage.id, viewForkId: grandchild.id, body: 'x' };
+    expect(() => draft(store, explorationId, { ...fromArchived, type: 'fork' })).toThrow(
+      expect.objectContaining({ code: 'archived' }),
+    );
+    const inline = draft(store, explorationId, fromArchived);
+    expect(() => store.updateComment(inline.id, { type: 'fork' })).toThrow(
+      expect.objectContaining({ code: 'archived' }),
+    );
+    expect(() => store.forkNow(later.id)).toThrow(expect.objectContaining({ code: 'archived' }));
+    store.updateComment(inline.id, { selected: false });
+    expect(() => store.submit(explorationId, grandchild.id, '')).toThrow(
+      expect.objectContaining({ code: 'archived' }),
+    );
+    // The fork asked for before archiving is still made, so delivery goes on.
+    store.deliverQueued(explorationId);
+    expect(store.queuedSubmissions(explorationId)).toEqual([]);
+    const fromChild = store
+      .snapshot(explorationId)
+      .forks.filter((fork) => fork.parentForkId === child.id && fork.id !== grandchild.id);
+    expect(fromChild.map((fork) => fork.originCommentId)).toEqual([queued.id]);
   });
 
   it('refuses the main fork and a fork with a queued message', () => {
