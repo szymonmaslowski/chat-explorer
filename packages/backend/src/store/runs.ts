@@ -275,14 +275,11 @@ export class RunStore {
   // The runner stopped the turn: the messages it had count as handled, without an answer, and
   // the fork is free again.
   stopped(forkId: string, leaseId: string, upToMessageId: string | null) {
-    const row = this.requireLease(forkId, leaseId);
-    // A fork stopped while it waited for memory never handed its messages to an engine. They count
-    // as handled all the same, or the fork would be claimed again for them.
-    const handled =
-      upToMessageId ??
-      (row.status === 'waiting_memory'
-        ? (this.pendingInput(forkId, leaseId).at(-1)?.id ?? null)
-        : null);
+    this.requireLease(forkId, leaseId);
+    // A fork stopped before its engine had its messages, such as while it waited for memory or for
+    // a credential, never handed them over. They count as handled all the same, or the fork would
+    // be claimed again for them.
+    const handled = upToMessageId ?? this.pendingInput(forkId, leaseId).at(-1)?.id ?? null;
     this.update(forkId, {
       ...noLease,
       ...(handled ? { input_cursor: handled } : {}),

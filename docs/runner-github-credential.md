@@ -89,7 +89,7 @@ Then restart the daemon, so the runner reads the config again. Wait until no for
 launchctl kickstart -k gui/$(id -u)/local.chat-explorer.daemon
 ```
 
-The runner fetches the App's first token as it starts. If GitHub refuses it, the daemon's log says why, and a fork that uses the App fails with the same reason.
+The runner fetches the App's first token as it starts, then a fresh one every 30 minutes. If GitHub can't be reached, as when the Mac wakes before its network does, the runner tries again after 15 seconds, then waits longer each time, up to 5 minutes. A fork that starts without a usable token asks for one first, and waits up to 30 seconds. If GitHub refuses the token, or the key can't be read, the daemon's log says why, and a fork that uses the App fails with the same reason, until the config is fixed.
 
 ## 4. Require your approval first
 
