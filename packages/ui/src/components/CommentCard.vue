@@ -4,7 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAutosave } from '../composables/useAutosave';
 import { useExpandedArea } from '../composables/useExpandedArea';
 import { useRouter } from 'vue-router';
-import { isSentMessageComment } from '../lib/conversation';
+import { forkableFrom, isSentMessageComment } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
 import { insertAtCursor } from '../lib/insert-text';
 import { sortedGroups } from '../lib/notes';
@@ -227,6 +227,11 @@ const parentForkId = computed(
   () => openExploration(props.comment.explorationId).messages.get(props.comment.messageId)?.forkId,
 );
 const isGeneral = computed(() => props.comment.quote === '');
+const forkable = computed(
+  () =>
+    props.comment.type === 'fork' ||
+    forkableFrom(props.comment.messageId, openExploration(props.comment.explorationId)),
+);
 const firstNoteGroupId = () =>
   sortedGroups(openExploration(props.comment.explorationId).noteGroups)[0]?.id ?? null;
 function toggleType(target: 'fork' | 'note') {
@@ -299,7 +304,7 @@ function onEditorKeydown(event: KeyboardEvent) {
       />
       <div class="edit-actions">
         <div class="tools">
-          <CommentTypePicker v-if="!grouped" v-model="editedType" />
+          <CommentTypePicker v-if="!grouped" v-model="editedType" :forkable="forkable" />
           <AttachButton @files="editedFiles.add" />
           <DictationButton :hint="comment.quote" @text="insertDictation" />
           <ExpandButton v-model="expanded" />
@@ -415,7 +420,7 @@ function onEditorKeydown(event: KeyboardEvent) {
         <template v-if="isDraft">
           <ListenButton :text="comment.body" />
           <button
-            v-if="(comment.type !== 'note' || isGeneral) && !grouped"
+            v-if="(comment.type !== 'note' || isGeneral) && !grouped && forkable"
             type="button"
             class="type-toggle fork"
             :aria-pressed="comment.type === 'fork'"

@@ -44,7 +44,7 @@ In a Claude Code session, run `/explore-chat`. It imports the conversation so fa
 - **Notes:** the **Notes** link opens the chat's notes, in groups. Each note has a topic and a Markdown description. **+ Group** adds a group, optionally a checklist whose notes you tick, with a toggle to show unchecked notes first. **+ New note** adds a note at the top. Tap a note for Expand, Edit, Move (to another group), Delete and a handle to drag it into place. A note comment becomes a note when you submit, and Claude writes its topic. Ask Claude to "add it to notes" or to make a shopping list from an image: it can add, edit, tick, reorder and move notes, and asks you before a note is deleted.
 - **Continue later:** run `/explore-chat <id>` in any session. The id is in the status bar and in `chat-explorer list`.
 - **Archive:** **Archive** in the list moves an exploration to **Archived**, where it is read only. **Restore** brings it back; **Delete** hides it. A deleted exploration stays in the database until `chat-explorer purge <id>`; `chat-explorer restore <id>` brings it back as archived.
-- **Archive a fork:** **Archive fork** under a fork's title hides it, and the forks below it, from the map and from the link under its parent message. It stays reachable through **Show archived forks** on the map, read only, until **Restore**.
+- **Archive a fork:** **Archive fork** under a fork's title hides that fork alone from the map and from the link under its parent message. The forks above and below it stay as they are, and the graph keeps an archived fork in view when a live one hangs from it. It stays reachable through **Show archived forks** on the map, read only, until **Restore**.
 
 Press Esc in the terminal to stop Claude waiting for feedback.
 

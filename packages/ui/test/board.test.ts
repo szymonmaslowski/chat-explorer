@@ -1,6 +1,6 @@
 import type { BoardColumn, Fork } from '@shared/types';
 import { describe, expect, it } from 'vitest';
-import { boardLayout, dropAnchor, withAncestors } from '../src/lib/board';
+import { archivedForkIds, boardLayout, dropAnchor, graphForkIds } from '../src/lib/board';
 
 function fork(id: string, parent: string | null, column: string | null, position: number): Fork {
   return {
@@ -10,6 +10,7 @@ function fork(id: string, parent: string | null, column: string | null, position
     boardColumnId: column,
     boardPosition: position,
     createdAt: position,
+    archivedAt: null,
   } as Fork;
 }
 
@@ -57,14 +58,28 @@ describe('boardLayout', () => {
   });
 });
 
-describe('withAncestors', () => {
-  it('adds each parent up to the main fork', () => {
-    const map = new Map(
-      [fork('main', null, null, 0), fork('a', 'main', null, 1), fork('b', 'a', null, 2)].map(
-        (each) => [each.id, each],
-      ),
-    );
-    expect([...withAncestors(map, new Set(['b']))].sort()).toEqual(['a', 'b', 'main']);
+describe('graphForkIds', () => {
+  // main → a (archived) → b → c (archived), and main → d.
+  const forks = new Map(
+    [
+      fork('main', null, null, 0),
+      { ...fork('a', 'main', null, 1), archivedAt: 5 },
+      fork('b', 'a', null, 2),
+      { ...fork('c', 'b', null, 3), archivedAt: 6 },
+      fork('d', 'main', null, 4),
+    ].map((each) => [each.id, each]),
+  );
+
+  it('counts only the forks archived themselves', () => {
+    expect([...archivedForkIds(forks)].sort()).toEqual(['a', 'c']);
+  });
+
+  it('shows the live forks, with an archived fork above one kept to hold the branch', () => {
+    expect([...graphForkIds(forks, false)].sort()).toEqual(['a', 'b', 'd', 'main']);
+  });
+
+  it('shows the archived forks, with the live forks above them', () => {
+    expect([...graphForkIds(forks, true)].sort()).toEqual(['a', 'b', 'c', 'main']);
   });
 });
 

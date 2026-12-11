@@ -5,15 +5,22 @@ import { usePopover } from '../composables/usePopover';
 import MediaIcon from './MediaIcon.vue';
 
 const type = defineModel<CommentType>({ required: true });
+// False on a message of an archived fork, which grows no new forks. A comment that is a fork
+// already keeps the option, so it can still be seen and turned back.
+const props = defineProps<{ forkable: boolean }>();
 
-const options: { type: CommentType; label: string; icon: 'comment' | 'fork' | 'note' }[] = [
+const allOptions: { type: CommentType; label: string; icon: 'comment' | 'fork' | 'note' }[] = [
   { type: 'inline', label: 'Comment', icon: 'comment' },
   { type: 'fork', label: 'Fork', icon: 'fork' },
   { type: 'note', label: 'Note', icon: 'note' },
 ];
 
+const options = computed(() =>
+  allOptions.filter((option) => option.type !== 'fork' || props.forkable || type.value === 'fork'),
+);
+
 const { open, closeOnEscape } = usePopover('picker');
-const current = computed(() => options.find((option) => option.type === type.value)!);
+const current = computed(() => allOptions.find((option) => option.type === type.value)!);
 
 function choose(choice: CommentType) {
   type.value = choice;

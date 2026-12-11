@@ -37,7 +37,7 @@ import { useStickyHeaderHeight } from '../composables/useStickyHeaderHeight';
 import {
   answeredPartLookup,
   sentMessageComment,
-  archivingFork,
+  forkableFrom,
   forkPath,
   forkTitle,
   mainFork,
@@ -77,10 +77,7 @@ const state = computed(() => openExploration(props.explorationId));
 const fork = computed(() =>
   props.forkId ? (state.value.forks.get(props.forkId) ?? null) : mainFork(state.value.forks),
 );
-const archivedBy = computed(() =>
-  fork.value ? archivingFork(fork.value, state.value.forks) : null,
-);
-const archived = computed(() => archivedBy.value !== null);
+const archived = computed(() => (fork.value?.archivedAt ?? null) !== null);
 const parentFork = computed(() =>
   fork.value?.parentForkId ? (state.value.forks.get(fork.value.parentForkId) ?? null) : null,
 );
@@ -462,11 +459,9 @@ watch(
     >
       <template v-if="fork" #title-badge>
         <ForkTitleIcons
-          :exploration-id="explorationId"
           :fork="fork"
           :bookmark-count="viewBookmarks.length"
           :unread="Boolean(lastUnread)"
-          :archived-by="archivedBy"
         />
       </template>
       <template v-if="fork" #actions="{ close, inMenu }">
@@ -521,7 +516,6 @@ watch(
           v-if="fork.parentForkId"
           :exploration-id="explorationId"
           :fork="fork"
-          :archived-by="archivedBy"
           :in-menu="inMenu"
           @done="close"
         />
@@ -591,7 +585,7 @@ watch(
             :shared="ownStart !== -1 && pathIndex.get(message.id)! < ownStart"
             :is-new="newIds.has(message.id)"
             :answered-part="answeredPart"
-            :forkable="!archived"
+            :forkable="!archived && forkableFrom(message.id, state)"
             :splittable="splittable(message, pathIndex.get(message.id)!)"
             :answer-index="answerIndexes.get(message.id) ?? null"
             @mark-unread="markUnread(message.id)"

@@ -1,33 +1,25 @@
 <script setup lang="ts">
 import type { Fork } from '@shared/types';
 import { computed } from 'vue';
-import { forkTitle } from '../lib/conversation';
 import AttentionDot from './AttentionDot.vue';
 import MediaIcon from './MediaIcon.vue';
 
 // What a glance at the fork's name should tell: its bookmarks, an answer not read yet, and that it
-// is archived, by itself or with a fork above it.
+// is archived.
 const props = defineProps<{
-  explorationId: string;
   fork: Fork;
   bookmarkCount: number;
   unread: boolean;
-  archivedBy: Fork | null;
 }>();
 
 const bookmarksLabel = computed(
   () => `${props.bookmarkCount} bookmark${props.bookmarkCount === 1 ? '' : 's'}`,
 );
-const archivedLabel = computed(() => {
-  if (!props.archivedBy) return '';
-  return props.archivedBy.id === props.fork.id
-    ? 'Archived'
-    : `Archived with ${forkTitle(props.archivedBy)}`;
-});
+const archived = computed(() => props.fork.archivedAt !== null);
 </script>
 
 <template>
-  <span v-if="bookmarkCount > 0 || unread || archivedBy" class="fork-title-icons">
+  <span v-if="bookmarkCount > 0 || unread || archived" class="fork-title-icons">
     <span
       v-if="bookmarkCount > 0"
       class="bookmarks"
@@ -41,26 +33,9 @@ const archivedLabel = computed(() => {
       </svg>
     </span>
     <AttentionDot v-if="unread" attention="unread" />
-    <template v-if="archivedBy">
-      <span
-        v-if="archivedBy.id === fork.id"
-        class="archived"
-        role="img"
-        :aria-label="archivedLabel"
-        :title="archivedLabel"
-      >
-        <MediaIcon name="archive" />
-      </span>
-      <RouterLink
-        v-else
-        class="archived"
-        :to="`/e/${explorationId}/f/${archivedBy.id}`"
-        :aria-label="archivedLabel"
-        :title="archivedLabel"
-      >
-        <MediaIcon name="archive" />
-      </RouterLink>
-    </template>
+    <span v-if="archived" class="archived" role="img" aria-label="Archived" title="Archived">
+      <MediaIcon name="archive" />
+    </span>
   </span>
 </template>
 

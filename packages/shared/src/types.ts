@@ -90,7 +90,7 @@ export interface Fork {
   autonomous: AutonomousArea[];
   createdAt: number;
   updatedAt: number;
-  // Set on the fork the reader archived; the forks below it count as archived too.
+  // Set on the fork the reader archived. The forks above and below it keep their own state.
   archivedAt: number | null;
   // Hidden from the map with the forks below it; the fork stays usable.
   collapsed: boolean;

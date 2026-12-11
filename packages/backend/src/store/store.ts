@@ -290,13 +290,9 @@ export class ChatStore {
         }
       >(
         `SELECT explorations.*,
-           (WITH RECURSIVE shown(id) AS (
-              SELECT id FROM forks
-               WHERE exploration_id = explorations.id AND parent_fork_id IS NULL
-              UNION ALL
-              SELECT forks.id FROM forks JOIN shown ON forks.parent_fork_id = shown.id
-               WHERE forks.archived_at IS NULL
-            ) SELECT count(*) FROM shown) AS fork_count,
+           (SELECT count(*) FROM forks
+             WHERE forks.exploration_id = explorations.id AND forks.archived_at IS NULL
+           ) AS fork_count,
            EXISTS (
              SELECT 1 FROM messages
               WHERE messages.exploration_id = explorations.id AND messages.read_at IS NULL
@@ -657,13 +653,7 @@ export class ChatStore {
       );
     }
     const queued = this.db.get<{ id: string }>(
-      `WITH RECURSIVE subtree(id) AS (
-         SELECT ?
-         UNION ALL
-         SELECT forks.id FROM forks JOIN subtree ON forks.parent_fork_id = subtree.id
-       )
-       SELECT submissions.id FROM submissions JOIN subtree ON submissions.fork_id = subtree.id
-        WHERE submissions.status = 'queued'`,
+      `SELECT id FROM submissions WHERE fork_id = ? AND status = 'queued'`,
       forkId,
     );
     if (queued) {
@@ -1118,6 +1108,7 @@ export class ChatStore {
     if (existing) return toComment(existing);
     const viewFork = this.requireWritableFork(input.viewForkId, explorationId);
     this.requireShownIn(viewFork, input.messageId);
+    if (input.type === 'fork') this.requireForkableMessage(input.messageId);
     if (!input.body.trim() && input.editBody === undefined) {
       throw new StoreError('invalid', 'A comment needs a body.');
     }
@@ -1231,6 +1222,9 @@ export class ChatStore {
       throw new StoreError('invalid', 'A comment body cannot be empty.');
     }
     if (changes.noteGroupId) this.requireNoteGroupRow(changes.noteGroupId, row.exploration_id);
+    // A fork comment drafted before its message's fork was archived keeps its type, so its text can
+    // still be edited and saved.
+    if (changes.type === 'fork' && row.type !== 'fork') this.requireForkableMessage(row.message_id);
     const leavesGroup = changes.type === 'note';
     const groupChanges = leavesGroup ? this.forkGroupChangesWithout(row) : new Map();
     const currentFileIds = this.commentFiles(commentId).map((file) => file.id);
@@ -1412,6 +1406,7 @@ export class ChatStore {
     if (drafts.some((draft) => draft.edit_body !== null)) {
       throw new StoreError('invalid', 'Save or cancel the comments being edited first.');
     }
+    this.requireForkableDrafts(drafts);
     const noteDrafts = drafts.filter((draft) => draft.type === 'note');
     const claudeDrafts = drafts.filter((draft) => draft.type !== 'note');
     // Note comments alone ask nothing of Claude, so their submission is done at once. It is still
@@ -1475,6 +1470,7 @@ export class ChatStore {
     if (comments.some((comment) => comment.edit_body !== null)) {
       throw new StoreError('invalid', 'Save or cancel the comment being edited first.');
     }
+    this.requireForkableDrafts(comments);
     const id = options.id ?? newId();
     const forkId = draft.view_fork_id;
     this.db.transaction(() => {
@@ -3215,22 +3211,39 @@ export class ChatStore {
     return row;
   }
 
-  // A fork is read only while it or a fork above it is archived. Drafts can still be saved, so
-  // text typed just before archiving is kept for when the fork is restored.
+  // A new fork hangs from the fork its base message belongs to. That fork can be an archived one
+  // above the fork in view, and an archived fork grows no new forks.
+  private requireForkableMessage(messageId: string) {
+    const message = this.requireMessageRow(messageId);
+    if (this.requireForkRow(message.fork_id).archived_at !== null) {
+      throw new StoreError(
+        'archived',
+        'A fork comment quotes a message of an archived fork. Make it a plain comment, or restore that fork.',
+      );
+    }
+    return message;
+  }
+
+  // Checked when the fork is asked for, not when it is made: a fork queued before its parent was
+  // archived is still made, so delivery never stops on it.
+  private requireForkableDrafts(drafts: CommentRow[]) {
+    const groups = new Map<string, CommentRow[]>();
+    for (const draft of drafts.filter(startsAFork)) {
+      const key = draft.fork_group_id ?? draft.id;
+      groups.set(key, [...(groups.get(key) ?? []), draft]);
+    }
+    for (const members of groups.values()) {
+      this.requireForkableMessage(this.inTextOrder(members).at(-1)!.message_id);
+    }
+  }
+
+  // A fork is read only while it is archived. The forks above and below it keep their own state.
+  // Drafts can still be saved, so text typed just before archiving is kept for when the fork is
+  // restored.
   requireWritableFork(forkId: string, explorationId?: string) {
     const row = this.requireForkRow(forkId, explorationId);
     this.requireExplorationRow(row.exploration_id);
-    const archived = this.db.get<{ id: string }>(
-      `WITH RECURSIVE lineage(id, parent_fork_id, archived_at) AS (
-         SELECT id, parent_fork_id, archived_at FROM forks WHERE id = ?
-         UNION ALL
-         SELECT forks.id, forks.parent_fork_id, forks.archived_at
-           FROM forks JOIN lineage ON forks.id = lineage.parent_fork_id
-       )
-       SELECT id FROM lineage WHERE archived_at IS NOT NULL LIMIT 1`,
-      forkId,
-    );
-    if (archived) {
+    if (row.archived_at !== null) {
       throw new StoreError('archived', `Fork ${forkId} is archived. Restore it to continue.`);
     }
     return row;
