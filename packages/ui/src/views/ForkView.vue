@@ -27,13 +27,13 @@ import AttentionDot from '../components/AttentionDot.vue';
 import ForkRunStatus from '../components/ForkRunStatus.vue';
 import CodingRoomHint from '../components/CodingRoomHint.vue';
 import MediaIcon from '../components/MediaIcon.vue';
+import { useAllInView } from '../composables/useAllInView';
 import { useCommentTyping } from '../composables/useCommentTyping';
 import { useLayout } from '../composables/useLayout';
 import { useMediaQuery } from '../composables/useMediaQuery';
 import { useMessageWindow } from '../composables/useMessageWindow';
 import { useReadTracking } from '../composables/useReadTracking';
 import { useStickyHeaderHeight } from '../composables/useStickyHeaderHeight';
-import { useAllInView } from '../composables/useAllInView';
 import {
   answeredPartLookup,
   sentMessageComment,
