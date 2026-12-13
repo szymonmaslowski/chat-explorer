@@ -1,0 +1,39 @@
+html,
+body {
+  margin: 0;
+  background: #161615;
+  color: #ececea;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+main {
+  padding: 1rem;
+  padding-bottom: 8rem;
+}
+#probe {
+  position: fixed;
+  visibility: hidden;
+  padding: env(safe-area-inset-bottom) 0 0 0;
+}
+#probe-max {
+  position: fixed;
+  visibility: hidden;
+  padding: env(safe-area-max-inset-bottom) 0 0 0;
+}
+#bottom {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3rem;
+  background: #4f46e5;
+  text-align: center;
+  line-height: 3rem;
+}
+pre {
+  white-space: pre-wrap;
+}
+#spacer {
+  height: 120vh;
+}
