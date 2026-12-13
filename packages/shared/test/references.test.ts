@@ -258,3 +258,27 @@ describe('one writer for every chip', () => {
     expect(linkedTextHtml('fork_zzzzzzzzzz <b>', lookup)).toBe('fork_zzzzzzzzzz &lt;b&gt;');
   });
 });
+
+describe('the card of a comment an answer replies to', () => {
+  const answered = () => ({
+    quote: '',
+    text: '**Why?** See `code`:\n- one\n- two',
+    href: null,
+  });
+
+  it('shows the comment as markdown, in an inserted element', () => {
+    const html = renderMarkdown('[c:abcdefghjk]\nBecause.', answered);
+    expect(html).toContain(
+      '<div class="answer-card-text" data-inserted><p><strong>Why?</strong> See <code>code</code>:</p>',
+    );
+    expect(html).toContain('<li>one</li>');
+    // The plain text stays an attribute, for reading aloud and copying.
+    expect(html).toContain('data-text="**Why?** See `code`:\n- one\n- two"');
+  });
+
+  it('shows a reference in the comment as a chip', () => {
+    const withFork = () => ({ quote: '', text: `See ${fork}`, href: null });
+    const html = renderMarkdown('[c:abcdefghjk]\nBecause.', withFork, undefined, lookup);
+    expect(html).toContain('class="ref-chip"');
+  });
+});

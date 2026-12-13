@@ -484,8 +484,8 @@ onMounted(findBlocks);
   margin-bottom: 0;
 }
 
-/* A card's text comes from its attributes, so it is not part of the answer's text: comments
-   anchor at the same offsets, and selecting and reading aloud pass it by. */
+/* A card's text is an inserted element, so it is not part of the answer's text: comments anchor
+   at the same offsets, and selecting and reading aloud pass it by. */
 .content :deep(.answer-tags) {
   display: flex;
   flex-direction: column;
@@ -522,13 +522,15 @@ onMounted(findBlocks);
   font-style: italic;
 }
 
-.content :deep(.answer-card::after) {
-  content: attr(data-text);
-  display: block;
-  white-space: pre-wrap;
+.content :deep(.answer-card-text > :first-child) {
+  margin-top: 0;
 }
 
-/* After the card's text, which its ::after shows. */
+.content :deep(.answer-card-text > :last-child) {
+  margin-bottom: 0;
+}
+
+/* After the card's text. */
 .content :deep(.answer-card-actions) {
   order: 1;
   display: flex;

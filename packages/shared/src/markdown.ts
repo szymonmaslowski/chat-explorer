@@ -68,6 +68,7 @@ interface RenderEnv {
   answeredPart?: AnsweredPartLookup;
   imageSize?: ImageSizeLookup;
   referenceLookup?: ReferenceLookup;
+  renderAnsweredText?: (text: string) => string;
 }
 
 export const renderMarkdown = (
@@ -80,6 +81,7 @@ export const renderMarkdown = (
     answeredPart,
     imageSize,
     referenceLookup: references,
+    renderAnsweredText: (text) => renderComment(text, references),
   } satisfies RenderEnv);
 
 // A comment: markdown with the line breaks as typed, and no answer cards.

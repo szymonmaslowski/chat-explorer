@@ -1,10 +1,11 @@
 import type { MarkdownIt, StateBlock } from 'markdown-it';
+import { insertedAttribute } from './speech-blocks.js';
 
 // Claude starts each part of an answer with tags, alone on a line, naming what the part answers:
 // one of the user's comments, or the text of a user message. The page shows each tag as a card
-// of what was asked. The cards hold no text of their own, only attributes the stylesheet shows,
-// so the answer's text, and the comment offsets into it, are the same with or without them. Each
-// card has buttons to what it answers, to read it aloud and to copy it.
+// of what was asked. What was asked is an inserted element, which anchors and reading aloud leave
+// out, so the answer's text, and the comment offsets into it, are the same with or without the
+// cards. Each card has buttons to what it answers, to read it aloud and to copy it.
 
 export const commentTag = (commentId: string) => `[c:${commentId}]`;
 export const messageTag = (messageId: string) => `[m:${messageId}]`;
@@ -25,6 +26,8 @@ export type AnsweredPartLookup = (kind: 'comment' | 'message', id: string) => An
 declare module 'markdown-it' {
   interface Env {
     answeredPart?: AnsweredPartLookup;
+    // Renders what a card shows of the comment or message it answers.
+    renderAnsweredText?: (text: string) => string;
   }
 }
 
@@ -54,7 +57,12 @@ export function answerTags(markdown: MarkdownIt) {
   const button = (className: string, label: string) =>
     `<button type="button" class="${className}"${attribute('title', label)}${attribute('aria-label', label)}></button>`;
 
-  function card(written: string, id: string, part: AnsweredPart | null) {
+  function card(
+    written: string,
+    id: string,
+    part: AnsweredPart | null,
+    renderText: ((text: string) => string) | undefined,
+  ) {
     if (!part) return `<span class="answer-card unknown"${attribute('data-tag', written)}></span>`;
     const quote = part.quote ? attribute('data-quote', part.quote) : '';
     const text = attribute('data-text', part.text);
@@ -63,7 +71,10 @@ export function answerTags(markdown: MarkdownIt) {
         ? `<a class="answer-jump"${attribute('href', part.href)}${attribute('title', 'Show the comment')}${attribute('aria-label', 'Show the comment')}></a>`
         : '';
     const actions = `<span class="answer-card-actions">${jump}${button('answer-play', 'Read the comment aloud')}${button('answer-copy', 'Copy the comment')}</span>`;
-    return `<span class="answer-card"${attribute('data-answered-id', id)}${quote}${text}>${actions}</span>`;
+    const asked = renderText
+      ? `<div class="answer-card-text" ${insertedAttribute}>${renderText(part.text)}</div>`
+      : '';
+    return `<span class="answer-card"${attribute('data-answered-id', id)}${quote}${text}>${asked}${actions}</span>`;
   }
 
   markdown.block.ruler.before('paragraph', 'answer_tags', tagLineRule, {
@@ -75,6 +86,7 @@ export function answerTags(markdown: MarkdownIt) {
         written,
         id!,
         environment?.answeredPart?.(kind === 'c' ? 'comment' : 'message', id!) ?? null,
+        environment?.renderAnsweredText,
       ),
     );
     return `<div class="answer-tags">${cards.join('')}</div>\n`;

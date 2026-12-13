@@ -53,7 +53,12 @@ test('shows the comments an answer part answers as cards above it', async ({ pag
   await expect(cards.first()).toHaveAttribute('data-quote', 'cache keys');
   await expect(cards.first()).toHaveAttribute('data-text', 'Why these?');
   await expect(cards.last()).toHaveAttribute('data-text', 'And how long to keep them?');
-  const text = await reply.locator('.content').evaluate((element) => element.textContent);
+  // What a card shows is inserted, so it is not part of the answer's text.
+  const text = await reply.locator('.content').evaluate((element) => {
+    const copy = element.cloneNode(true) as HTMLElement;
+    for (const inserted of copy.querySelectorAll('[data-inserted]')) inserted.remove();
+    return copy.textContent;
+  });
   expect(text!.replace(/\s+/g, ' ').trim()).toBe(
     'They repeat on every request. A minute is enough.',
   );
@@ -221,4 +226,51 @@ test('aligns the columns of a table in an answer under the Content-Security-Poli
     'text-align',
     'left',
   );
+});
+
+test('shows the markdown of a comment on the card that answers it', async ({ page, request }) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'How do I cache responses?' } })
+  ).json();
+  await attachFakeSession(request, explorationId);
+  await deliverAndAnswer(request, explorationId, 'Use Redis for the cache keys.');
+  const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
+  const answer = snapshot.messages.at(-1);
+  const body = '**Why these?** Look at `redis`:\n- one key\n- two keys';
+  const comment = await (
+    await request.post(`/api/explorations/${explorationId}/comments`, {
+      data: {
+        messageId: answer.id,
+        viewForkId: answer.forkId,
+        quote: '',
+        startOffset: 0,
+        endOffset: 0,
+        body,
+      },
+    })
+  ).json();
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId: answer.forkId, globalMessage: '' },
+  });
+  const feedback = await (
+    await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
+      data: { shimId, waitMs: 1_000 },
+    })
+  ).json();
+  const [fork] = feedback.forks;
+  await request.post(`/api/internal/forks/${fork.forkId}/messages`, {
+    data: {
+      shimId,
+      inReplyTo: fork.userMessages[0].id,
+      content: `[c:${comment.id}]\nBecause they repeat.`,
+    },
+  });
+  await detachFakeSession(request);
+
+  await page.goto(`/e/${explorationId}`);
+  const card = page.locator('.message.assistant').last().locator('.answer-card');
+  await expect(card).toHaveAttribute('data-text', body);
+  await expect(card.locator('.answer-card-text strong')).toHaveText('Why these?');
+  await expect(card.locator('.answer-card-text code')).toHaveText('redis');
+  await expect(card.locator('.answer-card-text li')).toHaveText(['one key', 'two keys']);
 });
