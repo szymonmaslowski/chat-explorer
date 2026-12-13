@@ -270,6 +270,8 @@ test('shows the markdown of a comment on the card that answers it', async ({ pag
   await page.goto(`/e/${explorationId}`);
   const card = page.locator('.message.assistant').last().locator('.answer-card');
   await expect(card).toHaveAttribute('data-text', body);
+  // The card holds paragraphs and lists, so it is a block element.
+  expect(await card.evaluate((element) => element.tagName)).toBe('DIV');
   await expect(card.locator('.answer-card-text strong')).toHaveText('Why these?');
   await expect(card.locator('.answer-card-text code')).toHaveText('redis');
   await expect(card.locator('.answer-card-text li')).toHaveText(['one key', 'two keys']);

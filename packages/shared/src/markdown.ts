@@ -76,12 +76,14 @@ export const renderMarkdown = (
   answeredPart?: AnsweredPartLookup,
   imageSize?: ImageSizeLookup,
   references?: ReferenceLookup,
+  // Only the page shows what a card asked; reading aloud takes it from `data-text`.
+  showAnsweredText = false,
 ) =>
   markdown.render(source, {
     answeredPart,
     imageSize,
     referenceLookup: references,
-    renderAnsweredText: (text) => renderComment(text, references),
+    ...(showAnsweredText && { renderAnsweredText: (text) => renderComment(text, references) }),
   } satisfies RenderEnv);
 
 // A comment: markdown with the line breaks as typed, and no answer cards.

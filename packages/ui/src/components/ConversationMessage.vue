@@ -49,7 +49,7 @@ const imageSize = (fileId: string) => {
 const references = computed(() => referenceLookup(props.message.explorationId));
 const html = computed(() =>
   props.message.content
-    ? renderMarkdown(props.message.content, props.answeredPart, imageSize, references.value)
+    ? renderMarkdown(props.message.content, props.answeredPart, imageSize, references.value, true)
     : '',
 );
 const commentHtmls = computed(

@@ -9,9 +9,10 @@ import { renderMarkdown } from '@chat-explorer/shared/markdown.js';
 import { speechBlocks } from '@chat-explorer/shared/speech-blocks.js';
 import { createTestStore, draft, seedConversation } from './helpers.js';
 
-const rendered = (markdown: string, answeredPart?: AnsweredPartLookup) =>
-  parseHTML(`<!doctype html><html><body>${renderMarkdown(markdown, answeredPart)}</body></html>`)
-    .document.body;
+const rendered = (markdown: string, answeredPart?: AnsweredPartLookup, showAnsweredText = false) =>
+  parseHTML(
+    `<!doctype html><html><body>${renderMarkdown(markdown, answeredPart, undefined, undefined, showAnsweredText)}</body></html>`,
+  ).document.body;
 
 const parts: AnsweredPartLookup = (kind, id) => {
   if (kind === 'comment' && id === 'aaaaaaaaaa') {
@@ -52,6 +53,7 @@ describe('answer tags', () => {
     const body = rendered(
       '[c:aaaaaaaaaa] [m:bbbbbbbbbb]\nFirst part.\n\n[c:zzzzzzzzzz]\nMore.',
       parts,
+      true,
     );
     const cards = [...body.querySelectorAll('.answer-card')];
     expect(cards.map((card) => card.querySelector('.answer-jump')?.getAttribute('href'))).toEqual([

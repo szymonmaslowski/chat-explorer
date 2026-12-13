@@ -63,7 +63,7 @@ export function answerTags(markdown: MarkdownIt) {
     part: AnsweredPart | null,
     renderText: ((text: string) => string) | undefined,
   ) {
-    if (!part) return `<span class="answer-card unknown"${attribute('data-tag', written)}></span>`;
+    if (!part) return `<div class="answer-card unknown"${attribute('data-tag', written)}></div>`;
     const quote = part.quote ? attribute('data-quote', part.quote) : '';
     const text = attribute('data-text', part.text);
     const jump =
@@ -74,7 +74,7 @@ export function answerTags(markdown: MarkdownIt) {
     const asked = renderText
       ? `<div class="answer-card-text" ${insertedAttribute}>${renderText(part.text)}</div>`
       : '';
-    return `<span class="answer-card"${attribute('data-answered-id', id)}${quote}${text}>${asked}${actions}</span>`;
+    return `<div class="answer-card"${attribute('data-answered-id', id)}${quote}${text}>${asked}${actions}</div>`;
   }
 
   markdown.block.ruler.before('paragraph', 'answer_tags', tagLineRule, {
