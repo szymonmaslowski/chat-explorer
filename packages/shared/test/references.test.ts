@@ -258,3 +258,41 @@ describe('one writer for every chip', () => {
     expect(linkedTextHtml('fork_zzzzzzzzzz <b>', lookup)).toBe('fork_zzzzzzzzzz &lt;b&gt;');
   });
 });
+
+describe('the card of a comment an answer replies to', () => {
+  const answered = () => ({
+    quote: '',
+    text: '**Why?** See `code`:\n- one\n- two',
+    href: null,
+  });
+
+  it('shows the comment as markdown, in an inserted element', () => {
+    const html = renderMarkdown('[c:abcdefghjk]\nBecause.', answered, undefined, undefined, true);
+    expect(html).toContain(
+      '<div class="answer-card-text" data-inserted><p><strong>Why?</strong> See <code>code</code>:</p>',
+    );
+    expect(html).toContain('<li>one</li>');
+    // The plain text stays an attribute, for reading aloud and copying.
+    expect(html).toContain('data-text="**Why?** See `code`:\n- one\n- two"');
+  });
+
+  it('shows the card text only where the page asks for it', () => {
+    const html = renderMarkdown('[c:abcdefghjk]\nBecause.', answered);
+    expect(html).not.toContain('answer-card-text');
+    expect(html).toContain('data-text="**Why?**');
+  });
+
+  it('is a block element, since it holds paragraphs and lists, and so is the card of an unknown tag', () => {
+    const known = renderMarkdown('[c:abcdefghjk]\nBecause.', answered, undefined, undefined, true);
+    expect(known).toContain('<div class="answer-card"');
+    expect(known).not.toContain('<span class="answer-card"');
+    const unknown = renderMarkdown('[c:abcdefghjk]\nBecause.');
+    expect(unknown).toContain('<div class="answer-card unknown"');
+  });
+
+  it('shows a reference in the comment as a chip', () => {
+    const withFork = () => ({ quote: '', text: `See ${fork}`, href: null });
+    const html = renderMarkdown('[c:abcdefghjk]\nBecause.', withFork, undefined, lookup, true);
+    expect(html).toContain('class="ref-chip"');
+  });
+});

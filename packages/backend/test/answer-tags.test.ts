@@ -9,9 +9,10 @@ import { renderMarkdown } from '@chat-explorer/shared/markdown.js';
 import { speechBlocks } from '@chat-explorer/shared/speech-blocks.js';
 import { createTestStore, draft, seedConversation } from './helpers.js';
 
-const rendered = (markdown: string, answeredPart?: AnsweredPartLookup) =>
-  parseHTML(`<!doctype html><html><body>${renderMarkdown(markdown, answeredPart)}</body></html>`)
-    .document.body;
+const rendered = (markdown: string, answeredPart?: AnsweredPartLookup, showAnsweredText = false) =>
+  parseHTML(
+    `<!doctype html><html><body>${renderMarkdown(markdown, answeredPart, undefined, undefined, showAnsweredText)}</body></html>`,
+  ).document.body;
 
 const parts: AnsweredPartLookup = (kind, id) => {
   if (kind === 'comment' && id === 'aaaaaaaaaa') {
@@ -48,10 +49,11 @@ describe('answer tags', () => {
     expect(store.pendingForks(explorationId)[0]!.userMessages[0]!.text).toBe('Just a question');
   });
 
-  it('shows a tag line as cards that add no text to the answer', () => {
+  it('shows a tag line as cards whose text is inserted, so it adds none to the answer', () => {
     const body = rendered(
       '[c:aaaaaaaaaa] [m:bbbbbbbbbb]\nFirst part.\n\n[c:zzzzzzzzzz]\nMore.',
       parts,
+      true,
     );
     const cards = [...body.querySelectorAll('.answer-card')];
     expect(cards.map((card) => card.querySelector('.answer-jump')?.getAttribute('href'))).toEqual([
@@ -70,6 +72,8 @@ describe('answer tags', () => {
     expect(cards[1]!.hasAttribute('data-quote')).toBe(false);
     expect(cards[1]!.getAttribute('data-text')).toBe('And Redis?');
     expect(cards[2]!.getAttribute('data-tag')).toBe('[c:zzzzzzzzzz]');
+    expect(cards[0]!.querySelector('.answer-card-text')!.hasAttribute('data-inserted')).toBe(true);
+    for (const inserted of body.querySelectorAll('[data-inserted]')) inserted.remove();
     expect(body.textContent!.replace(/\s+/g, ' ').trim()).toBe('First part. More.');
   });
 
