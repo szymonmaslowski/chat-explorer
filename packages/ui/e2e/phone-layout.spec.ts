@@ -1,7 +1,7 @@
 import { deflateSync } from 'node:zlib';
 import { expect, type Locator } from '@playwright/test';
 import type { Snapshot } from '@shared/types';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './helpers';
+import { attachFakeSession, deliverAndAnswer, detachFakeSession, shimId, test } from './helpers';
 
 test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
 
@@ -527,4 +527,51 @@ test('draws the page under the gesture bar in its own colour', async ({ page }) 
   ]);
   expect(colours[0]).toBe(colours[1]);
   expect(colours[0]).toBe('rgb(22, 22, 21)');
+});
+
+test.describe('on a phone that fits the page to its widest line', () => {
+  // A mobile browser lays the page out as wide as its widest line, and as much taller, so the
+  // header and the reply box, which stick to that layout, no longer fit on the screen together.
+  test.use({ isMobile: true });
+
+  test('a link with its own words to a fork with a long title stays inside the screen', async ({
+    page,
+    request,
+  }) => {
+    const { explorationId } = await (
+      await request.post('/api/explorations', { data: { message: 'Start' } })
+    ).json();
+    const snapshot = (await (
+      await request.get(`/api/explorations/${explorationId}`)
+    ).json()) as Snapshot;
+    const forkId = snapshot.forks[0]!.id;
+    await attachFakeSession(request, explorationId);
+    await request.patch(`/api/internal/forks/${forkId}`, {
+      data: { shimId, summary: 'Token use of new forks: context builder and forking' },
+    });
+    await deliverAndAnswer(
+      request,
+      explorationId,
+      `Some text first, and then [the plan for the token work](/e/${explorationId}/f/${forkId}) with more after it.`,
+    );
+    await detachFakeSession(request);
+
+    await page.goto(`/e/${explorationId}/f/${forkId}`);
+    const label = page.locator('.message.assistant a.ref-worded .ref-label');
+    await expect(label).toContainText('Token use of new forks');
+    const layout = await page.evaluate(() => ({
+      width: window.innerWidth,
+      height: window.innerHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(layout).toEqual({ width: 360, height: 780, scrollWidth: 360 });
+    const header = (await page.locator('.exploration-header').boundingBox())!;
+    const replyBox = (await page.locator('[data-dock] .reply-bar').boundingBox())!;
+    expect(header.y).toBeGreaterThanOrEqual(0);
+    expect(replyBox.y + replyBox.height).toBeLessThanOrEqual(780);
+    // The title is cut, as in a chip without words.
+    expect(
+      await label.locator('.ref-title').evaluate((title) => title.scrollWidth > title.clientWidth),
+    ).toBe(true);
+  });
 });
