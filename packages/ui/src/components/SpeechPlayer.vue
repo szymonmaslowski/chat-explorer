@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { usePopover } from '../composables/usePopover';
 import {
   goToBlock,
+  restartBlock,
   seekTo,
   setChain,
   setRate,
@@ -19,6 +21,10 @@ const clock = (seconds: number) => {
 };
 
 const nextRate = () => speechRates[(speechRates.indexOf(speech.rate) + 1) % speechRates.length]!;
+
+// Skipping, speed and "Keep reading" share one menu, so the row fits a phone's width. It stays
+// open after a pick, so a speed can be stepped through or skipped several times.
+const { open: menuOpen, closeOnEscape } = usePopover('menuRoot');
 
 function onSeek(event: Event) {
   if (event.target instanceof HTMLInputElement) seekTo(Number(event.target.value));
@@ -59,10 +65,12 @@ function onSeek(event: Event) {
       </button>
       <button
         type="button"
-        :aria-label="`Back ${speechSkipSeconds} seconds`"
-        @click="skip(-speechSkipSeconds)"
+        aria-label="Restart block"
+        title="Read this block again from its start"
+        :disabled="speech.loading"
+        @click="restartBlock"
       >
-        −{{ speechSkipSeconds }}s
+        <MediaIcon name="restart" />
       </button>
       <button
         type="button"
@@ -75,13 +83,6 @@ function onSeek(event: Event) {
       </button>
       <button
         type="button"
-        :aria-label="`Forward ${speechSkipSeconds} seconds`"
-        @click="skip(speechSkipSeconds)"
-      >
-        +{{ speechSkipSeconds }}s
-      </button>
-      <button
-        type="button"
         aria-label="Next block"
         title="Next block"
         :disabled="speech.playback.index + 1 >= speech.playback.blocks.length"
@@ -90,26 +91,57 @@ function onSeek(event: Event) {
         <MediaIcon name="next" />
       </button>
       <span class="spacer" />
-      <button
-        type="button"
-        class="rate"
-        aria-label="Reading speed"
-        :title="`Reading speed, tap for ${nextRate()}×`"
-        @click="setRate(nextRate())"
-      >
-        {{ speech.rate }}×
-      </button>
-      <button
-        type="button"
-        class="chain"
-        :class="{ on: speech.chain }"
-        :aria-pressed="speech.chain"
-        aria-label="Keep reading"
-        :title="speech.chain ? 'Continues to the next block' : 'Stops after this block'"
-        @click="setChain(!speech.chain)"
-      >
-        <MediaIcon name="chain" />
-      </button>
+      <div ref="menuRoot" class="menu-root" @keydown.escape="closeOnEscape">
+        <button
+          type="button"
+          aria-haspopup="menu"
+          :aria-expanded="menuOpen"
+          aria-label="More reading controls"
+          title="Skip, speed and keep reading"
+          @click="menuOpen = !menuOpen"
+        >
+          <MediaIcon name="more" />
+        </button>
+        <div v-if="menuOpen" class="drop-down-menu" role="menu" aria-label="More reading controls">
+          <button
+            type="button"
+            role="menuitem"
+            :aria-label="`Back ${speechSkipSeconds} seconds`"
+            @click="skip(-speechSkipSeconds)"
+          >
+            <span class="menu-value">−{{ speechSkipSeconds }}s</span> Back
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            :aria-label="`Forward ${speechSkipSeconds} seconds`"
+            @click="skip(speechSkipSeconds)"
+          >
+            <span class="menu-value">+{{ speechSkipSeconds }}s</span> Forward
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            aria-label="Reading speed"
+            :title="`Tap for ${nextRate()}×`"
+            @click="setRate(nextRate())"
+          >
+            <span class="menu-value">{{ speech.rate }}×</span> Speed
+          </button>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            class="chain"
+            :class="{ on: speech.chain }"
+            :aria-checked="speech.chain"
+            aria-label="Keep reading"
+            :title="speech.chain ? 'Continues to the next block' : 'Stops after this block'"
+            @click="setChain(!speech.chain)"
+          >
+            <span class="menu-value"><MediaIcon name="chain" /></span> Keep reading
+          </button>
+        </div>
+      </div>
       <button type="button" aria-label="Stop reading" title="Stop" @click="stopSpeech">
         <MediaIcon name="stop" />
       </button>
@@ -158,18 +190,28 @@ function onSeek(event: Event) {
   flex: 1;
 }
 
-.rate {
-  min-width: 3.2rem;
+.menu-root {
+  position: relative;
 }
 
-.chain {
+.drop-down-menu button {
+  display: flex;
+  place-items: center start;
+}
+
+.menu-value {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chain .menu-value {
   color: var(--text-muted);
 }
 
-.chain.on {
+.chain.on .menu-value {
   color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-soft);
 }
 
 .error {

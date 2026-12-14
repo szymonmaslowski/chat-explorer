@@ -40,21 +40,25 @@ test('reads an answer aloud block by block', { tag: '@speech' }, async ({ page }
   await expect(paragraph('In-memory cache')).not.toHaveClass('speaking');
   await expect(player.locator('.time')).not.toHaveText('Preparing…');
 
-  await player.getByRole('button', { name: 'Back 5 seconds' }).click();
+  const moreControls = player.getByRole('button', { name: 'More reading controls' });
+  await moreControls.click();
+  await player.getByRole('menuitem', { name: 'Back 5 seconds' }).click();
   await expect(player.locator('.block-count')).toHaveText('2/5');
 
-  const chain = player.getByRole('button', { name: 'Keep reading' });
-  await expect(chain).toHaveAttribute('aria-pressed', 'true');
+  const chain = player.getByRole('menuitemcheckbox', { name: 'Keep reading' });
+  await expect(chain).toHaveAttribute('aria-checked', 'true');
   await chain.click();
-  await expect(chain).toHaveAttribute('aria-pressed', 'false');
+  await expect(chain).toHaveAttribute('aria-checked', 'false');
 
-  const speed = player.getByRole('button', { name: 'Reading speed' });
-  await expect(speed).toHaveText('1×');
+  const speed = player.getByRole('menuitem', { name: 'Reading speed' });
+  await expect(speed).toContainText('1×');
   await speed.click();
-  await expect(speed).toHaveText('1.1×');
+  await expect(speed).toContainText('1.1×');
   await page.reload();
   await playFrom(page, paragraph('In-memory cache'));
-  await expect(player.getByRole('button', { name: 'Reading speed' })).toHaveText('1.1×');
+  await moreControls.click();
+  await expect(speed).toContainText('1.1×');
+  await moreControls.click();
 
   await player.getByRole('button', { name: 'Stop reading' }).click();
   await expect(player).toHaveCount(0);
@@ -76,10 +80,8 @@ test('reads an answer aloud block by block', { tag: '@speech' }, async ({ page }
     .getByRole('button', { name: 'Read aloud', exact: true })
     .click();
   await expect(player.locator('.block-count')).toHaveText('1/5');
-  await expect(player.getByRole('button', { name: 'Keep reading' })).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
+  await moreControls.click();
+  await expect(chain).toHaveAttribute('aria-checked', 'false');
 });
 
 test(

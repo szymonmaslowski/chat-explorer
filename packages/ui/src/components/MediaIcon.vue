@@ -46,7 +46,8 @@ defineProps<{
     | 'board'
     | 'more'
     | 'code'
-    | 'settings';
+    | 'settings'
+    | 'restart';
 }>();
 </script>
 
@@ -118,6 +119,7 @@ defineProps<{
     />
     <path v-else-if="name === 'board'" d="M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v6h-4z" />
     <path v-else-if="name === 'more'" d="M5 12h.01M12 12h.01M19 12h.01" />
+    <path v-else-if="name === 'restart'" d="M4 12a8 8 0 1 0 2.34-5.66M4 4v4h4" />
     <path v-else-if="name === 'list'" d="M4 6h16M4 12h16M4 18h16" />
     <path v-else-if="name === 'code'" d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" />
     <path
@@ -180,6 +182,7 @@ defineProps<{
 .media-icon.board,
 .media-icon.more,
 .media-icon.code,
+.media-icon.restart,
 .media-icon.eye {
   fill: none;
   stroke: currentColor;

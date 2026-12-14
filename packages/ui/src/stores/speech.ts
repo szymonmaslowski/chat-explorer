@@ -200,6 +200,13 @@ export function skip(seconds: number) {
   }
 }
 
+// Plays the current block from its start, also when it was paused or had ended.
+export function restartBlock() {
+  if (!speech.playback || speech.loading) return;
+  audio.currentTime = 0;
+  void audio.play();
+}
+
 export function seekTo(seconds: number) {
   if (speech.playback && !speech.loading) audio.currentTime = seconds;
 }
