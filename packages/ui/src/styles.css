@@ -448,7 +448,13 @@ a.ref-chip:hover {
   -webkit-box-decoration-break: clone;
 }
 
+/* The label stays on one line, so a long title is cut as in a plain chip: a line that cannot
+   wrap would make the page wider than a phone's screen, and Chrome then lays the whole page out
+   wider and taller to fit it. On a line of its own, the label leaves room for its margin and for
+   the chip's padding and border on both sides. */
 .ref-chip.ref-worded .ref-label {
+  max-width: min(100% - 1.4em - 2px, 28rem);
+  overflow: hidden;
   margin-left: 0.4em;
   padding-left: 0.4em;
   border-left: 1px solid var(--border);
