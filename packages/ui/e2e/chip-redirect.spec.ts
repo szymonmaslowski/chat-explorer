@@ -176,3 +176,20 @@ test('where there is no section, the button comes right after the chip', async (
   await page.keyboard.press('Escape');
   await expect(go).toHaveCount(0);
 });
+
+test('Ctrl+click on a chip is left to the browser: it opens in a new tab and arms nothing', async ({
+  page,
+  request,
+  context,
+}) => {
+  const { explorationId } = await chatWithChip(request);
+  await page.goto(`/e/${explorationId}`);
+  const chip = content(page).locator('a.ref-chip').first();
+  const opened = context.waitForEvent('page');
+  await chip.locator('.ref-id').click({ modifiers: ['Control'] });
+  const tab = await opened;
+  await tab.waitForLoadState();
+  expect(new URL(tab.url()).pathname).toBe(`/e/${explorationId}`);
+  await expect(page.getByRole('button', { name: /^Open fork_/ })).toHaveCount(0);
+  await expect(chip).not.toHaveClass(/ref-armed/);
+});

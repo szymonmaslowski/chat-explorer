@@ -5,8 +5,14 @@ import type { Router } from 'vue-router';
 // what the chip names, and only that button navigates. In a message or a note the button joins the
 // buttons of the section that holds the chip; elsewhere it sits right after the chip.
 
+// A click with a modifier key held is the browser's, to open the chip in a new tab or window.
+const modified = (event: Event) =>
+  event instanceof MouseEvent && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
+
 export const chipAt = (event: Event) =>
-  event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a.ref-chip') : null;
+  event.target instanceof Element && !modified(event)
+    ? event.target.closest<HTMLAnchorElement>('a.ref-chip')
+    : null;
 
 export interface ChipTarget {
   href: string;
