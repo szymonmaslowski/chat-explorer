@@ -574,6 +574,7 @@ test.describe('on a phone that fits the page to its widest line', () => {
       await label.locator('.ref-title').evaluate((title) => title.scrollWidth > title.clientWidth),
     ).toBe(true);
   });
+});
 
 test('keeps the reply box above the gesture bar by its maximum inset, which never changes', async ({
   page,
