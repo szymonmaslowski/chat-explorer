@@ -575,3 +575,22 @@ test.describe('on a phone that fits the page to its widest line', () => {
     ).toBe(true);
   });
 });
+
+test('keeps the reply box above the gesture bar by its maximum inset, which never changes', async ({
+  page,
+  request,
+  context,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Start' } })
+  ).json();
+  await attachFakeSession(request, explorationId);
+  await deliverAndAnswer(request, explorationId, 'First answer.');
+  await page.goto(`/e/${explorationId}`);
+  const dock = page.locator('.dock');
+  await expect(dock).toBeVisible();
+  // The inset is 0 while Chrome shows its bottom bar; only the maximum stays at the bar's height.
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 0, bottomMax: 15 } });
+  await expect(dock).toHaveCSS('padding-bottom', '15px');
+});
