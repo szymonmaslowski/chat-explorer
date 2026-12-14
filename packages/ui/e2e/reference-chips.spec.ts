@@ -4,6 +4,7 @@ import {
   clickQuotedText,
   deliverAndAnswer,
   detachFakeSession,
+  shimId,
   test,
 } from './helpers';
 
@@ -192,4 +193,45 @@ test('a comment on a link with the author’s own words quotes those words, not 
       return chat.comments.map((comment: { quote: string }) => comment.quote);
     })
     .toEqual(['the plan keeps its']);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('a chip with a long title stays inside the page, with its full title in the tooltip', async ({
+    page,
+    request,
+  }) => {
+    const title =
+      'Phone: fork page wider and taller than the screen, and a title that goes on and on';
+    const { explorationId } = await (
+      await request.post('/api/explorations', { data: { message: 'Name the fork' } })
+    ).json();
+    const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
+    const forkId: string = snapshot.forks[0].id;
+    await attachFakeSession(request, explorationId);
+    await request.patch(`/api/internal/forks/${forkId}`, { data: { shimId, summary: title } });
+    await deliverAndAnswer(
+      request,
+      explorationId,
+      `Started in a new card for [the plan with some words](/e/${explorationId}/f/${forkId})\n${forkId} which is the one to watch.\n\n- the list item names ${forkId} too`,
+    );
+    await detachFakeSession(request);
+
+    await page.goto(`/e/${explorationId}`);
+    const chips = page.locator('.message.assistant .content a.ref-chip');
+    await expect(chips).toHaveCount(3);
+    // A link with words has the id and the title after them; the tooltip holds the whole title.
+    await expect(chips.first().locator('.ref-title')).toHaveText(title);
+    await expect(chips.first()).toHaveAttribute('title', `${forkId} ${title}`);
+    // Nothing is wider than the screen, so the page has nothing to scroll sideways.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+    for (const box of await chips.evaluateAll((all) =>
+      all.map((chip) => chip.getBoundingClientRect().right),
+    )) {
+      expect(box).toBeLessThanOrEqual(390);
+    }
+  });
 });

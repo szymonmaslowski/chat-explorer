@@ -458,6 +458,7 @@ a.ref-chip:hover {
   margin-left: 0.4em;
   padding-left: 0.4em;
   border-left: 1px solid var(--border);
+  vertical-align: bottom;
   white-space: nowrap;
 }
 
