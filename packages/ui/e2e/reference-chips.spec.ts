@@ -73,9 +73,10 @@ test('fork ids, pasted addresses and paths in an answer become chips with no dom
   expect(label.x + label.width).toBeLessThanOrEqual(box.x + box.width + 1);
   await expect(chips.nth(0).locator('.ref-label')).toHaveCSS('user-select', 'none');
 
-  // A click goes there inside the app, with no reload.
+  // The chip's button goes there inside the app, with no reload.
   await page.evaluate(() => ((window as unknown as { kept: boolean }).kept = true));
   await chips.nth(1).click();
+  await page.getByRole('button', { name: /^Open fork_/ }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${explorationId}$`));
   expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
 });
@@ -129,6 +130,7 @@ test('the same chip works from another address of the app', async ({ page, reque
   const other = baseURL!.replace('127.0.0.1', 'localhost');
   await page.goto(`${other}/e/${explorationId}`);
   await page.locator('.message.assistant .content a.ref-chip').nth(1).click();
+  await page.getByRole('button', { name: /^Open fork_/ }).click();
   await expect(page).toHaveURL(`${other}/e/${explorationId}`);
 });
 

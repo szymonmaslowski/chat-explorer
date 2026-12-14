@@ -8,7 +8,7 @@ import { renderComment, renderMarkdown } from '@shared/markdown';
 import { useCopied } from '../composables/useCopied';
 import { fileIdOfImage, useImageViewer } from '../composables/useImageViewer';
 import { commentLink } from '../lib/conversation';
-import { followReference } from '../lib/reference-click';
+import { armChipInline, chipAt } from '../lib/reference-click';
 import { referenceLookup } from '../lib/reference-lookup';
 import LinkedText from './LinkedText.vue';
 import { formatDateTime } from '../lib/date-time';
@@ -157,8 +157,22 @@ function onCardAction(event: MouseEvent) {
   else if (event.target.matches('.answer-play')) playCard(card);
 }
 
+// A chip in a comment shown under the message sits in no section of the text.
+function armChipOf(event: MouseEvent) {
+  const chip = chipAt(event);
+  if (!chip) return;
+  event.preventDefault();
+  armChipInline(event, chip, router);
+}
+
 function onContentClick(event: MouseEvent) {
-  if (followReference(event, router)) return;
+  // A chip in the text arms through its section (CommentLayer); one in a card arms where it is.
+  const chip = chipAt(event);
+  if (chip) {
+    event.preventDefault();
+    if (chip.closest('.answer-tags')) armChipInline(event, chip, router);
+    return;
+  }
   openContentImage(event);
   openAnsweredComment(event);
   onCardAction(event);
@@ -349,7 +363,7 @@ onMounted(findBlocks);
         <!-- eslint-disable-next-line vue/no-v-html -->
         <div
           class="comment-body"
-          @click="followReference($event, router)"
+          @click="armChipOf($event)"
           v-html="commentHtmls.get(comment.id)"
         />
       </div>

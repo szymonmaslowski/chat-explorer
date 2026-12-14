@@ -9,7 +9,7 @@ import { forkableFrom, isSentMessageComment } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
 import { insertAtCursor } from '../lib/insert-text';
 import { sortedGroups } from '../lib/notes';
-import { followReference } from '../lib/reference-click';
+import { armChipInline, chipAt } from '../lib/reference-click';
 import { referenceLookup } from '../lib/reference-lookup';
 import { transferredFiles } from '../lib/transferred-files';
 import { openExploration } from '../stores/exploration';
@@ -130,6 +130,13 @@ function goToAnswer() {
   scrollToAndFlash(card);
 }
 const bodyElement = ref<HTMLElement | null>(null);
+// A comment card has no sections: a chip in its text shows its button right after itself.
+function armChipOf(event: MouseEvent) {
+  const chip = chipAt(event);
+  if (!chip) return;
+  event.preventDefault();
+  armChipInline(event, chip, router);
+}
 const bodyHtml = computed(() =>
   renderComment(props.comment.body, referenceLookup(props.comment.explorationId)),
 );
@@ -398,12 +405,7 @@ function onEditorKeydown(event: KeyboardEvent) {
         <CopyableId label="ID" :id="comment.id" @click.stop />
       </div>
       <!-- eslint-disable-next-line vue/no-v-html -->
-      <div
-        ref="bodyElement"
-        class="body"
-        @click="followReference($event, router)"
-        v-html="bodyHtml"
-      />
+      <div ref="bodyElement" class="body" @click="armChipOf" v-html="bodyHtml" />
       <FileLinks :files="savedFiles" />
       <div v-if="joinRole === 'start'" class="actions">
         <span class="join-hint">Pick the comments to join</span>

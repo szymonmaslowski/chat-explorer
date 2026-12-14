@@ -22,6 +22,7 @@ import {
 } from '../lib/comment-placement';
 import { lineBoxes, nestingLevels, outlinePath } from '../lib/outlines';
 import { useCopied } from '../composables/useCopied';
+import { chipAt, chipTarget, clickedWithKeyboard, type ChipTarget } from '../lib/reference-click';
 import { blockClipboardText } from '../lib/clipboard';
 import { scrollToAndFlash } from '../lib/flash';
 import {
@@ -92,8 +93,17 @@ interface ActionsPlacement {
 
 const selection = ref<ActionsPlacement | null>(null);
 // A block picked with a tap: commented on as a whole, or read aloud from.
-const picked = ref<(ActionsPlacement & { blockIndex: number; speakable: boolean }) | null>(null);
+// A chip clicked in it is armed: the block's buttons then include one that opens what it names.
+const picked = ref<
+  | (ActionsPlacement & {
+      blockIndex: number;
+      speakable: boolean;
+      chip: (ChipTarget & { element: HTMLAnchorElement }) | null;
+    })
+  | null
+>(null);
 let pickedElement: HTMLElement | null = null;
+const openChipButton = ref<HTMLButtonElement | null>(null);
 const { copied, copy } = useCopied();
 const actions = computed(() => picked.value ?? selection.value);
 const commentable = computed(() => actions.value !== null && !props.readOnly);
@@ -445,18 +455,30 @@ function highlightPicked(element: HTMLElement | null) {
 }
 
 function unpick() {
+  picked.value?.chip?.element.classList.remove('ref-armed');
   picked.value = null;
   highlightPicked(null);
 }
 
-function pick(root: HTMLElement, element: HTMLElement, blockIndex: number) {
+function pick(
+  root: HTMLElement,
+  element: HTMLElement,
+  blockIndex: number,
+  chip: HTMLAnchorElement | null,
+) {
   const speakable = root.dataset.speakable !== undefined;
-  const buttonCount = 1 + (props.readOnly ? 0 : 2) + (speakable ? 1 : 0);
+  const buttonCount = 1 + (props.readOnly ? 0 : 2) + (speakable ? 1 : 0) + (chip ? 1 : 0);
   const width =
     buttonCount * (coarsePointer.value ? actionButtonWidth.touch : actionButtonWidth.mouse);
   const placement = placeActions(root, blockTextRange(element), width, false);
   if (!placement) return;
-  picked.value = { ...placement, blockIndex, speakable };
+  picked.value = {
+    ...placement,
+    blockIndex,
+    speakable,
+    chip: chip ? { ...chipTarget(chip), element: chip } : null,
+  };
+  chip?.classList.add('ref-armed');
   copied.value = false;
   highlightPicked(element);
 }
@@ -467,22 +489,55 @@ function pick(root: HTMLElement, element: HTMLElement, blockIndex: number) {
 async function onClick(event: MouseEvent) {
   const target = event.target;
   if (!(target instanceof Element)) return;
+  // A chip in the text is a click on its section too; it only adds a button to the section's.
+  const found = chipAt(event);
+  const chip =
+    found && !found.closest('.answer-tags') && found.closest('[data-anchor-root]') ? found : null;
   const ignored = `[${insertedAttribute}], .answer-tags, button, a, input, textarea, select, label`;
-  if (target.closest(ignored)) return;
+  if (!chip && target.closest(ignored)) return;
   if (selectionAtPointerDown || !window.getSelection()?.isCollapsed) {
     unpick();
     return;
   }
-  const root = target.closest<HTMLElement>('[data-anchor-root]');
+  const root = (chip ?? target).closest<HTMLElement>('[data-anchor-root]');
   const blocks = root && container()?.contains(root) ? speechBlocks(root) : [];
-  const block = blocks[blockIndexAt(blocks, target)];
-  const element = block && pickableElementAt(block.element, target);
-  const alreadyPicked = element === pickedElement;
+  const block = blocks[blockIndexAt(blocks, chip ?? target)];
+  const element = block && pickableElementAt(block.element, chip ?? target);
+  const armedBefore = picked.value?.chip?.element ?? null;
+  // The block is let go by a tap on it again, or on its armed chip again; another chip in it
+  // only moves the arming.
+  const letGo = element === pickedElement && (chip === null || chip === armedBefore);
   unpick();
-  if (!root || !block || !element || alreadyPicked) return;
-  actionsPlaceKey.value = openCommentsAt(event.clientX, event.clientY)?.key ?? null;
+  if (!root || !block || !element || letGo) return;
+  actionsPlaceKey.value = openCommentsAt(event.clientX, event.clientY, chip)?.key ?? null;
   await nextTick();
-  pick(root, element, blocks.indexOf(block));
+  pick(root, element, blocks.indexOf(block), chip);
+  if (chip && clickedWithKeyboard(event)) {
+    await nextTick();
+    openChipButton.value?.focus();
+  }
+}
+
+async function openChip() {
+  const chip = picked.value?.chip;
+  if (!chip) return;
+  unpick();
+  await router.push(chip.href);
+}
+
+// Escape lets go of an armed chip, and hands the keyboard back to the chip.
+function onEscape(event: KeyboardEvent) {
+  const chip = picked.value?.chip;
+  if (event.key !== 'Escape' || !chip) return;
+  unpick();
+  chip.element.focus();
+}
+
+// A chip's label is an inserted element, outside every comment's quote, so a click on a chip counts
+// as a click on the text the chip is made of.
+function caretInChip(chip: HTMLAnchorElement) {
+  const node = textNodes(chip)[0];
+  return node ? { node, offset: Math.floor(node.length / 2) } : null;
 }
 
 function caretAt(x: number, y: number) {
@@ -494,8 +549,8 @@ function caretAt(x: number, y: number) {
 
 // Every comment covering the tapped spot opens after its own quote. Comments whose quotes end at
 // the same point share one place. The block's buttons go to the place of the smallest quote.
-function openCommentsAt(x: number, y: number) {
-  const caret = caretAt(x, y);
+function openCommentsAt(x: number, y: number, chip: HTMLAnchorElement | null) {
+  const caret = chip ? caretInChip(chip) : caretAt(x, y);
   if (!caret) return null;
   const hits = props.comments.flatMap((comment) => {
     const range = anchors.value.get(comment.id);
@@ -878,6 +933,7 @@ onMounted(() => {
   // between the text and the document.
   root?.addEventListener('click', onClick);
   document.addEventListener('selectionchange', onSelectionChange);
+  document.addEventListener('keydown', onEscape);
   resizeObserver = new ResizeObserver(scheduleMeasure);
   if (root) resizeObserver.observe(root);
   reanchor();
@@ -891,6 +947,7 @@ onBeforeUnmount(() => {
   container()?.removeEventListener('click', onClick);
   highlightPicked(null);
   document.removeEventListener('selectionchange', onSelectionChange);
+  document.removeEventListener('keydown', onEscape);
   closeAllPlaces();
   resizeObserver?.disconnect();
   visibilityObserver?.disconnect();
@@ -995,7 +1052,7 @@ watch(
 
     <Teleport :to="actionsPlace?.actionsMount" :disabled="!actionsPlace">
       <div
-        v-if="actions && (commentable || playable)"
+        v-if="actions && (commentable || playable || picked?.chip)"
         class="selection-actions"
         :class="{ 'in-opened': actionsPlace }"
         :style="
@@ -1041,6 +1098,19 @@ watch(
           @click="playPicked"
         >
           <MediaIcon :name="pickedPlaying ? 'pause' : 'play'" />
+        </button>
+        <button
+          v-if="picked?.chip"
+          ref="openChipButton"
+          type="button"
+          class="comment-button"
+          :aria-label="`Open ${picked.chip.label}`"
+          :title="`Open ${picked.chip.label}`"
+          @pointerdown.prevent
+          @mousedown.prevent
+          @click="openChip"
+        >
+          <MediaIcon name="open" />
         </button>
         <button
           v-if="commentable"
