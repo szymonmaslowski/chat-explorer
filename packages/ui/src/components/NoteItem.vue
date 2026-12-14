@@ -427,6 +427,20 @@ function changeGroup(groupId: string | null) {
       @click.stop
     >
       <button
+        v-if="armedChip && pickedIndex !== null"
+        ref="openChipButton"
+        type="button"
+        :aria-label="`Open ${armedChip.label}`"
+        :title="`Open ${armedChip.label}`"
+        @pointerdown.prevent
+        @mousedown.prevent
+        @touchstart.prevent
+        @pointerup="onTouchUp($event, openChip)"
+        @click="openChip"
+      >
+        <MediaIcon name="open" />
+      </button>
+      <button
         type="button"
         :aria-label="quoteCopied ? 'Copied' : 'Copy as a quote'"
         :title="quoteCopied ? 'Copied' : 'Copy as a quote from this note'"
@@ -450,20 +464,6 @@ function changeGroup(groupId: string | null) {
         @click="playActions"
       >
         <MediaIcon :name="actionsPlaying ? 'pause' : 'play'" />
-      </button>
-      <button
-        v-if="armedChip && pickedIndex !== null"
-        ref="openChipButton"
-        type="button"
-        :aria-label="`Open ${armedChip.label}`"
-        :title="`Open ${armedChip.label}`"
-        @pointerdown.prevent
-        @mousedown.prevent
-        @touchstart.prevent
-        @pointerup="onTouchUp($event, openChip)"
-        @click="openChip"
-      >
-        <MediaIcon name="open" />
       </button>
     </div>
   </article>

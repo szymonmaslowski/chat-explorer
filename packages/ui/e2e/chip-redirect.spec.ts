@@ -74,6 +74,12 @@ test('a click on a chip goes nowhere, and shows the section’s buttons, its com
   const open = buttons.getByRole('button', { name: new RegExp(`^Open ${forkId}`) });
   await expect(open).toBeVisible();
   await expect(chip).toHaveClass(/ref-armed/);
+  // The chip's button comes first, and the section's own buttons keep their order after it.
+  const names = await buttons
+    .getByRole('button')
+    .evaluateAll((all) => all.map((button) => button.getAttribute('aria-label')));
+  expect(names[0]).toMatch(new RegExp(`^Open ${forkId}`));
+  expect(names.slice(1)).toEqual(['Bookmark', 'Copy this block', 'Comment']);
 
   // Only that button goes there.
   await open.click();
@@ -152,6 +158,11 @@ test('in a note, a click on a chip opens the note and shows the buttons of its b
   await expect(buttons.getByRole('button', { name: 'Copy as a quote' })).toBeVisible();
   const open = buttons.getByRole('button', { name: new RegExp(`^Open ${forkId}`) });
   await expect(open).toBeVisible();
+  const names = await buttons
+    .getByRole('button')
+    .evaluateAll((all) => all.map((button) => button.getAttribute('aria-label')));
+  expect(names[0]).toMatch(new RegExp(`^Open ${forkId}`));
+  expect(names.slice(1)).toEqual(['Copy as a quote']);
   await open.click();
   await expect(page).toHaveURL(`/e/${explorationId}`);
 });

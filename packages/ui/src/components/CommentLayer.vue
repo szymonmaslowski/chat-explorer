@@ -1062,6 +1062,19 @@ watch(
         "
       >
         <button
+          v-if="picked?.chip"
+          ref="openChipButton"
+          type="button"
+          class="comment-button"
+          :aria-label="`Open ${picked.chip.label}`"
+          :title="`Open ${picked.chip.label}`"
+          @pointerdown.prevent
+          @mousedown.prevent
+          @click="openChip"
+        >
+          <MediaIcon name="open" />
+        </button>
+        <button
           v-if="commentable"
           type="button"
           class="comment-button"
@@ -1098,19 +1111,6 @@ watch(
           @click="playPicked"
         >
           <MediaIcon :name="pickedPlaying ? 'pause' : 'play'" />
-        </button>
-        <button
-          v-if="picked?.chip"
-          ref="openChipButton"
-          type="button"
-          class="comment-button"
-          :aria-label="`Open ${picked.chip.label}`"
-          :title="`Open ${picked.chip.label}`"
-          @pointerdown.prevent
-          @mousedown.prevent
-          @click="openChip"
-        >
-          <MediaIcon name="open" />
         </button>
         <button
           v-if="commentable"
