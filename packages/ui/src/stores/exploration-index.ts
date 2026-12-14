@@ -33,6 +33,7 @@ function buildIndex(state: ExplorationState) {
       (comment) => comment.replyMessageId,
     ),
     filesByMessage: groupedBy<MessageFile>(files, (file) => file.messageId),
+    filesByComment: groupedBy<MessageFile>(files, (file) => file.commentId),
     filesBySubmission: groupedBy<MessageFile>(files, (file) => file.submissionId),
     activitiesByFork: sortedGroupedBy<Activity>(
       () => state.activities.values(),

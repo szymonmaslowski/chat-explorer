@@ -25,6 +25,9 @@ const props = defineProps<{
   message: Message;
   quotedComments: readonly Comment[];
   files: readonly MessageFile[];
+  // A comment's files belong to the comment, not to the message it went out in. A fork started
+  // from a comment never shows the comment's card, so its message is the only place they show.
+  commentFiles: ReadonlyMap<string, readonly MessageFile[]>;
   shared: boolean;
   isNew: boolean;
   answeredPart: AnsweredPartLookup;
@@ -366,6 +369,7 @@ onMounted(findBlocks);
           @click="armChipOf($event)"
           v-html="commentHtmls.get(comment.id)"
         />
+        <FileLinks :files="commentFiles.get(comment.id) ?? []" />
       </div>
       <FileLinks :files="listedFiles" />
       <div
