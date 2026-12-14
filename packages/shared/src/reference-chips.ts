@@ -105,6 +105,8 @@ export function referenceChips(markdown: MarkdownRenderer) {
     open.attrSet('class', `ref-chip ref-worded${target.muted ? ' ref-muted' : ''}`);
     open.attrSet('data-ref-kind', reference.kind);
     open.attrSet('data-ref-id', reference.id);
+    // The label can be cut short to fit the line, so the whole of it is in the tooltip.
+    if (!open.attrGet('title')) open.attrSet('title', referenceLabel(reference.id, target.title));
     const label = new state.Token('html_inline', '', 0);
     label.content = labelHtml(reference, target);
     return { end, tokens: [open, ...inner, label, children[end]!] };

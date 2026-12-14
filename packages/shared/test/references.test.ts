@@ -130,6 +130,8 @@ describe('chips in markdown', () => {
     // The whole chip links to the address, message part included, with no domain.
     expect(chip).toContain(`href="/e/${chat}/f/${fork}#m-abcdefghjk"`);
     expect(chip).not.toContain('tailnet');
+    // The label can be cut short on a narrow line, so the tooltip has all of it.
+    expect(chip).toContain('title="fork_em2ejp6bd4 Plan: chips &lt;b&gt;"');
     // The words are text of the message; the id and title are inserted after them.
     expect(html).toContain('>the <strong>plan</strong><span class="ref-label" data-inserted');
     expect(html).toContain('<span class="ref-id">fork_em2ejp6bd4</span>');

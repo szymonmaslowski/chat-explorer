@@ -458,5 +458,32 @@ a.ref-chip:hover {
   margin-left: 0.4em;
   padding-left: 0.4em;
   border-left: 1px solid var(--border);
+  vertical-align: bottom;
   white-space: nowrap;
+}
+
+/* A chip that was clicked: the button that opens it is shown, and the chip stands out. */
+.ref-chip.ref-armed {
+  border-color: var(--accent);
+}
+
+/* The button of a chip in a place with no section buttons, right after the chip. */
+.ref-go {
+  display: inline-grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  margin-left: 0.3rem;
+  padding: 0;
+  vertical-align: middle;
+}
+
+.ref-go svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
 }
