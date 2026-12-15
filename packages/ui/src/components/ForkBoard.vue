@@ -490,6 +490,10 @@ async function onDrop(columnId: string | null, cards: Fork[]) {
   width: 12rem;
 }
 
+.main-row > .empty {
+  width: auto;
+}
+
 .divider {
   margin: 1rem 0;
   border: none;
