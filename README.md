@@ -70,7 +70,7 @@ On the phone, open the address. Start a new exploration from the explorations pa
 
 ### Who answers
 
-The runner, which the daemon starts when `runner.enabled` is set, answers forks in containers. The model picker in the status bar (Sonnet or Opus) sets the model. Running `/explore-chat <id>` in a terminal attaches that session to the chat. With the runner set up, the session answers the main fork, and the runner the others. When the runner is offline, a waiting fork offers **Answer in the terminal**, which hands that one fork to the session until it answers. Coding forks wait for the runner, since they need their container. Without the runner, the session answers every fork.
+The runner, which the daemon starts when `runner.enabled` is set, answers forks in containers. The model picker in the status bar (Sonnet or Opus) sets the model. Running `/explore-chat <id>` in a terminal attaches that session to the chat. With the runner set up, the session answers the main fork, and the runner the others. When the runner is offline, a waiting fork offers **Answer in the terminal**, which hands that one fork to the session until it answers. Coding forks wait for the runner, since they need their container. Without the runner, the session answers every fork. [docs/runner.md](docs/runner.md) explains how the daemon and the runner work together: starting, leases, online and offline, stopping, and the logs.
 
 ### Dictation
 
