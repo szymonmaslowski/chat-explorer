@@ -43,6 +43,7 @@ import {
   mainFork,
 } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
+import { holdScroll } from '../lib/hold-scroll';
 import { keepSameList, keepSameMap, noItems } from '../lib/stable';
 import { awaitsAnswer, isUnread } from '../lib/read-state';
 import {
@@ -313,10 +314,6 @@ async function endReview(restoreScroll: boolean) {
   await nextTick();
   window.scrollTo(0, scrollBeforeReview);
 }
-function confirmReview() {
-  replyBar.value?.send();
-  void endReview(false);
-}
 function jumpFromReview(comment: Comment) {
   void endReview(false);
   void router.push({ hash: `#c-${comment.id}` });
@@ -395,8 +392,15 @@ const scrollToBottom = () =>
   window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
 
 async function onSubmitted() {
+  const fromReview = reviewing.value;
+  reviewing.value = false;
   await nextTick();
-  scrollToBottom();
+  if (!fromReview) return scrollToBottom();
+  // The conversation comes back where the review was scrolled, near its top: a smooth scroll from
+  // there would ride through the whole fork, and fall short as the new message and cards render.
+  const end = () => document.documentElement.scrollHeight;
+  window.scrollTo({ top: end() });
+  holdScroll(end);
 }
 
 // Follow new messages only when the reader is already at the end of the fork.
@@ -554,7 +558,7 @@ watch(
         :fork-id="fork.id"
         :drafts="reviewDrafts"
         :can-confirm="replyBar?.canSubmit ?? false"
-        @confirm="confirmReview"
+        @confirm="replyBar?.send()"
         @cancel="endReview(true)"
         @jump="jumpFromReview"
       />

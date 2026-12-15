@@ -83,5 +83,55 @@ for (const viewport of [
       await page.waitForTimeout(1_000);
       expect(await page.evaluate(() => window.scrollY)).toBe(boardScroll);
     });
+
+    test('after Confirm, the page goes straight to the end, where the message is', async ({
+      page,
+      request,
+    }) => {
+      const { explorationId, messages } = await longChat(request, 20);
+      const last = messages.at(-1)!;
+      const { forks } = (await (
+        await request.get(`/api/explorations/${explorationId}`)
+      ).json()) as Snapshot;
+      await request.post(`/api/explorations/${explorationId}/comments`, {
+        data: {
+          messageId: last.id,
+          viewForkId: forks[0]!.id,
+          quote: '',
+          startOffset: 0,
+          endOffset: 0,
+          body: 'A draft to review',
+        },
+      });
+      await page.goto(`/e/${explorationId}`);
+      await expect(page.getByText('Answer 20.')).toBeVisible();
+      await page.getByPlaceholder('Reply to Claude').fill('My next question');
+      await page.getByRole('button', { name: 'Submit' }).click();
+      const review = page.getByRole('region', { name: 'Review before sending' });
+      await expect(review.locator('.confirm')).toHaveText('Confirm');
+
+      // Where the conversation sits on every frame once the review is gone: it must never show
+      // anything but its end, not a ride down from the top.
+      await page.evaluate(() => {
+        const distances: number[] = [];
+        Object.assign(window, { distancesFromEnd: distances });
+        const sample = () => {
+          if (!document.querySelector('.submit-review')) {
+            const { scrollHeight } = document.documentElement;
+            distances.push(scrollHeight - window.innerHeight - window.scrollY);
+          }
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+      await review.getByRole('button', { name: 'Confirm' }).click();
+      await expect(page.locator('.queued-submission')).toBeInViewport();
+      await page.waitForTimeout(1_500);
+      const distances = await page.evaluate(
+        () => (window as unknown as { distancesFromEnd: number[] }).distancesFromEnd,
+      );
+      expect(distances.length).toBeGreaterThan(0);
+      expect(Math.max(...distances)).toBeLessThan(2);
+    });
   });
 }
