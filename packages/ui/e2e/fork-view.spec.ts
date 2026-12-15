@@ -176,7 +176,7 @@ test("goes from an answer to the start of the next answer, past the user's messa
     page.locator('.message.assistant', { hasText: 'First paragraph 1.' }),
     page.locator('.message.assistant', { hasText: 'Second paragraph 1.' }),
   ];
-  await expect(page.locator('.message.user', { hasText: 'And more?' })).toHaveCount(1);
+  await expect(page.locator('.message.user')).toHaveCount(2);
   await first.locator('.role').scrollIntoViewIfNeeded();
 
   await first.getByRole('button', { name: 'Go to the next answer' }).click();
