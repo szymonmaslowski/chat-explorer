@@ -545,9 +545,8 @@ export class RunStore {
       : null;
   }
 
-  // An attached terminal session is a runner for its chat's main fork, or for all its forks while
-  // no runner is online: it claims them, holds them while it heartbeats, and lets one go once it
-  // answered.
+  // An attached terminal session is a runner for its chat's main fork and the forks the user
+  // handed to it: it claims them, holds them while it heartbeats, and lets one go once it answered.
   claimForShim(explorationId: string, shimId: string) {
     for (const fork of this.claimable(shimId)) {
       if (fork.explorationId === explorationId)
