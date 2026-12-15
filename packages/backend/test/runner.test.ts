@@ -490,7 +490,7 @@ describe('the runner', () => {
     const run = () => store.snapshot(explorationId).forkRuns[0];
     runner.start();
     store.submit(explorationId, mainForkId, 'Clone it');
-    await until(() => run()?.status === 'answering');
+    await until(() => run()?.status === 'working');
     expect(runs.requestStop(mainForkId)).toBe(true);
     await until(() => run()?.status === 'idle', 5_000);
     expect(run()?.handledUpTo).toBe(store.readFork(mainForkId).messages.at(-1)!.id);
@@ -539,7 +539,7 @@ describe('the runner', () => {
     expect(warnings()).toHaveLength(1);
     verdict = { stop: 'The workspace is 16.0 GB, past 1.5 times its limit.' };
     await until(() => engineRuns[0]!.stopped);
-    await until(() => store.snapshot(explorationId).forkRuns[0]?.status !== 'answering');
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status !== 'working');
     await runner.stop();
   });
 
@@ -554,7 +554,7 @@ describe('the runner', () => {
       engineRuns[0]!.emit({ type: 'heartbeat' });
     }
     expect(engineRuns[0]!.stopped).toBe(false);
-    expect(store.snapshot(explorationId).forkRuns[0]?.status).toBe('answering');
+    expect(store.snapshot(explorationId).forkRuns[0]?.status).toBe('working');
     await until(() => engineRuns[0]!.stopped, 1_000);
     await runner.stop();
   });
@@ -656,7 +656,7 @@ describe('the runner', () => {
 
       engineRuns[0]!.emit({ ...turnEnd, answer: 'First.' });
       await until(() => handledUpTo(context) === userId(context, 'Long question'));
-      expect(store.snapshot(explorationId).forkRuns[0]!.status).toBe('answering');
+      expect(store.snapshot(explorationId).forkRuns[0]!.status).toBe('working');
 
       engineRuns[0]!.emit({ type: 'tool', name: 'Bash', summary: 'Running' });
       engineRuns[0]!.emit({ ...turnEnd, answer: 'Second.' });
@@ -679,7 +679,7 @@ describe('the runner', () => {
       engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
       await new Promise((resolve) => setTimeout(resolve, 250));
       expect(handledUpTo(context)).toBe(userId(context, 'Long question'));
-      expect(store.snapshot(explorationId).forkRuns[0]!.status).toBe('answering');
+      expect(store.snapshot(explorationId).forkRuns[0]!.status).toBe('working');
       await runner.stop();
     });
 

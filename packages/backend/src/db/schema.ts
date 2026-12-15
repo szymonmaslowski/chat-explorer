@@ -543,4 +543,12 @@ export const migrations = [
   -- An attempt that died mid-turn: the next one tells Claude its last turn was cut off.
   ALTER TABLE fork_runs ADD COLUMN cut_off INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- A fork's run says working, the word the page shows and the terminal session's status uses.
+  ALTER TABLE fork_runs ADD COLUMN new_status TEXT NOT NULL DEFAULT 'idle'
+    CHECK (new_status IN ('idle', 'working', 'waiting_limit', 'waiting_memory', 'failed'));
+  UPDATE fork_runs SET new_status = CASE status WHEN 'answering' THEN 'working' ELSE status END;
+  ALTER TABLE fork_runs DROP COLUMN status;
+  ALTER TABLE fork_runs RENAME COLUMN new_status TO status;
+  `,
 ];

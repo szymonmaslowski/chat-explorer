@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { answeredChat, attachFakeSession, detachFakeSession, test } from './helpers';
+import { answeredChat, attachFakeSession, detachFakeSession, shimId, test } from './helpers';
 
 test('asks to wake Claude in its terminal when it stopped listening with messages queued', async ({
   page,
@@ -50,4 +50,33 @@ test.describe('on a phone', () => {
     expect(box.y + box.height).toBeLessThanOrEqual(replyTop);
     await detachFakeSession(request);
   });
+});
+
+test('shows a working terminal with the pulsing dot of a working fork', async ({
+  page,
+  request,
+}) => {
+  const explorationId = await answeredChat(request);
+  await attachFakeSession(request, explorationId);
+  await page.goto(`/e/${explorationId}`);
+  await page.getByPlaceholder('Reply to Claude').fill('Go on');
+  await page.getByRole('button', { name: 'Submit' }).click();
+  await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
+    data: { shimId, waitMs: 1_000 },
+  });
+
+  const status = page.locator('.status');
+  await expect(status.locator('.label')).toHaveText('working');
+  const warning = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.background = 'var(--warning)';
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return colour;
+  });
+  const dot = status.locator('.dot');
+  await expect(dot).toHaveCSS('background-color', warning);
+  await expect(dot).toHaveCSS('animation-name', /pulse/);
+  await detachFakeSession(request);
 });

@@ -126,7 +126,7 @@ describe('steps of an attached terminal session', () => {
       })
     ).json();
     expect(store.snapshot(explorationId).forkRuns[0]).toMatchObject({
-      status: 'answering',
+      status: 'working',
       heldByTerminal: true,
     });
     expect(hub.status(explorationId)).toBe('working');

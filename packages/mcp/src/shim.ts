@@ -199,7 +199,7 @@ export function createShim(options: ShimOptions) {
     'get_map',
     {
       description:
-        'Get the fork tree of an exploration: each fork with its parent, summary, message count, whether it awaits an answer, and its run: who answers it (heldByTerminal), status (idle, answering, waiting_limit, failed), model and context use. No message bodies.',
+        'Get the fork tree of an exploration: each fork with its parent, summary, message count, whether it awaits an answer, and its run: who answers it (heldByTerminal), status (idle, working, waiting_limit, waiting_memory, failed), model and context use. No message bodies.',
       inputSchema: {
         explorationId: z.string().optional().describe('Defaults to the attached exploration'),
       },

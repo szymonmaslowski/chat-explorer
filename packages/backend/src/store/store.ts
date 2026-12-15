@@ -400,7 +400,7 @@ export class ChatStore {
         .all<ActivityRow>(
           `SELECT activities.* FROM activities
              JOIN fork_runs ON fork_runs.fork_id = activities.fork_id
-               AND fork_runs.attempt = activities.attempt AND fork_runs.status = 'answering'
+               AND fork_runs.attempt = activities.attempt AND fork_runs.status = 'working'
            WHERE activities.exploration_id = ?
            ORDER BY activities.created_at, activities.rowid`,
           explorationId,
@@ -1679,7 +1679,7 @@ export class ChatStore {
            OR EXISTS (SELECT 1 FROM submissions WHERE fork_id = forks.id AND status = 'queued')
            OR EXISTS (
              SELECT 1 FROM fork_runs WHERE fork_id = forks.id
-               AND (status = 'answering' OR (lease_id IS NOT NULL AND lease_expires_at > ?))
+               AND (status = 'working' OR (lease_id IS NOT NULL AND lease_expires_at > ?))
            )
          )`,
         forkId,

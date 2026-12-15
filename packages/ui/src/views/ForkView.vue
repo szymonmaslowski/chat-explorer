@@ -175,7 +175,7 @@ const activityGroups = computed<Map<string, AttemptGroup[]>>((previous) => {
 // A run that posted answers in the middle has a group under each; only the newest is working.
 const isWorking = ({ summary }: AttemptGroup) => {
   if (
-    forkRun.value?.status !== 'answering' ||
+    forkRun.value?.status !== 'working' ||
     summary.attempt !== forkRun.value.attempt ||
     summary.interrupted
   ) {
@@ -248,7 +248,7 @@ function splittable(message: Message, index: number) {
     !offline.value &&
     !archived.value &&
     !awaitingAnswer.value &&
-    forkRun.value?.status !== 'answering' &&
+    forkRun.value?.status !== 'working' &&
     message.role === 'user' &&
     message.forkId === fork.value?.id &&
     previous?.role === 'assistant' &&
@@ -802,10 +802,6 @@ watch(
 
 .bookmarks-button {
   gap: 0.25rem;
-}
-
-.answering {
-  font-style: italic;
 }
 
 .reply-fork {

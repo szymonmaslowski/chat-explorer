@@ -54,10 +54,10 @@ async function act(action: (forkId: string) => Promise<unknown>) {
       Stop
     </button>
   </p>
-  <p v-else-if="run?.status === 'answering' && run.heldByTerminal" class="run-status muted">
+  <p v-else-if="run?.status === 'working' && run.heldByTerminal" class="run-status muted">
     Claude is working in the terminal…
   </p>
-  <p v-else-if="run?.status === 'answering'" class="run-status muted">
+  <p v-else-if="run?.status === 'working'" class="run-status muted">
     Claude is working…
     <button
       type="button"

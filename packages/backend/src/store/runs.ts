@@ -124,11 +124,11 @@ export class RunStore {
   // How the chat looks from the runner's side: working while one of its forks is answered,
   // listening while a runner is around, detached otherwise.
   status(explorationId: string): 'working' | 'listening' | 'detached' {
-    const answering = this.db.get<{ fork_id: string }>(
-      "SELECT fork_id FROM fork_runs WHERE exploration_id = ? AND status = 'answering' LIMIT 1",
+    const working = this.db.get<{ fork_id: string }>(
+      "SELECT fork_id FROM fork_runs WHERE exploration_id = ? AND status = 'working' LIMIT 1",
       explorationId,
     );
-    if (answering) return 'working';
+    if (working) return 'working';
     return this.runnerOnline() ? 'listening' : 'detached';
   }
 
@@ -199,7 +199,7 @@ export class RunStore {
         attempt: row.attempt + 1,
         failed_attempts: failedAttempts,
         cut_off: cutOff ? 1 : 0,
-        status: 'answering',
+        status: 'working',
         status_detail: null,
       });
       return {
@@ -313,7 +313,7 @@ export class RunStore {
 
   startTurn(forkId: string, leaseId: string) {
     this.requireLease(forkId, leaseId);
-    this.update(forkId, { status: 'answering', status_detail: null });
+    this.update(forkId, { status: 'working', status_detail: null });
     this.publishRun(forkId);
   }
 
@@ -326,7 +326,7 @@ export class RunStore {
       input_cursor: upToMessageId,
       failed_attempts: 0,
       cut_off: 0,
-      status: more ? 'answering' : 'idle',
+      status: more ? 'working' : 'idle',
       status_detail: null,
     });
     this.publishRun(forkId);
@@ -588,7 +588,7 @@ export class RunStore {
       input_cursor: upToMessageId,
       failed_attempts: 0,
       cut_off: 0,
-      status: 'answering',
+      status: 'working',
     });
     this.followUps.set(forkId, { answerId, lastStepAt: this.now() });
     this.publishRun(forkId);

@@ -7,12 +7,7 @@ import { createTestStore, seedConversation } from './helpers.js';
 function setup() {
   const context = createTestStore();
   const conversation = seedConversation(context.store);
-  const hub = new FeedbackHub(
-    context.store,
-    context.bus,
-    () => context.clock.now,
-    context.runs,
-  );
+  const hub = new FeedbackHub(context.store, context.bus, () => context.clock.now, context.runs);
   context.store.attach({
     explorationId: conversation.explorationId,
     shimId: 'shim-a',
@@ -39,7 +34,7 @@ describe('an attached terminal session as the runner of its chat', () => {
     expect(result).toMatchObject({ status: 'feedback', forks: [{ forkId: mainForkId }] });
     expect(runs.claimable()).toEqual([]);
     expect(store.snapshot(explorationId).forkRuns[0]).toMatchObject({
-      status: 'answering',
+      status: 'working',
       heldByTerminal: true,
     });
     expect(runs.requestStop(mainForkId)).toBe(false);
@@ -57,7 +52,7 @@ describe('an attached terminal session as the runner of its chat', () => {
     runs.finishShimTurn(mainForkId, 'shim-a', fork!.inReplyTo, 'answer-id');
     // It keeps the fork while it works on after answering.
     expect(store.snapshot(explorationId).forkRuns[0]).toMatchObject({
-      status: 'answering',
+      status: 'working',
       heldByTerminal: true,
     });
     runs.releaseShimFollowUps('shim-a');
@@ -173,7 +168,7 @@ describe('the main fork overseeing the other forks', () => {
     store.submit(explorationId, mainForkId, 'Working on it');
     await feedback();
     expect(store.forkMap(explorationId)[0]?.run).toMatchObject({
-      status: 'answering',
+      status: 'working',
       heldByTerminal: true,
     });
   });
