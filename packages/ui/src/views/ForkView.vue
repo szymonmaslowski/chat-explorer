@@ -466,19 +466,17 @@ watch(
           @toggle-bookmarks="bookmarksOpen = !bookmarksOpen"
         />
       </template>
-      <template v-if="fork" #actions="{ close, inMenu }">
+      <template v-if="fork && path.length > 0" #pinned-actions>
         <button
-          v-if="path.length > 0"
           type="button"
-          :role="inMenu ? 'menuitem' : undefined"
-          :class="{ 'icon-button': !inMenu }"
+          class="icon-button"
           title="Scroll to the bottom of the fork"
-          @click="(close(), scrollToBottom())"
+          @click="scrollToBottom"
         >
-          <MediaIcon name="to-end" /><span :class="{ 'visually-hidden': !inMenu }"
-            >Scroll to the bottom</span
-          >
+          <MediaIcon name="to-end" /><span class="visually-hidden">Scroll to the bottom</span>
         </button>
+      </template>
+      <template v-if="fork" #actions="{ close, inMenu }">
         <ConfirmButton
           v-if="lastUnread"
           label="Mark read"
