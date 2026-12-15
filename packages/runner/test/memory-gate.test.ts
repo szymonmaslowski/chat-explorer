@@ -6,6 +6,7 @@ import {
   MemoryGate,
   memoryReserveBytes,
   memoryShortage,
+  parallelMemoryWarning,
 } from '../src/memory-gate.js';
 import { RunRefusedError } from '../src/run-spec.js';
 
@@ -39,6 +40,20 @@ describe("coding containers' memory cap", () => {
     expect(codingMemory(undefined, gigabytes(2), 1).refusal).toContain(
       'too little for a coding fork',
     );
+  });
+});
+
+describe('the warning about too little memory for maxParallel', () => {
+  it('says how many coding forks fit building at once, and what Docker needs for all', () => {
+    expect(parallelMemoryWarning(gigabytes(8), 10)).toBe(
+      "Docker has 8.0 GB of memory: about 3 coding forks can build or test at once, fewer than maxParallel (10), so the others wait for memory. For 10, give Docker 21.5 GB in Docker Desktop's settings, then restart the daemon.",
+    );
+  });
+
+  it('stays quiet when Docker fits them all, for one fork, or when its memory is unknown', () => {
+    expect(parallelMemoryWarning(gigabytes(24), 10)).toBeNull();
+    expect(parallelMemoryWarning(gigabytes(8), 1)).toBeNull();
+    expect(parallelMemoryWarning(null, 10)).toBeNull();
   });
 });
 

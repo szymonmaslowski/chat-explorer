@@ -15,7 +15,12 @@ import { RunnerClient } from './client.js';
 import { egressContainer, ensureEgress, toolsHost } from './egress.js';
 import { refreshTokenFiles, removeLeftoverCredentials } from './credential-files.js';
 import { GitHubAppTokens } from './github-app.js';
-import { codingMemory, codingNeedsBytes, MemoryGate } from './memory-gate.js';
+import {
+  codingMemory,
+  codingNeedsBytes,
+  MemoryGate,
+  parallelMemoryWarning,
+} from './memory-gate.js';
 import { Runner } from './runner.js';
 import { runtime } from './container-runtime.js';
 import { readRunnerConfig, type RunnerConfig } from './runner-config.js';
@@ -177,5 +182,7 @@ export async function startRunner(options: StartRunnerOptions) {
     ? `allowed, but ${sizing.refusal}`
     : `allowed (up to ${sizing.memory} memory each, started while Docker has memory free; ${config.coding.processes} processes, ${config.coding.cpus ?? 'all'} CPUs)`;
   options.log(`Runner started with ${image}, coding ${config.coding.enabled ? coding : 'off'}.`);
+  const memoryWarning = parallelMemoryWarning(dockerBytes, options.maxParallel);
+  if (config.coding.enabled && !sizing.refusal && memoryWarning) options.log(memoryWarning);
   return runner;
 }

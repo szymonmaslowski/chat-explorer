@@ -11,6 +11,8 @@ export const codingNeedsBytes = memoryReserveBytes + codingStartBytes;
 // The least a coding container gets by default, and about twice what this repository's install,
 // build and tests took at their peak in one, measured at 1.8 GB.
 const defaultCodingCapBytes = 4 * gibibyte;
+// What one coding fork building or testing is counted as taking, from the same measurement.
+export const codingBusyBytes = 2 * gibibyte;
 
 const bytesOf = (memory: string) =>
   Number(memory.slice(0, -1)) * (memory.endsWith('g') ? gibibyte : mebibyte);
@@ -49,6 +51,16 @@ export function codingMemory(
   }
   const cap = Math.min(spare, Math.max(defaultCodingCapBytes, (2 * spare) / maxParallel));
   return { memory: configured ?? `${Math.floor(cap / mebibyte)}m`, refusal: null };
+}
+
+// A warning when Docker's memory fits fewer coding forks building at once than the runner may run,
+// or null. Not a refusal: forks mostly wait for the model, and the rest wait for memory.
+export function parallelMemoryWarning(dockerBytes: number | null, maxParallel: number) {
+  if (dockerBytes === null || maxParallel < 2) return null;
+  const busyForks = Math.floor((dockerBytes - memoryReserveBytes) / codingBusyBytes);
+  if (busyForks >= maxParallel) return null;
+  const needed = memoryReserveBytes + maxParallel * codingBusyBytes;
+  return `Docker has ${shown(dockerBytes)} of memory: about ${Math.max(busyForks, 0)} coding forks can build or test at once, fewer than maxParallel (${maxParallel}), so the others wait for memory. For ${maxParallel}, give Docker ${shown(needed)} in Docker Desktop's settings, then restart the daemon.`;
 }
 
 // Why a new coding container can't start now, or null when it can.
