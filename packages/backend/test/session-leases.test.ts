@@ -134,6 +134,24 @@ describe('an attached terminal session as the runner of its chat', () => {
     expect(runs.claimable()).toEqual([{ forkId: side.id, explorationId }]);
   });
 
+  it('leaves the others to a full runner that holds leases and stopped claiming', async () => {
+    const { store, runs, clock, feedback, explorationId, answer } = setup();
+    const busy = store.forkAtAnswer(answer.id);
+    const waiting = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, busy.id, 'Keeps the runner busy');
+    store.deliverQueued(explorationId);
+    runs.runnerSeen();
+    const lease = runs.claim(busy.id, 'runner-a')!;
+    store.submit(explorationId, waiting.id, 'Waits for a free slot');
+    for (let beat = 0; beat < 6; beat++) {
+      clock.now += 20_000;
+      runs.heartbeat(busy.id, lease.leaseId);
+    }
+
+    expect(forkIds(await feedback())).toEqual([]);
+    expect(runs.claimable().map((fork) => fork.forkId)).toContain(waiting.id);
+  });
+
   it('takes all forks of its chat while no runner is online', async () => {
     const { store, feedback, explorationId, mainForkId, answer } = setup();
     const side = store.forkAtAnswer(answer.id);

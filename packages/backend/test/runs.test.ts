@@ -259,4 +259,18 @@ describe('status from the runner', () => {
     clock.now += 120_000;
     expect(runs.status(explorationId)).toBe('detached');
   });
+
+  it('is listening while a full runner holds its leases without claiming more', () => {
+    const { runs, ask, clock, explorationId, mainForkId } = setup();
+    ask('A question');
+    const lease = runs.claim(mainForkId, 'runner-a')!;
+    runs.finishTurn(mainForkId, lease.leaseId, runs.pendingInput(mainForkId, lease.leaseId)[0]!.id);
+    for (let beat = 0; beat < 6; beat++) {
+      clock.now += 20_000;
+      runs.heartbeat(mainForkId, lease.leaseId);
+    }
+    expect(runs.status(explorationId)).toBe('listening');
+    clock.now += leaseMs;
+    expect(runs.status(explorationId)).toBe('detached');
+  });
 });

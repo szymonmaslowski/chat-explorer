@@ -26,7 +26,7 @@ interface RunnerReports {
   capacity: CodingCapacity | null;
   capabilities: RunnerCapabilities;
 }
-// A runner that asked for work within this time counts as online.
+// A runner that asked for work within this time, or holds a lease, counts as online.
 const runnerOnlineMs = 90_000;
 // After this many attempts that died before answering, the fork waits for Retry.
 export const maxFailedAttempts = 3;
@@ -159,8 +159,16 @@ export class RunStore {
     return this.now() - at < runnerOnlineMs;
   }
 
+  // A full runner stops asking for work, but its heartbeats keep its leases, so it still counts.
   private runnerOnline() {
-    return this.now() - this.lastRunnerSeenAt < runnerOnlineMs;
+    if (this.now() - this.lastRunnerSeenAt < runnerOnlineMs) return true;
+    return (
+      this.db.get<{ found: number }>(
+        `SELECT 1 AS found FROM fork_runs
+         WHERE lease_id IS NOT NULL AND runner_id NOT LIKE 'shim:%' AND lease_expires_at > ?`,
+        this.now(),
+      ) !== undefined
+    );
   }
 
   // A lease that expired without being released belonged to a run that died: that attempt failed.
