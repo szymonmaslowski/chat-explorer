@@ -1,10 +1,11 @@
-import type { BoardColumn, Fork } from '@shared/types';
+import type { BoardColumn, Fork, ForkRun } from '@shared/types';
 
 export const mapViews = ['board', 'graph'] as const;
 export type MapView = (typeof mapViews)[number];
 
 const viewKey = (explorationId: string) => `chat-explorer.map-view.${explorationId}`;
 const archivedKey = (explorationId: string) => `chat-explorer.map-archived.${explorationId}`;
+const workingKey = (explorationId: string) => `chat-explorer.board-working.${explorationId}`;
 
 // Which view of the forks this device shows for a chat: the graph or the board.
 export function readMapView(explorationId: string): MapView {
@@ -36,6 +37,30 @@ export function storeArchivedOnly(explorationId: string, shown: boolean) {
     if (shown) localStorage.setItem(archivedKey(explorationId), 'true');
     else localStorage.removeItem(archivedKey(explorationId));
   } catch {}
+}
+
+// Whether this device shows only the working forks of a chat on its board.
+export function readWorkingOnly(explorationId: string) {
+  try {
+    return localStorage.getItem(workingKey(explorationId)) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function storeWorkingOnly(explorationId: string, shown: boolean) {
+  try {
+    if (shown) localStorage.setItem(workingKey(explorationId), 'true');
+    else localStorage.removeItem(workingKey(explorationId));
+  } catch {}
+}
+
+// The forks with a turn running now, whether the runner or an attached terminal session holds it.
+// A fork waiting for the usage limit or for memory is paused, not working.
+export function workingForkIds(forkRuns: Map<string, ForkRun>) {
+  return new Set(
+    [...forkRuns.values()].filter((run) => run.status === 'answering').map((run) => run.forkId),
+  );
 }
 
 // The forks archived themselves. Archiving never reaches the forks above or below one.
@@ -77,10 +102,12 @@ export interface BoardColumnView {
 }
 
 export interface BoardLayout {
-  // Null while the chat has no main fork to show.
+  // Null while the chat has no main fork to show, or the working filter hides it.
   main: Fork | null;
   columns: BoardColumnView[];
   ungrouped: Fork[];
+  // Whether forks with no column exist at all, so the filter keeps their section in place.
+  hasUngrouped: boolean;
 }
 
 const byPlace = (a: Fork, b: Fork) =>
@@ -88,32 +115,41 @@ const byPlace = (a: Fork, b: Fork) =>
 
 // The board: the main fork on top, the columns left to right with their forks from the top
 // down, and under them the forks with no column. With `archivedOnly`, only archived forks show,
-// in the columns that hold one. Archiving never changes a fork's column or place.
+// in the columns that hold one. Archiving never changes a fork's column or place. With
+// `workingIds`, only those forks show, archived or not, and every column stays, so the board keeps
+// its shape while forks start and finish.
 export function boardLayout(
   forks: Iterable<Fork>,
   columns: BoardColumn[],
   archivedIds: Set<string>,
   archivedOnly: boolean,
+  workingIds: Set<string> | null = null,
 ): BoardLayout {
   const all = [...forks];
-  const shown = all.filter(
+  const placed = all.filter(
     (fork) => fork.parentForkId !== null && archivedIds.has(fork.id) === archivedOnly,
   );
-  const known = new Set(columns.map((column) => column.id));
-  const inColumn = (id: string | null) =>
-    shown
-      .filter(
+  // A working archived fork shows too: it is busy, whatever the reader filed away.
+  const shown = workingIds
+    ? all.filter(
         (fork) =>
-          (fork.boardColumnId !== null && known.has(fork.boardColumnId)
-            ? fork.boardColumnId
-            : null) === id,
+          fork.parentForkId !== null &&
+          workingIds.has(fork.id) &&
+          (!archivedOnly || archivedIds.has(fork.id)),
       )
-      .sort(byPlace);
+    : placed;
+  const known = new Set(columns.map((column) => column.id));
+  const columnOf = (fork: Fork) =>
+    fork.boardColumnId !== null && known.has(fork.boardColumnId) ? fork.boardColumnId : null;
+  const inColumn = (id: string | null) =>
+    shown.filter((fork) => columnOf(fork) === id).sort(byPlace);
   const views = columns.map((column) => ({ column, forks: inColumn(column.id) }));
+  const main = all.find((fork) => fork.parentForkId === null) ?? null;
   return {
-    main: all.find((fork) => fork.parentForkId === null) ?? null,
+    main: main && (!workingIds || workingIds.has(main.id)) ? main : null,
     columns: archivedOnly ? views.filter((view) => view.forks.length > 0) : views,
     ungrouped: inColumn(null),
+    hasUngrouped: placed.some((fork) => columnOf(fork) === null),
   };
 }
 

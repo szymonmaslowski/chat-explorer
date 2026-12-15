@@ -51,6 +51,23 @@ describe('boardLayout', () => {
     expect(layout.ungrouped.map((f) => f.id)).toEqual(['d']);
   });
 
+  it('with the working filter, shows only working forks and keeps every column', () => {
+    const layout = boardLayout(forks, columns, new Set(['b']), false, new Set(['b', 'c']));
+    expect(layout.main).toBeNull();
+    expect(layout.columns.map((view) => [view.column.id, view.forks.map((f) => f.id)])).toEqual([
+      ['c1', ['b']],
+      ['c2', []],
+    ]);
+    expect(layout.ungrouped.map((f) => f.id)).toEqual(['c']);
+  });
+
+  it('with the working filter, keeps the main fork and the Ungrouped section while they apply', () => {
+    const layout = boardLayout(forks, columns, new Set(), false, new Set(['main']));
+    expect(layout.main?.id).toBe('main');
+    expect(layout.ungrouped).toEqual([]);
+    expect(layout.hasUngrouped).toBe(true);
+  });
+
   it('hides archived forks in the normal view but keeps their column', () => {
     const layout = boardLayout(forks, columns, new Set(['a']), false);
     expect(layout.columns[0]!.forks.map((f) => f.id)).toEqual(['b']);

@@ -12,8 +12,11 @@ import {
   graphForkIds,
   readArchivedOnly,
   readMapView,
+  readWorkingOnly,
   storeArchivedOnly,
   storeMapView,
+  storeWorkingOnly,
+  workingForkIds,
   type MapView,
 } from '../lib/board';
 import ExplorationHeader from '../components/ExplorationHeader.vue';
@@ -52,6 +55,13 @@ const showArchived = computed({
     storeArchivedOnly(props.explorationId, shown);
   },
 });
+
+const workingOnly = ref(readWorkingOnly(props.explorationId));
+function chooseWorkingOnly(shown: boolean) {
+  workingOnly.value = shown;
+  storeWorkingOnly(props.explorationId, shown);
+}
+const workingForks = computed(() => workingForkIds(state.value.forkRuns));
 
 const view = ref<MapView>(readMapView(props.explorationId));
 function chooseView(chosen: MapView) {
@@ -184,8 +194,11 @@ const layout = computed(() => {
       :view="view"
       :archived-only="showArchived"
       :archived-count="archivedForks.size"
+      :working-only="workingOnly"
+      :working-count="workingForks.size"
       @view="chooseView"
       @archived="showArchived = $event"
+      @working="chooseWorkingOnly"
     />
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -197,6 +210,7 @@ const layout = computed(() => {
       :exploration-id="explorationId"
       :current-fork-id="currentForkId"
       :archived-only="showArchived"
+      :working-ids="workingOnly ? workingForks : null"
     />
 
     <div v-else-if="layout" class="canvas-scroll">

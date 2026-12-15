@@ -15,14 +15,23 @@ const props = defineProps<{
   explorationId: string;
   currentForkId?: string;
   archivedOnly: boolean;
+  // With the working filter on, the forks to show; null shows them all.
+  workingIds: Set<string> | null;
 }>();
 
 const state = computed(() => openExploration(props.explorationId));
 const columns = computed(() => state.value.exploration?.boardColumns ?? []);
 const archivedIds = computed(() => archivedForkIds(state.value.forks));
 const layout = computed(() =>
-  boardLayout(state.value.forks.values(), columns.value, archivedIds.value, props.archivedOnly),
+  boardLayout(
+    state.value.forks.values(),
+    columns.value,
+    archivedIds.value,
+    props.archivedOnly,
+    props.workingIds,
+  ),
 );
+const filtered = computed(() => props.workingIds !== null);
 const movable = computed(() => !props.archivedOnly && !offline.value);
 
 const messageCounts = computed(() => {
@@ -234,6 +243,7 @@ async function onDrop(columnId: string | null, cards: Fork[]) {
         :can-move-up="false"
         :can-move-down="false"
       />
+      <p v-else-if="filtered" class="muted empty">Main chat: nothing working.</p>
     </section>
     <hr class="divider" />
 
@@ -317,7 +327,7 @@ async function onDrop(columnId: string | null, cards: Fork[]) {
               v-if="view.forks.length === 0 && !placeholderAt(view.column.id, 0)"
               class="muted empty"
             >
-              Drop forks here.
+              {{ filtered ? 'Nothing working.' : 'Drop forks here.' }}
             </p>
             <template v-for="(fork, index) in view.forks" :key="fork.id">
               <div
@@ -395,11 +405,16 @@ async function onDrop(columnId: string | null, cards: Fork[]) {
     </div>
 
     <section
-      v-if="layout.ungrouped.length > 0 || (dragged !== null && !archivedOnly)"
+      v-if="
+        layout.ungrouped.length > 0 ||
+        (filtered && layout.hasUngrouped) ||
+        (dragged !== null && !archivedOnly)
+      "
       class="ungrouped"
       aria-label="Ungrouped"
     >
       <h2 class="ungrouped-heading">Ungrouped</h2>
+      <p v-if="filtered && layout.ungrouped.length === 0" class="muted empty">Nothing working.</p>
       <div
         class="ungrouped-body"
         @dragover="onDragOverBody($event, null, layout.ungrouped)"
