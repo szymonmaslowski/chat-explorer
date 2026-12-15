@@ -198,7 +198,12 @@ const shown = (item: RequestItem) => item.final ?? drafts.get(item.id) ?? item.o
 function resultLink(item: RequestItem) {
   if (item.outcome !== 'done' || !item.resultId) return null;
   const action = shown(item);
-  if (action.kind === 'fork' || action.kind === 'fork_settings' || action.kind === 'message') {
+  if (
+    action.kind === 'fork' ||
+    action.kind === 'fork_settings' ||
+    action.kind === 'fork_archive' ||
+    action.kind === 'message'
+  ) {
     const forkId = action.forkId;
     return { to: `/e/${props.explorationId}/f/${forkId}`, label: 'Open the fork' };
   }
@@ -348,7 +353,9 @@ async function decide(decision: 'approve' | 'reject') {
           @change="setAllowed(area, ($event.target as HTMLInputElement).checked)"
         />
         {{ allowAreaLabel(area) }}
-        <span v-if="area === 'forks'" class="muted"> (up to the runner's limit per hour)</span>
+        <span v-if="area === 'forks'" class="muted">
+          (new forks up to the runner's limit per hour)</span
+        >
       </label>
       <p v-if="allowedNow.length > 0" class="warning">
         Applies when you approve. A fork that reads hostile content, such as a web page or a README,
