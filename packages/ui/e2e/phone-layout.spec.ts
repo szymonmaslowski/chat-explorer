@@ -103,6 +103,16 @@ test('keeps a fork header short, with every action in one menu', async ({
   }
   await expect(header.locator('.links')).toHaveText(/^Chat\s*Notes$/);
   expect((await header.locator('.status .label').boundingBox())!.width).toBeGreaterThan(30);
+  // The badge's wider tap target stops short of the button beside it.
+  const scrollBox = (await header
+    .getByRole('button', { name: 'Scroll to the bottom' })
+    .boundingBox())!;
+  expect(
+    await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.textContent?.trim(),
+      [scrollBox.x + 1, scrollBox.y + scrollBox.height / 2],
+    ),
+  ).toBe('Scroll to the bottom');
   // The bookmarks badge, scrolling to the bottom and the menu button.
   await expect(titleRow.getByRole('button')).toHaveCount(3);
   await expect(header.locator('code')).toHaveCount(0);
@@ -182,6 +192,13 @@ test('marks the fork name with its bookmarks, an unread answer and archiving', a
   const bookmarks = titleRow.getByRole('button', { name: 'Bookmarks (2)' });
   await expect(bookmarks).toBeVisible();
   await expect(bookmarks.locator('text')).toHaveText('2');
+  // A thumb a little off the small badge still opens the bookmarks. A mouse click, since a tap
+  // gets nudged onto the nearest button by the browser.
+  const badgeBox = (await bookmarks.boundingBox())!;
+  await page.mouse.click(badgeBox.x + badgeBox.width / 2, badgeBox.y - 8);
+  await expect(page.getByRole('list', { name: 'Bookmarks' })).toBeVisible();
+  await page.mouse.click(badgeBox.x + badgeBox.width / 2, badgeBox.y + badgeBox.height + 8);
+  await expect(page.getByRole('list', { name: 'Bookmarks' })).toHaveCount(0);
 
   // Seen for a moment, the answer counts as read and the dot goes.
   await expect(titleRow.getByRole('img', { name: 'New answer' })).toHaveCount(0, {

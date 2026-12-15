@@ -50,11 +50,28 @@ const archived = computed(() => props.fork.archivedAt !== null);
 }
 
 .bookmarks {
+  position: relative;
   display: inline-flex;
+  min-width: 0;
+  min-height: 0;
   padding: 0;
   border: none;
   background: none;
   cursor: pointer;
+}
+
+/* A thumb-sized target around the small badge, without moving the icon or growing the row. Its
+   sides stay inside the gap to the buttons beside the name, so it never covers them. */
+.bookmarks::before {
+  content: '';
+  position: absolute;
+  inset: -0.5rem;
+}
+
+@media (pointer: coarse) {
+  .bookmarks::before {
+    inset: -0.75rem -0.55rem;
+  }
 }
 
 .bookmarks svg {
