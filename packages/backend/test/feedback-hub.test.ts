@@ -94,7 +94,7 @@ describe('feedback hub', () => {
     hub.stop();
   });
 
-  it('reports answering while delivered forks wait for an answer', async () => {
+  it('reports working while delivered forks wait for an answer', async () => {
     const { store, hub, explorationId, mainForkId } = setup();
     store.submit(explorationId, mainForkId, 'hello');
     store.deliverQueued(explorationId);

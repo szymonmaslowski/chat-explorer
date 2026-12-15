@@ -198,7 +198,7 @@ describe('what a turn reports', () => {
       { afterMessageId: question.id, kind: 'tool', attempt: 1, interrupted: false },
     ]);
     expect(snapshot.forkRuns).toMatchObject([
-      { status: 'answering', model: 'claude-haiku-5-5', contextTokens: 17_000 },
+      { status: 'working', model: 'claude-haiku-5-5', contextTokens: 17_000 },
     ]);
     runs.finishTurn(mainForkId, lease.leaseId, question.id);
     runs.release(mainForkId, lease.leaseId);

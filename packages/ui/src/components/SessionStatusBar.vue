@@ -14,7 +14,7 @@ type RunState = RunStatus | 'waiting';
 const runLabels: Record<RunState, string> = {
   idle: 'done',
   waiting: 'waiting',
-  answering: 'working',
+  working: 'working',
   waiting_limit: 'waiting for the limit',
   waiting_memory: 'waiting for memory',
   failed: 'failed',
@@ -22,7 +22,7 @@ const runLabels: Record<RunState, string> = {
 const runExplanations: Record<RunState, string> = {
   idle: 'Claude has answered in this fork',
   waiting: 'This fork waits for Claude to start',
-  answering: 'Claude is answering in this fork',
+  working: 'Claude is answering in this fork',
   waiting_limit: 'Claude waits for the usage limit in this fork',
   waiting_memory: 'This coding fork waits for Docker memory another one is using',
   failed: 'Claude could not answer in this fork',
@@ -98,8 +98,6 @@ const title = computed(() => {
   background: var(--warning);
 }
 
-/* A runner fork's run status is still `answering`; the terminal session's is `working`. */
-.answering .dot,
 .working .dot,
 .waiting .dot {
   background: var(--warning);

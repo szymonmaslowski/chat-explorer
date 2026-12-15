@@ -247,7 +247,7 @@ export interface ReplyDraft {
 }
 
 // The agent loop's state of a fork: what its runner is doing and how full the context is.
-export type RunStatus = 'idle' | 'answering' | 'waiting_limit' | 'waiting_memory' | 'failed';
+export type RunStatus = 'idle' | 'working' | 'waiting_limit' | 'waiting_memory' | 'failed';
 
 // How many coding forks fit in Docker's memory at once, each at its cap, and which forks hold that
 // room now: a coding fork outside them waits while all of it is taken.
