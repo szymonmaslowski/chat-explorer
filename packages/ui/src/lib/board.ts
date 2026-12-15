@@ -59,7 +59,7 @@ export function storeWorkingOnly(explorationId: string, shown: boolean) {
 // A fork waiting for the usage limit or for memory is paused, not working.
 export function workingForkIds(forkRuns: Map<string, ForkRun>) {
   return new Set(
-    [...forkRuns.values()].filter((run) => run.status === 'answering').map((run) => run.forkId),
+    [...forkRuns.values()].filter((run) => run.status === 'working').map((run) => run.forkId),
   );
 }
 
