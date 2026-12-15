@@ -14,12 +14,26 @@ export const chipAt = (event: Event) =>
     ? event.target.closest<HTMLAnchorElement>('a.ref-chip')
     : null;
 
-// A finger or a pen. A click knows its pointer where the browser reports one; otherwise the
-// device's main pointer says.
-export const touched = (event: MouseEvent) =>
-  event instanceof PointerEvent
-    ? event.pointerType === 'touch' || event.pointerType === 'pen'
-    : event.detail !== 0 && matchMedia('(pointer: coarse)').matches;
+// The pointer of the latest press, for a click that does not say which pointer made it: some
+// browsers send a plain mouse event, and a screen can have a touch panel and a trackpad at once.
+let latestPointer = '';
+document.addEventListener(
+  'pointerdown',
+  (press) => {
+    latestPointer = press.pointerType;
+  },
+  true,
+);
+
+// A finger or a pen. A click with no keyboard behind it knows its pointer where the browser says;
+// otherwise the pointer of the press that made it does.
+export const touched = (event: MouseEvent) => {
+  const pointer = event instanceof PointerEvent ? event.pointerType : latestPointer;
+  return (
+    (event instanceof PointerEvent || event.detail !== 0) &&
+    (pointer === 'touch' || pointer === 'pen')
+  );
+};
 
 let armed: { chip: HTMLAnchorElement; button: HTMLButtonElement; stop: () => void } | null = null;
 // A click goes through every handler up to the document, and arms its chip once.

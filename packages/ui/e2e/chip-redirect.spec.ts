@@ -122,10 +122,15 @@ test.describe('on a touch screen', () => {
     const open = page.getByRole('button', { name: new RegExp(`^Open ${forkId}`) });
     await expect(open).toBeVisible();
     await expect(chip).toHaveClass(/ref-armed/);
-    const [chipBox, openBox] = [(await chip.boundingBox())!, (await open.boundingBox())!];
-    expect(openBox.y).toBeGreaterThanOrEqual(chipBox.y + chipBox.height);
-    expect(openBox.y).toBeLessThan(chipBox.y + chipBox.height + 24);
-    expect(openBox.x).toBeGreaterThanOrEqual(chipBox.x - 1);
+    // Right under the chip, once the page has settled: the comments that open move the chip, and
+    // the button follows a frame later.
+    await expect
+      .poll(async () => {
+        const [chipBox, openBox] = [(await chip.boundingBox())!, (await open.boundingBox())!];
+        const below = openBox.y - (chipBox.y + chipBox.height);
+        return below >= 0 && below < 24 && openBox.x >= chipBox.x - 1;
+      })
+      .toBe(true);
 
     // Only that button goes there.
     await open.tap();
@@ -188,8 +193,12 @@ test.describe('on a touch screen', () => {
     await expect(buttons.getByRole('button', { name: /^Open/ })).toHaveCount(0);
     const open = page.getByRole('button', { name: new RegExp(`^Open ${forkId}`) });
     await expect(open).toBeVisible();
-    const [chipBox, openBox] = [(await chip.boundingBox())!, (await open.boundingBox())!];
-    expect(openBox.y).toBeGreaterThanOrEqual(chipBox.y + chipBox.height);
+    await expect
+      .poll(async () => {
+        const [chipBox, openBox] = [(await chip.boundingBox())!, (await open.boundingBox())!];
+        return openBox.y >= chipBox.y + chipBox.height;
+      })
+      .toBe(true);
     await open.tap();
     await expect(page).toHaveURL(`/e/${explorationId}`);
   });
@@ -219,9 +228,41 @@ test.describe('on a touch screen', () => {
     // A comment has no sections: no bar of block buttons, and the card is as large as before.
     await expect(page.locator('.selection-actions')).toHaveCount(0);
     expect((await card.boundingBox())!.height).toBe(before.height);
-    const [chipBox, goBox] = [(await chip.boundingBox())!, (await go.boundingBox())!];
-    expect(goBox.y).toBeGreaterThanOrEqual(chipBox.y + chipBox.height);
+    await expect
+      .poll(async () => {
+        const [chipBox, goBox] = [(await chip.boundingBox())!, (await go.boundingBox())!];
+        return goBox.y >= chipBox.y + chipBox.height;
+      })
+      .toBe(true);
     await page.keyboard.press('Escape');
     await expect(go).toHaveCount(0);
+  });
+});
+
+test.describe('on a touch screen that also has a trackpad', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  // Some browsers send a plain mouse event for a click, so the pointer of the press decides, not
+  // the device's main pointer, which stays a touch screen.
+  test('a click with no pointer of its own follows the pointer that pressed', async ({
+    page,
+    request,
+  }) => {
+    const { explorationId, firstMessageId } = await chatWithChip(request);
+    await page.goto(`/e/${explorationId}`);
+    const worded = content(page).locator('a.ref-worded');
+    const click = (pointerType: string) =>
+      worded.evaluate((link, type) => {
+        link.dispatchEvent(new PointerEvent('pointerdown', { pointerType: type, bubbles: true }));
+        link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      }, pointerType);
+
+    await click('touch');
+    await expect(page.getByRole('button', { name: /^Open fork_/ })).toBeVisible();
+    await expect(page).toHaveURL(`/e/${explorationId}`);
+
+    await click('mouse');
+    await expect(page).toHaveURL(`/e/${explorationId}#m-${firstMessageId}`);
+    await expect(page.getByRole('button', { name: /^Open fork_/ })).toHaveCount(0);
   });
 });
