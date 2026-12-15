@@ -313,7 +313,7 @@ test('restarts the container of a fork with coding off, while its runner holds o
   await expect(forkSettings.getByRole('status')).toContainText('closes once no answer is running');
 });
 
-test("shows a comment another fork's Claude drafted, as a draft the user sends", async ({
+test("shows a comment another fork's agent drafted, and its correction live", async ({
   page,
   request,
 }) => {
@@ -353,28 +353,32 @@ test("shows a comment another fork's Claude drafted, as a draft the user sends",
   const side = await claim();
   expect(side.lease.forkId).not.toBe(mainForkId);
 
-  const drafted = await request.post('/api/tools/mcp', {
-    headers: {
-      authorization: `Bearer ${side.lease.toolsToken}`,
-      accept: 'application/json, text/event-stream',
-    },
-    data: {
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'tools/call',
-      params: {
-        name: 'draft_comment',
-        arguments: { forkId: mainForkId, text: 'From the side fork: compare with Memcached.' },
+  const draftComment = async (toolArguments: Record<string, string>) => {
+    const response = await request.post('/api/tools/mcp', {
+      headers: {
+        authorization: `Bearer ${side.lease.toolsToken}`,
+        accept: 'application/json, text/event-stream',
       },
-    },
+      data: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'draft_comment', arguments: toolArguments },
+      },
+    });
+    const { result } = await response.json();
+    expect(result.isError).toBeFalsy();
+    return JSON.parse(result.content[0].text);
+  };
+  const { commentId } = await draftComment({
+    forkId: mainForkId,
+    text: 'From the side fork: compare with Memcached.',
   });
-  const { result } = await drafted.json();
-  expect(result.isError).toBeFalsy();
-  const { commentId } = JSON.parse(result.content[0].text);
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(`/e/${explorationId}/f/${mainForkId}`);
-  const card = page.locator('.comment-card.draft');
+  // Drafts starting with "Marker:" only show the test that the page has caught up; see below.
+  const card = page.locator('.comment-card.draft').filter({ hasNotText: 'Marker:' });
   await expect(card).toContainText('From the side fork: compare with Memcached.');
   const draftedBy = card.locator('.drafted-by');
   await expect(draftedBy).toContainText('Drafted by the fork:');
@@ -387,4 +391,42 @@ test("shows a comment another fork's Claude drafted, as a draft the user sends",
   await draftedBy.getByRole('button', { name: 'Copy ID' }).click();
   await expect(draftedBy.getByRole('button', { name: 'Copied' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(commentId);
+
+  // The fork corrects its draft by id: the open page shows the new text in the same card.
+  await draftComment({ forkId: mainForkId, commentId, text: 'Compare with Valkey instead.' });
+  await expect(card).toContainText('Compare with Valkey instead.');
+  await expect(card).not.toContainText('Memcached');
+  await expect(page.locator('.comment-card.draft')).toHaveCount(1);
+  await expect(draftedBy.locator('code')).toHaveText(commentId);
+
+  // A correction that arrives while the user edits leaves their editor alone, and the last write
+  // wins: Save keeps the user's words, Cancel shows the fork's.
+  const savedBody = async () => {
+    const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
+    return snapshot.comments.find((comment: { id: string }) => comment.id === commentId).body;
+  };
+  // The page gets changes in the order they're made, so once it shows a draft made after the
+  // correction, it has the correction too.
+  const correctWhileEditing = async (text: string) => {
+    await draftComment({ forkId: mainForkId, commentId, text });
+    expect(await savedBody()).toBe(text);
+    await draftComment({ forkId: mainForkId, text: `Marker: after ${text}` });
+    await expect(page.getByText(`Marker: after ${text}`)).toBeVisible();
+  };
+  const editor = card.locator('textarea');
+  await card.getByRole('button', { name: 'Edit' }).click();
+  await editor.fill('My own words.');
+  await correctWhileEditing('Compare with Dragonfly.');
+  await expect(editor).toHaveValue('My own words.');
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(savedBody).toBe('My own words.');
+  await expect(card).toContainText('My own words.');
+
+  await card.getByRole('button', { name: 'Edit' }).click();
+  await editor.fill('Second thoughts.');
+  await correctWhileEditing('Compare with KeyDB.');
+  await expect(editor).toHaveValue('Second thoughts.');
+  await card.getByRole('button', { name: 'Cancel' }).click();
+  await expect(card).toContainText('Compare with KeyDB.');
+  expect(await savedBody()).toBe('Compare with KeyDB.');
 });

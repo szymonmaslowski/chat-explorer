@@ -29,6 +29,9 @@ describe('the context of a new engine session', () => {
     expect(context.systemPrompt).toContain('[c:');
     expect(context.systemPrompt).toContain('"Drafted by the fork <forkId>." under its tag');
     expect(context.systemPrompt).toMatch(/draft_comment .*It returns the comment id/);
+    expect(context.systemPrompt).toMatch(
+      /correct a draft you made, call it again with that commentId/,
+    );
   });
 
   it('tells every fork to write its Brief, next to the summary line', () => {
