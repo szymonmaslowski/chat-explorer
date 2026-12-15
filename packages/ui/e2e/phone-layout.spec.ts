@@ -204,13 +204,17 @@ test('works the fork actions menu from the keyboard', async ({ page, request }) 
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, 'First answer.');
   await detachFakeSession(request);
+  // Read, so the item after Copy ID is Mark unread, which needs no confirming.
+  const snapshot = (await (
+    await request.get(`/api/explorations/${explorationId}`)
+  ).json()) as Snapshot;
+  const answer = snapshot.messages.find((message) => message.role === 'assistant')!;
+  await request.post(`/api/explorations/${explorationId}/read`, {
+    data: { messageIds: [answer.id] },
+  });
   await page.goto(`/e/${explorationId}`);
   const button = page.locator('.exploration-header').getByRole('button', { name: 'Fork actions' });
   const menu = page.getByRole('menu', { name: 'Fork actions' });
-  // Read, so the item after Copy ID is Mark unread, which needs no confirming.
-  await expect(
-    page.locator('.exploration-header .title-row').getByRole('img', { name: 'New answer' }),
-  ).toHaveCount(0, { timeout: 10_000 });
 
   await button.focus();
   await page.keyboard.press('Enter');
