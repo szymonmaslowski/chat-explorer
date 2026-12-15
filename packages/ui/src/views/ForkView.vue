@@ -129,11 +129,21 @@ const terminalPaused = computed(() => {
     state.value.connected &&
     (!run || run.heldByTerminal) &&
     state.value.sessionStatus === 'paused' &&
-    state.value.queuedSubmissions.size > 0
+    state.value.queuedSubmissions.size > 0 &&
+    !waitsForRunner.value
   );
 });
 const awaitingAnswer = computed(
   () => !!fork.value && awaitsAnswer(fork.value, state.value.messages, forkRun.value ?? undefined),
+);
+// The terminal session answers only the main fork while a runner is set up, so the others wait for
+// the runner until the user hands one to the session.
+const waitsForRunner = computed(
+  () =>
+    state.value.runnerOffline &&
+    awaitingAnswer.value &&
+    fork.value?.parentForkId !== null &&
+    (!forkRun.value || forkRun.value.status === 'idle'),
 );
 interface AttemptGroup {
   summary: ActivitySummary;
@@ -664,7 +674,14 @@ watch(
           :credential-names="credentialNames"
           @decided="onDecided"
         />
-        <ForkRunStatus :fork-id="fork.id" :run="forkRun" :awaiting-answer="awaitingAnswer" />
+        <ForkRunStatus
+          :fork-id="fork.id"
+          :run="forkRun"
+          :awaiting-answer="awaitingAnswer"
+          :waits-for-runner="waitsForRunner"
+          :coding="fork.coding"
+          :terminal-attached="state.sessionStatus !== 'detached'"
+        />
         <p v-if="terminalPaused" class="terminal-paused" role="status">
           Messages wait: tell Claude in its terminal to continue.
         </p>
