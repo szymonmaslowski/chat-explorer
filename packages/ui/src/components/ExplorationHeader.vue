@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { Fork } from '@shared/types';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api';
 import { useCopied } from '../composables/useCopied';
 import { useLayout, type LayoutPage } from '../composables/useLayout';
-import { usePopover } from '../composables/usePopover';
+import { useMenu } from '../composables/useMenu';
 import { forkLineage, forkTitle } from '../lib/conversation';
 import { awaitsAnswer } from '../lib/read-state';
 import { vTitleWhenClipped } from '../lib/title-when-clipped';
@@ -70,43 +70,13 @@ const runnerFork = computed(() => {
 // `actions` slot gets `inMenu` to draw its items for either place, and `close`, for items that
 // should shut the menu once picked. Focus goes to the first item on opening and back to the button
 // on closing, so the menu works from the keyboard.
-const { open: actionsOpen, closeOnEscape } = usePopover('actionsRoot');
-const actionsButton = ref<HTMLButtonElement | null>(null);
-const actionsMenu = ref<HTMLElement | null>(null);
-const menuItems = () => [
-  ...(actionsMenu.value?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []),
-];
-
-watch(actionsOpen, async (isOpen) => {
-  if (!isOpen) return;
-  await nextTick();
-  menuItems()[0]?.focus();
-});
-
-function closeActions() {
-  actionsOpen.value = false;
-  actionsButton.value?.focus();
-}
-
-function closeActionsOnEscape(event: KeyboardEvent) {
-  if (!actionsOpen.value) return;
-  closeOnEscape(event);
-  actionsButton.value?.focus();
-}
-
-function moveFocus(step: number) {
-  const items = menuItems();
-  const current = items.indexOf(document.activeElement as HTMLElement);
-  items[(current + step + items.length) % items.length]?.focus();
-}
-
-// Tabbing out of the menu closes it, as a tap outside does.
-function closeActionsOnFocusOut(event: FocusEvent) {
-  const next = event.relatedTarget;
-  if (next instanceof Node && !actionsMenu.value?.parentElement?.contains(next)) {
-    actionsOpen.value = false;
-  }
-}
+const {
+  open: actionsOpen,
+  close: closeActions,
+  closeOnEscapeKey: closeActionsOnEscape,
+  moveFocus,
+  closeOnFocusOut: closeActionsOnFocusOut,
+} = useMenu('actionsRoot', 'actionsButton', 'actionsMenu');
 
 const { copied, copy } = useCopied();
 
