@@ -2,12 +2,32 @@
 import type { MapView } from '../lib/board';
 import MediaIcon from './MediaIcon.vue';
 
-defineProps<{ view: MapView; archivedOnly: boolean; archivedCount: number }>();
-const emit = defineEmits<{ view: [view: MapView]; archived: [shown: boolean] }>();
+defineProps<{
+  view: MapView;
+  archivedOnly: boolean;
+  archivedCount: number;
+  workingOnly: boolean;
+  workingCount: number;
+}>();
+const emit = defineEmits<{
+  view: [view: MapView];
+  archived: [shown: boolean];
+  working: [shown: boolean];
+}>();
 </script>
 
 <template>
   <div class="map-toolbar">
+    <button
+      v-if="view === 'board'"
+      type="button"
+      class="working-filter"
+      title="Show only the forks working now"
+      :aria-pressed="workingOnly"
+      @click="emit('working', !workingOnly)"
+    >
+      <span class="dot" aria-hidden="true" />Working ({{ workingCount }})
+    </button>
     <button
       v-if="archivedCount > 0 || archivedOnly"
       type="button"
@@ -56,6 +76,26 @@ const emit = defineEmits<{ view: [view: MapView]; archived: [shown: boolean] }>(
 .map-toolbar button[aria-pressed='true'] {
   background: var(--accent-soft);
   border-color: var(--accent);
+}
+
+.working-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-right: auto;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.working-filter .dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.working-filter[aria-pressed='true'] .dot {
+  background: var(--warning);
 }
 
 .segmented {
