@@ -537,7 +537,7 @@ function onEditorKeydown(event: KeyboardEvent) {
   overflow-y: auto;
 }
 
-.comment-card.expanded > :not(.body) {
+.comment-card.expanded > :not(.body, textarea) {
   flex: none;
 }
 
@@ -549,8 +549,10 @@ function onEditorKeydown(event: KeyboardEvent) {
   background: inherit;
 }
 
-.expanded textarea {
-  flex: 1;
+/* Grows into the card's free space, but never shrinks below its rows: a phone keyboard scrolls the
+   card rather than squashing the text. */
+.comment-card.expanded > textarea {
+  flex: 1 0 auto;
   resize: none;
 }
 

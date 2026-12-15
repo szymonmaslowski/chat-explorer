@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { clearReply, openSeededExploration, test } from './helpers';
+import { answeredChat, clearReply, openSeededExploration, selectAnswer, test } from './helpers';
 
 const shots = process.env.EXPAND_SHOTS;
 
@@ -70,5 +70,40 @@ test.describe('on a phone', () => {
     if (shots) await page.screenshot({ path: `${shots}/reply-expanded-phone.png` });
     await page.locator('.reply-bar').getByRole('button', { name: 'Shrink' }).click();
     await clearReply(page);
+  });
+
+  test('grows the textarea of a comment being edited to fill its expanded card', async ({
+    page,
+    request,
+  }) => {
+    const explorationId = await answeredChat(request);
+    await page.goto(`/e/${explorationId}`);
+    await selectAnswer(page);
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await page.getByPlaceholder('Your comment').fill('A comment to edit at length');
+    await page.locator('.comment-editor').getByRole('button', { name: 'Save' }).click();
+    const card = page.locator('.comment-card.draft');
+    await expect(card).toContainText('A comment to edit at length');
+    await card.getByRole('button', { name: 'Edit' }).click();
+    await card.getByRole('button', { name: 'Expand' }).click();
+    await expect(card).toHaveClass(/expanded/);
+
+    // The card takes its fixed place once it has measured the header and the dock, so the layout
+    // is read until it settles rather than once.
+    const layout = () =>
+      card.evaluate((element) => {
+        const cardBox = element.getBoundingClientRect();
+        const textarea = element.querySelector('textarea')!.getBoundingClientRect();
+        const lowestControl = Math.max(
+          ...[...element.children].map((child) => child.getBoundingClientRect().bottom),
+        );
+        return {
+          spaceUnderControls: cardBox.bottom - lowestControl,
+          textareaShare: textarea.height / cardBox.height,
+        };
+      });
+    await expect.poll(async () => (await layout()).spaceUnderControls).toBeLessThan(24);
+    await expect.poll(async () => (await layout()).textareaShare).toBeGreaterThan(0.5);
+    if (shots) await page.screenshot({ path: `${shots}/comment-card-edit-expanded-phone.png` });
   });
 });
