@@ -103,7 +103,8 @@ test('keeps a fork header short, with every action in one menu', async ({
   }
   await expect(header.locator('.links')).toHaveText(/^Chat\s*Notes$/);
   expect((await header.locator('.status .label').boundingBox())!.width).toBeGreaterThan(30);
-  await expect(titleRow.getByRole('button')).toHaveCount(1);
+  // The menu button and the bookmarks badge.
+  await expect(titleRow.getByRole('button')).toHaveCount(2);
   await expect(header.locator('code')).toHaveCount(0);
 
   await header.getByRole('button', { name: 'Fork actions' }).click();
@@ -111,7 +112,6 @@ test('keeps a fork header short, with every action in one menu', async ({
   await expect(menu.getByRole('menuitem')).toHaveText([
     `Copy ID ${fork.id}`,
     /^Scroll to the bottom\s*$/,
-    /^Bookmarks \(1\)\s*$/,
     /^Mark (un)?read\s*$/,
     /^Archive fork\s*$/,
   ]);
@@ -123,7 +123,8 @@ test('keeps a fork header short, with every action in one menu', async ({
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(fork.id);
   await expect(menu.getByRole('menuitem', { name: /Copied/ })).toBeVisible();
 
-  await menu.getByRole('menuitem', { name: 'Bookmarks (1)' }).click();
+  // The bookmarks open from the badge by the name, not from the menu.
+  await header.locator('.title-group').getByRole('button', { name: 'Bookmarks (1)' }).click();
   await expect(menu).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Bookmarks' })).toBeVisible();
 
@@ -163,7 +164,7 @@ test('marks the fork name with its bookmarks, an unread answer and archiving', a
   const icons = titleRow.locator('.fork-title-icons');
   // No bookmarks: no bookmark icon. The new answer shows as the blue dot.
   await expect(titleRow.getByRole('img', { name: 'New answer' })).toBeVisible();
-  await expect(titleRow.getByRole('img', { name: /bookmark/ })).toHaveCount(0);
+  await expect(titleRow.getByRole('button', { name: /^Bookmarks/ })).toHaveCount(0);
 
   for (const [quote, startOffset] of [
     ['answer', 4],
@@ -179,7 +180,7 @@ test('marks the fork name with its bookmarks, an unread answer and archiving', a
       },
     });
   }
-  const bookmarks = titleRow.getByRole('img', { name: '2 bookmarks' });
+  const bookmarks = titleRow.getByRole('button', { name: 'Bookmarks (2)' });
   await expect(bookmarks).toBeVisible();
   await expect(bookmarks.locator('text')).toHaveText('2');
 

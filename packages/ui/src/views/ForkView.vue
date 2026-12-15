@@ -462,6 +462,8 @@ watch(
           :fork="fork"
           :bookmark-count="viewBookmarks.length"
           :unread="Boolean(lastUnread)"
+          :bookmarks-open="bookmarksOpen"
+          @toggle-bookmarks="bookmarksOpen = !bookmarksOpen"
         />
       </template>
       <template v-if="fork" #actions="{ close, inMenu }">
@@ -476,19 +478,6 @@ watch(
           <MediaIcon name="to-end" /><span :class="{ 'visually-hidden': !inMenu }"
             >Scroll to the bottom</span
           >
-        </button>
-        <button
-          v-if="viewBookmarks.length > 0"
-          type="button"
-          :role="inMenu ? 'menuitem' : undefined"
-          :class="{ 'icon-button bookmarks-button': !inMenu }"
-          :aria-expanded="bookmarksOpen"
-          title="Bookmarks of this fork"
-          @click="(close(), (bookmarksOpen = !bookmarksOpen))"
-        >
-          <MediaIcon name="bookmark" /><span :class="{ 'visually-hidden': !inMenu }"
-            >Bookmarks ({{ viewBookmarks.length }})</span
-          ><span v-if="!inMenu" aria-hidden="true">{{ viewBookmarks.length }}</span>
         </button>
         <ConfirmButton
           v-if="lastUnread"
@@ -798,10 +787,6 @@ watch(
   border: 1px solid var(--warning);
   border-radius: var(--radius);
   color: var(--warning);
-}
-
-.bookmarks-button {
-  gap: 0.25rem;
 }
 
 .reply-fork {

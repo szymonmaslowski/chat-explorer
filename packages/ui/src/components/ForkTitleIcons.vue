@@ -5,33 +5,35 @@ import AttentionDot from './AttentionDot.vue';
 import MediaIcon from './MediaIcon.vue';
 
 // What a glance at the fork's name should tell: its bookmarks, an answer not read yet, and that it
-// is archived.
+// is archived. The bookmarks badge is also the way to the fork's list of bookmarks.
 const props = defineProps<{
   fork: Fork;
   bookmarkCount: number;
   unread: boolean;
+  bookmarksOpen: boolean;
 }>();
+defineEmits<{ toggleBookmarks: [] }>();
 
-const bookmarksLabel = computed(
-  () => `${props.bookmarkCount} bookmark${props.bookmarkCount === 1 ? '' : 's'}`,
-);
+const bookmarksLabel = computed(() => `Bookmarks (${props.bookmarkCount})`);
 const archived = computed(() => props.fork.archivedAt !== null);
 </script>
 
 <template>
   <span v-if="bookmarkCount > 0 || unread || archived" class="fork-title-icons">
-    <span
+    <button
       v-if="bookmarkCount > 0"
+      type="button"
       class="bookmarks"
-      role="img"
       :aria-label="bookmarksLabel"
+      :aria-expanded="bookmarksOpen"
       :title="bookmarksLabel"
+      @click="$emit('toggleBookmarks')"
     >
       <svg viewBox="0 0 20 24" aria-hidden="true">
         <path d="M3 1h14a1 1 0 0 1 1 1v21l-8-5-8 5V2a1 1 0 0 1 1-1z" />
         <text x="10" y="11">{{ bookmarkCount > 99 ? '99+' : bookmarkCount }}</text>
       </svg>
-    </span>
+    </button>
     <AttentionDot v-if="unread" attention="unread" />
     <span v-if="archived" class="archived" role="img" aria-label="Archived" title="Archived">
       <MediaIcon name="archive" />
@@ -45,6 +47,14 @@ const archived = computed(() => props.fork.archivedAt !== null);
   align-items: center;
   gap: 0.4rem;
   align-self: center;
+}
+
+.bookmarks {
+  display: inline-flex;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
 }
 
 .bookmarks svg {
