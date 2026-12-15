@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { usePopover } from '../composables/usePopover';
+import { useMenu } from '../composables/useMenu';
 import {
   goToBlock,
   restartBlock,
@@ -24,7 +24,12 @@ const nextRate = () => speechRates[(speechRates.indexOf(speech.rate) + 1) % spee
 
 // Skipping, speed and "Keep reading" share one menu, so the row fits a phone's width. It stays
 // open after a pick, so a speed can be stepped through or skipped several times.
-const { open: menuOpen, closeOnEscape } = usePopover('menuRoot');
+const {
+  open: menuOpen,
+  closeOnEscapeKey,
+  moveFocus,
+  closeOnFocusOut,
+} = useMenu('menuRoot', 'menuButton', 'menu');
 
 function onSeek(event: Event) {
   if (event.target instanceof HTMLInputElement) seekTo(Number(event.target.value));
@@ -91,9 +96,15 @@ function onSeek(event: Event) {
         <MediaIcon name="next" />
       </button>
       <span class="spacer" />
-      <div ref="menuRoot" class="menu-root" @keydown.escape="closeOnEscape">
+      <div
+        ref="menuRoot"
+        class="menu-root"
+        @keydown.escape="closeOnEscapeKey"
+        @focusout="closeOnFocusOut"
+      >
         <button
           type="button"
+          ref="menuButton"
           aria-haspopup="menu"
           :aria-expanded="menuOpen"
           aria-label="More reading controls"
@@ -102,7 +113,15 @@ function onSeek(event: Event) {
         >
           <MediaIcon name="more" />
         </button>
-        <div v-if="menuOpen" class="drop-down-menu" role="menu" aria-label="More reading controls">
+        <div
+          v-if="menuOpen"
+          ref="menu"
+          class="drop-down-menu"
+          role="menu"
+          aria-label="More reading controls"
+          @keydown.down.prevent="moveFocus(1)"
+          @keydown.up.prevent="moveFocus(-1)"
+        >
           <button
             type="button"
             role="menuitem"

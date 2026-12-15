@@ -44,7 +44,7 @@ async function openPlayer(page: Page) {
   return player;
 }
 
-for (const width of [360, 390, 430]) {
+for (const width of [320, 360, 390, 430]) {
   test.describe(`on a phone ${width} px wide`, () => {
     test.use({ viewport: { width, height: 800 }, hasTouch: true });
 
@@ -117,4 +117,23 @@ test('keeps skipping, speed and keep reading in one menu', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(player).toBeVisible();
+});
+
+test('the reading menu works from the keyboard', async ({ page }) => {
+  const player = await openPlayer(page);
+  const button = player.getByRole('button', { name: 'More reading controls' });
+  const menu = player.getByRole('menu', { name: 'More reading controls' });
+
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(menu.getByRole('menuitem', { name: 'Back 5 seconds' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Forward 5 seconds' })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'Keep reading' })).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeFocused();
 });
