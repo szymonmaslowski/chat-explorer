@@ -803,10 +803,6 @@ watch(
   gap: 0.25rem;
 }
 
-.answering {
-  font-style: italic;
-}
-
 .reply-fork {
   display: block;
   margin: 0 0 0.75rem;
