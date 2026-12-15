@@ -274,3 +274,25 @@ describe('status from the runner', () => {
     expect(runs.status(explorationId)).toBe('detached');
   });
 });
+
+describe('archiving a fork with a run', () => {
+  it('refuses while the fork is working, and archives it once the turn ends', () => {
+    const { runs, store, mainForkId, explorationId } = setup();
+    store.submit(explorationId, mainForkId, 'Branch off here', { newFork: true });
+    store.deliverQueued(explorationId);
+    const [, child] = store.forkMap(explorationId);
+    const question = store.readFork(child!.id).messages.at(-1)!;
+    const lease = runs.claim(child!.id, 'runner-a')!;
+    runs.startTurn(child!.id, lease.leaseId);
+
+    expect(() => store.archiveFork(child!.id)).toThrow(
+      expect.objectContaining({
+        code: 'invalid',
+        message: expect.stringContaining('Wait for the answer'),
+      }),
+    );
+    runs.answer(child!.id, lease.leaseId, 'Done.');
+    runs.finishTurn(child!.id, lease.leaseId, question.id);
+    expect(store.archiveFork(child!.id).archivedAt).not.toBeNull();
+  });
+});

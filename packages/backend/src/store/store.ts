@@ -669,6 +669,16 @@ export class ChatStore {
         'A message in this fork is still queued. Cancel it or wait for the answer first.',
       );
     }
+    const working = this.db.get<{ fork_id: string }>(
+      "SELECT fork_id FROM fork_runs WHERE fork_id = ? AND status = 'working'",
+      forkId,
+    );
+    if (working) {
+      throw new StoreError(
+        'invalid',
+        'Claude is answering in this fork. Wait for the answer, then archive it.',
+      );
+    }
     return this.setForkArchivedAt(forkId, this.now());
   }
 
