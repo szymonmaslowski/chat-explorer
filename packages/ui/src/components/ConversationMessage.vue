@@ -8,6 +8,7 @@ import { renderComment, renderMarkdown } from '@shared/markdown';
 import { useCopied } from '../composables/useCopied';
 import { fileIdOfImage, useImageViewer } from '../composables/useImageViewer';
 import { commentLink } from '../lib/conversation';
+import { groupBy } from '../lib/stable';
 import { armChipInline, chipAt } from '../lib/reference-click';
 import { referenceLookup } from '../lib/reference-lookup';
 import LinkedText from './LinkedText.vue';
@@ -25,6 +26,9 @@ const props = defineProps<{
   message: Message;
   quotedComments: readonly Comment[];
   files: readonly MessageFile[];
+  // A comment's files belong to the comment, not to the message it went out in. A fork started
+  // from a comment never shows the comment's card, so its message is the only place they show.
+  commentFiles: readonly MessageFile[];
   shared: boolean;
   isNew: boolean;
   answeredPart: AnsweredPartLookup;
@@ -61,6 +65,7 @@ const commentHtmls = computed(
       ]),
     ),
 );
+const filesOfComment = computed(() => groupBy(props.commentFiles, (file) => file.commentId));
 // A file the text already shows, such as a screenshot in an answer, is not listed again below.
 const listedFiles = computed(() =>
   props.files.filter((file) => !props.message.content.includes(`/api/files/${file.id}`)),
@@ -366,6 +371,7 @@ onMounted(findBlocks);
           @click="armChipOf($event)"
           v-html="commentHtmls.get(comment.id)"
         />
+        <FileLinks :files="filesOfComment.get(comment.id) ?? []" />
       </div>
       <FileLinks :files="listedFiles" />
       <div

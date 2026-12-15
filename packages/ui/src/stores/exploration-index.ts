@@ -33,6 +33,11 @@ function buildIndex(state: ExplorationState) {
       (comment) => comment.replyMessageId,
     ),
     filesByMessage: groupedBy<MessageFile>(files, (file) => file.messageId),
+    // By the message a comment went out in, so a change to one comment's files re-renders only
+    // that message.
+    commentFilesByMessage: groupedBy<MessageFile>(files, (file) =>
+      file.commentId === null ? null : (state.comments.get(file.commentId)?.replyMessageId ?? null),
+    ),
     filesBySubmission: groupedBy<MessageFile>(files, (file) => file.submissionId),
     activitiesByFork: sortedGroupedBy<Activity>(
       () => state.activities.values(),

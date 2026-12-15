@@ -582,6 +582,7 @@ watch(
             :message="message"
             :quoted-comments="lookups.quotedCommentsByMessage.value.get(message.id) ?? noItems"
             :files="lookups.filesByMessage.value.get(message.id) ?? noItems"
+            :comment-files="lookups.commentFilesByMessage.value.get(message.id) ?? noItems"
             :shared="ownStart !== -1 && pathIndex.get(message.id)! < ownStart"
             :is-new="newIds.has(message.id)"
             :answered-part="answeredPart"

@@ -1,5 +1,15 @@
 import { expect, type Page } from '@playwright/test';
-import { answeredChat, chooseCommentType, clickQuotedText, selectAnswer, test } from './helpers';
+import type { Snapshot } from '@shared/types';
+import {
+  answeredChat,
+  attachFakeSession,
+  chooseCommentType,
+  clickQuotedText,
+  deliverAndAnswer,
+  detachFakeSession,
+  selectAnswer,
+  test,
+} from './helpers';
 
 const textFile = (name: string) => ({
   name,
@@ -125,4 +135,32 @@ test('changes the type of a comment while editing it, on Save', async ({ page, r
   await chooseCommentType(card, 'Fork');
   await card.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(card.locator('.label')).toHaveText('Fork');
+});
+
+test('shows the files of a fork comment in the fork it starts', async ({ page, request }) => {
+  const explorationId = await answeredChat(request);
+  await page.goto(`/e/${explorationId}`);
+  await selectAnswer(page);
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  const editor = page.locator('.comment-editor');
+  await chooseCommentType(editor, 'Fork');
+  await editor.locator('input[type=file]').setInputFiles(textFile('trace.txt'));
+  await expect(editor.locator('.file-drafts li')).not.toContainText('Uploading');
+  await editor.locator('textarea').fill('Branch on this trace');
+  await editor.getByRole('button', { name: 'Save' }).click();
+
+  await page.getByRole('button', { name: 'Submit' }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await attachFakeSession(request, explorationId);
+  await deliverAndAnswer(request, explorationId, 'Noted.');
+  await detachFakeSession(request);
+  const snapshot = (await (
+    await request.get(`/api/explorations/${explorationId}`)
+  ).json()) as Snapshot;
+  const fork = snapshot.forks.find((candidate) => candidate.parentForkId)!;
+
+  await page.goto(`/e/${explorationId}/f/${fork.id}`);
+  await page.getByRole('button', { name: 'Show the message' }).last().click();
+  const message = page.locator('.quoted-comment', { hasText: 'Branch on this trace' });
+  await expect(message.locator('.files a')).toHaveText('trace.txt');
 });
