@@ -160,6 +160,7 @@ export class Runner {
         }
       } catch (error) {
         if (this.stopped) return;
+        if (error instanceof RunnerReplacedError) return this.options.onReplaced?.(error.message);
         this.options.onError?.(error);
         await sleep(this.timings.retryMs);
       }
