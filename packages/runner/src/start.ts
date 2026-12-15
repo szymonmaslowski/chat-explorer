@@ -1,4 +1,3 @@
-import { hostname } from 'node:os';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { capabilitiesReport } from './capabilities.js';
@@ -30,6 +29,9 @@ export interface StartRunnerOptions {
   workspacesPath: string;
   maxParallel: number;
   idleMinutes: number;
+  // Given by the daemon, which accepts calls only from the runner it started last.
+  runnerId: string;
+  onReplaced: (reason: string) => void;
   log: (message: string) => void;
 }
 
@@ -100,7 +102,7 @@ export async function startRunner(options: StartRunnerOptions) {
   // Sized once: Docker Desktop's memory changes only with a restart of its VM.
   const sizing = codingMemory(config.coding.memory, await runtime.memoryBytes());
   const codingLimits = { ...config.coding, memory: sizing.memory };
-  const client = new RunnerClient(options.baseUrl, options.machineToken);
+  const client = new RunnerClient(options.baseUrl, options.machineToken, options.runnerId);
   const capabilities = capabilitiesReport(configured, sizing, codingOff ?? sizing.refusal);
   const reportCapabilities = () =>
     client
@@ -158,7 +160,6 @@ export async function startRunner(options: StartRunnerOptions) {
       githubToken: (name) => githubTokens.token(name),
       ensureGitHubTokens: (names) => githubTokens.ensure(names),
     }),
-    runnerId: `${hostname()}-${process.pid}`,
     toolsUrl: toolsUrl(options.toolsPort),
     maxParallel: options.maxParallel,
     memoryGate,
@@ -170,6 +171,7 @@ export async function startRunner(options: StartRunnerOptions) {
     }),
     timings: { idleCloseMs: options.idleMinutes * 60_000 },
     onError: (error) => options.log(`Runner: ${error instanceof Error ? error.message : error}`),
+    onReplaced: options.onReplaced,
   });
   runner.start();
   const coding = sizing.refusal

@@ -61,6 +61,8 @@ const unansweredAfter = `COALESCE(
 // on each, the user messages it has not answered yet, and what it reports back.
 export class RunStore {
   private lastRunnerSeenAt = 0;
+  // The runner the daemon started last, or null while none was started, as in tests.
+  private expectedRunnerId: string | null = null;
   // Forks whose container should be replaced, by lease: a new lease is a new container already.
   private readonly restarts = new Set<string>();
   private readonly runnerReports: {
@@ -124,6 +126,16 @@ export class RunStore {
 
   runnerSeen() {
     this.lastRunnerSeenAt = this.now();
+  }
+
+  // Only one runner works for a daemon: the one it started last. A runner left over from an
+  // earlier daemon, or from before a restart, would otherwise claim forks next to it.
+  expectRunner(runnerId: string) {
+    this.expectedRunnerId = runnerId;
+  }
+
+  isReplacedRunner(runnerId: string | undefined) {
+    return this.expectedRunnerId !== null && runnerId !== this.expectedRunnerId;
   }
 
   // How the chat looks from the runner's side: working while one of its forks is answered,

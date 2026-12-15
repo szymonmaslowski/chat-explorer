@@ -93,11 +93,15 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
   const { diskGuard, memoryGate, credentials = [] } = extras;
   const context = createTestApp();
   const conversation = seedConversation(context.store);
-  const client = new RunnerClient('http://127.0.0.1:4999', testMachineToken, async (url, init) =>
-    context.app.request(url, {
-      ...init,
-      headers: { ...Object.fromEntries(new Headers(init.headers)), host: '127.0.0.1:4999' },
-    }),
+  const client = new RunnerClient(
+    'http://127.0.0.1:4999',
+    testMachineToken,
+    'runner-test',
+    async (url, init) =>
+      context.app.request(url, {
+        ...init,
+        headers: { ...Object.fromEntries(new Headers(init.headers)), host: '127.0.0.1:4999' },
+      }),
   );
   const { engine, runs: engineRuns, prompts, calls: engineCalls } = fakeEngine();
   const errors: unknown[] = [];
@@ -113,7 +117,6 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
       },
       diskGuard,
       memoryGate,
-      runnerId: 'runner-test',
       toolsUrl: 'http://host.docker.internal:4999/api/tools/mcp',
       maxParallel: 2,
       timings: { claimWaitMs: 50, inputWaitMs: 20, heartbeatMs: 1_000, ...timings },

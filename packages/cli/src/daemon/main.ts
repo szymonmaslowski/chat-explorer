@@ -25,6 +25,7 @@ const backend = startBackend({
         CHAT_EXPLORER_TOOLS_PORT: String(config.toolsPort),
         ...runnerSettingsEnv(settings),
       },
+      onStart: (runnerId) => backend.expectRunner(runnerId),
     });
   },
   beforeShutdown: async () => {
