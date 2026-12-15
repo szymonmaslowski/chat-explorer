@@ -2,7 +2,7 @@
 import { linkedTextHtml } from '@shared/reference-chips';
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { armChipInline, chipAt } from '../lib/reference-click';
+import { armChip, chipAt } from '../lib/reference-click';
 import { referenceLookup } from '../lib/reference-lookup';
 
 // Plain text with its references as chips, for a text that is not markdown, such as a quote. The
@@ -13,12 +13,12 @@ const props = withDefaults(defineProps<{ text: string; explorationId: string; li
 });
 
 const router = useRouter();
-// Plain text has no sections: a chip in it shows its button right after itself.
+// Plain text has no sections: a chip in it only shows its own button.
 function armChipOf(event: MouseEvent) {
   const chip = chipAt(event);
   if (!chip) return;
   event.preventDefault();
-  armChipInline(event, chip, router);
+  armChip(event, chip, router);
 }
 
 const html = computed(() =>

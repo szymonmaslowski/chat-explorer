@@ -467,15 +467,24 @@ a.ref-chip:hover {
   border-color: var(--accent);
 }
 
-/* The button of a chip in a place with no section buttons, right after the chip. */
+/* The button of an armed chip floats right under it, over the page, so it adds nothing to the
+   box that holds the chip. */
 .ref-go {
+  position: absolute;
+  z-index: 6;
   display: inline-grid;
   place-items: center;
-  width: 1.6rem;
-  height: 1.6rem;
-  margin-left: 0.3rem;
+  width: 2rem;
+  height: 2rem;
   padding: 0;
-  vertical-align: middle;
+  box-shadow: var(--shadow);
+}
+
+@media (pointer: coarse) {
+  .ref-go {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
 }
 
 .ref-go svg {

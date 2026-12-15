@@ -9,7 +9,7 @@ import { useCopied } from '../composables/useCopied';
 import { fileIdOfImage, useImageViewer } from '../composables/useImageViewer';
 import { commentLink } from '../lib/conversation';
 import { groupBy } from '../lib/stable';
-import { armChipInline, chipAt } from '../lib/reference-click';
+import { armChip, chipAt } from '../lib/reference-click';
 import { referenceLookup } from '../lib/reference-lookup';
 import LinkedText from './LinkedText.vue';
 import { formatDateTime } from '../lib/date-time';
@@ -162,20 +162,20 @@ function onCardAction(event: MouseEvent) {
   else if (event.target.matches('.answer-play')) playCard(card);
 }
 
-// A chip in a comment shown under the message sits in no section of the text.
+// A chip in a comment shown under the message arms where it is.
 function armChipOf(event: MouseEvent) {
   const chip = chipAt(event);
   if (!chip) return;
   event.preventDefault();
-  armChipInline(event, chip, router);
+  armChip(event, chip, router);
 }
 
 function onContentClick(event: MouseEvent) {
-  // A chip in the text arms through its section (CommentLayer); one in a card arms where it is.
+  // A chip arms where it is. In the text it is also a click on its section (CommentLayer).
   const chip = chipAt(event);
   if (chip) {
     event.preventDefault();
-    if (chip.closest('.answer-tags')) armChipInline(event, chip, router);
+    armChip(event, chip, router);
     return;
   }
   openContentImage(event);
