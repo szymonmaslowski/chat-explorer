@@ -69,8 +69,8 @@ const runnerFork = computed(() => {
 // the header stays short; a wide one has room for them beside the name, with the ID under it. The
 // `actions` slot gets `inMenu` to draw its items for either place, and `close`, for items that
 // should shut the menu once picked. The `pinned-actions` slot stays outside the menu, to its left,
-// for an action used too often to sit a tap deeper. Focus goes to the first item on opening and back to the button
-// on closing, so the menu works from the keyboard.
+// for an action used too often to sit a tap deeper. Focus goes to the first item on opening and
+// back to the button on closing, so the menu works from the keyboard.
 const {
   open: actionsOpen,
   close: closeActions,
