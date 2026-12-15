@@ -307,6 +307,20 @@ export function createShim(options: ShimOptions) {
   );
 
   server.registerTool(
+    'request_fork_archive',
+    {
+      description: requestToolDescriptions.request_fork_archive,
+      inputSchema: {
+        forkId: z.string(),
+        archived: z.boolean().optional().describe(requestToolFields.archived),
+      },
+    },
+    tool(async (args: { forkId: string; archived?: boolean | undefined }) =>
+      json(await askFor('request_fork_archive', args)),
+    ),
+  );
+
+  server.registerTool(
     'add_message',
     {
       description:

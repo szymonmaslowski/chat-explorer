@@ -55,6 +55,7 @@ export const requestActionSchema: z.ZodType<RequestAction> = z.discriminatedUnio
     forkId: z.string(),
     changes: forkSettingsChangesSchema,
   }),
+  z.object({ kind: z.literal('fork_archive'), forkId: z.string(), archived: z.boolean() }),
   z.object({
     kind: z.literal('note_group'),
     groupId: z.string(),

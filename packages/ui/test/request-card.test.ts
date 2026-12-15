@@ -393,7 +393,7 @@ describe("the card's allow checkboxes", () => {
         ],
       }),
     );
-    expect(labels(plain)[0]).toContain('Allow new forks without asking in this fork');
+    expect(labels(plain)[0]).toContain('Allow fork creation and archiving without asking in this fork');
     const withModel = card(
       request({
         items: [

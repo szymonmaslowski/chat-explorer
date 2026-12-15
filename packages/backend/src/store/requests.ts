@@ -431,6 +431,14 @@ export class RequestStore {
         }
         return { resultId: fork.id, value: chats.fork(fork.id) };
       }
+      case 'fork_archive': {
+        const fork = this.requireFork(explorationId, action.forkId);
+        // Already as asked: nothing to do, and an archived fork keeps the time it was archived.
+        if ((fork.archivedAt !== null) === action.archived)
+          return { resultId: fork.id, value: fork };
+        const changed = action.archived ? chats.archiveFork(fork.id) : chats.unarchiveFork(fork.id);
+        return { resultId: changed.id, value: changed };
+      }
       case 'note_group': {
         const group = chats.createNoteGroup(explorationId, {
           id: action.groupId,
@@ -516,6 +524,18 @@ export class RequestStore {
           throw new StoreError('invalid', 'A fork title cannot be empty.');
         }
         this.checkCeilings(changes);
+        break;
+      }
+      case 'fork_archive': {
+        const isMainFork =
+          this.exists(explorationId, { kind: 'fork', id: action.forkId }) &&
+          this.chats.fork(action.forkId).parentForkId === null;
+        if (action.archived && isMainFork) {
+          throw new StoreError(
+            'invalid',
+            'The main fork cannot be archived. Archive the chat instead.',
+          );
+        }
         break;
       }
       case 'notes':

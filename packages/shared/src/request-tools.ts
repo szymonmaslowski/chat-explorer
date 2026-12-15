@@ -11,6 +11,7 @@ export const requestToolDescriptions = {
   request_fork: `Ask to start a new fork of this chat for a piece of work: a title, the brief, and its settings. The brief is the fork's first message, written as the user would write it; say there what to do and how to report back. coding gives it a container with a shell and its own workspace, for code or for research with command-line tools; hosts, registries and credentials say what that container may reach. The result names the new fork's id, so you can request a message to it before it exists. ${waits}`,
   request_message: `Ask to send a message to another fork of this chat, as from the main fork. ${waits}`,
   request_fork_settings: `Ask to change settings of a fork of this chat: its title, whether it is aware of the chat's other forks, coding, the model, hosts, registries and credentials. Settings left out stay as they are. ${waits}`,
+  request_fork_archive: `Ask to archive a fork of this chat, or with archived false to restore an archived one. Ask only when the user asked for it. Archiving covers that fork alone: the forks below it stay as they are. It fails for the main fork, and for a fork that is answering or has a queued message. ${waits}`,
 } as const;
 
 export type RequestToolName = keyof typeof requestToolDescriptions;
@@ -23,6 +24,7 @@ export const requestToolFields = {
   model: "sonnet or opus; null or left out follows the chat's model",
   hosts: 'host:port entries the container may reach, such as api.example.com:443',
   registries: 'Package registries the container may reach: github, npm, pypi, rust, go',
+  archived: 'true, the default, archives the fork; false restores it',
   credentials:
     "Names of credentials from the runner's config; the fork can read a credential it is given",
 } as const;

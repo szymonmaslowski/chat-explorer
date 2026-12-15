@@ -39,6 +39,10 @@ export const requestToolShapes = {
     title: z.string().optional().describe(fields.title),
     ...settingsShape,
   },
+  request_fork_archive: {
+    forkId: z.string(),
+    archived: z.boolean().optional().describe(fields.archived),
+  },
 };
 
 // Writing notes and changing the board are requests too, for every fork, with the arguments the
@@ -103,6 +107,11 @@ export const coordinationActions = {
         credentials: args.credentials,
       }).filter(([, value]) => value !== undefined),
     ),
+  }),
+  request_fork_archive: (args: RequestToolArgs['request_fork_archive']): RequestAction => ({
+    kind: 'fork_archive',
+    forkId: args.forkId,
+    archived: args.archived ?? true,
   }),
 };
 
