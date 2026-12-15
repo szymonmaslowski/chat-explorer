@@ -110,11 +110,22 @@ const sentTexts = computed(() =>
     .map((text) => text.trim())
     .filter((text) => text !== ''),
 );
-// Claude's answers counted back from the newest, [0], so the user can refer to one as [-2].
-const answerIndexes = computed(() => {
-  const answers = path.value.filter((message) => message.role === 'assistant');
-  return new Map(answers.map((message, index) => [message.id, index - (answers.length - 1)]));
-});
+const answers = computed(() => path.value.filter((message) => message.role === 'assistant'));
+// The agent's answers counted back from the newest, [0], so the user can refer to one as [-2].
+const answerIndexes = computed(
+  () =>
+    new Map(
+      answers.value.map((message, index) => [message.id, index - (answers.value.length - 1)]),
+    ),
+);
+const nextAnswerIds = computed(
+  () =>
+    new Map(
+      answers.value
+        .slice(0, -1)
+        .map((message, index) => [message.id, answers.value[index + 1]!.id]),
+    ),
+);
 const ownStart = computed(() =>
   path.value.findIndex((message) => message.forkId === fork.value?.id),
 );
@@ -589,6 +600,7 @@ watch(
             :forkable="!archived && forkableFrom(message.id, state)"
             :splittable="splittable(message, pathIndex.get(message.id)!)"
             :answer-index="answerIndexes.get(message.id) ?? null"
+            :next-answer-id="nextAnswerIds.get(message.id) ?? null"
             @mark-unread="markUnread(message.id)"
             @mark-read="markReadUpTo(message.id)"
             @fork="forkAtAnswer(message)"
