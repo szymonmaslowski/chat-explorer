@@ -71,6 +71,10 @@ export class RunStore {
   // feedback again, so its steps show under the answer: the answer's id and the last step's time.
   private readonly followUps = new Map<string, { answerId: string; lastStepAt: number }>();
 
+  // Forks the user handed to the attached terminal session while the runner was offline. The
+  // session's next claim takes each one, and its lease then holds the fork until it answered.
+  private readonly handedToTerminal = new Set<string>();
+
   // Per runner fork, where its steps are stored: under the message the runner reports, or, once
   // the run posted an answer mid-turn or the reader forked at that message, under that answer or
   // fork, so the steps that follow show below it. `from` is the message the runner reports steps
@@ -90,7 +94,7 @@ export class RunStore {
   ) {}
 
   // In a chat with a live terminal session attached, the session answers the main fork and the
-  // runner the others. With no runner online the session, as `attachedShimId`, takes them all.
+  // runner the others. A fork the user handed to the session, as `attachedShimId`, is its too.
   claimable(attachedShimId?: string) {
     return this.db
       .all<{ fork_id: string; exploration_id: string }>(
@@ -160,7 +164,7 @@ export class RunStore {
   }
 
   // A full runner stops asking for work, but its heartbeats keep its leases, so it still counts.
-  private runnerOnline() {
+  runnerOnline() {
     if (this.now() - this.lastRunnerSeenAt < runnerOnlineMs) return true;
     return (
       this.db.get<{ found: number }>(
@@ -210,6 +214,7 @@ export class RunStore {
         status: 'working',
         status_detail: null,
       });
+      if (attachedShimId) this.handedToTerminal.delete(forkId);
       return {
         forkId,
         explorationId: fork.explorationId,
@@ -484,6 +489,23 @@ export class RunStore {
     this.publishRun(forkId);
   }
 
+  // A coding fork works in its own container with its own credentials, which a terminal session
+  // on the host has neither of, so it stays with the runner.
+  handToTerminal(forkId: string) {
+    const fork = this.chats.requireWritableFork(forkId);
+    if (fork.parent_fork_id === null) {
+      throw new StoreError('invalid', 'The terminal session answers the main fork already.');
+    }
+    if (fork.coding === 1) {
+      throw new StoreError('invalid', 'A coding fork needs the runner, which runs its container.');
+    }
+    if (!this.chats.attachment(fork.exploration_id)?.live) {
+      throw new StoreError('detached', 'No terminal session is attached to this chat.');
+    }
+    this.handedToTerminal.add(forkId);
+    return fork.exploration_id;
+  }
+
   retry(forkId: string) {
     const fork = this.chats.requireWritableFork(forkId);
     this.ensureRow(forkId, fork.exploration_id);
@@ -651,8 +673,8 @@ export class RunStore {
     try {
       const fork = this.chats.requireWritableFork(forkId);
       if (!attachment?.live) return true;
-      const isMain = fork.parent_fork_id === null;
-      return attachment.shimId === attachedShimId ? isMain || !this.runnerOnline() : !isMain;
+      const forSession = fork.parent_fork_id === null || this.handedToTerminal.has(forkId);
+      return attachment.shimId === attachedShimId ? forSession : !forSession;
     } catch (error) {
       if (error instanceof StoreError) return false;
       throw error;

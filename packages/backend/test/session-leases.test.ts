@@ -152,13 +152,67 @@ describe('an attached terminal session as the runner of its chat', () => {
     expect(runs.claimable().map((fork) => fork.forkId)).toContain(waiting.id);
   });
 
-  it('takes all forks of its chat while no runner is online', async () => {
-    const { store, feedback, explorationId, mainForkId, answer } = setup();
+  it('takes every fork of its chat when no runner is set up', async () => {
+    const { store, bus, clock, explorationId, mainForkId, answer } = setup();
+    const withoutRunner = new FeedbackHub(store, bus, () => clock.now);
     const side = store.forkAtAnswer(answer.id);
     store.submit(explorationId, side.id, 'Nobody else is here');
     store.submit(explorationId, mainForkId, 'Main too');
 
-    expect(forkIds(await feedback()).toSorted()).toEqual([mainForkId, side.id].toSorted());
+    const result = await withoutRunner.waitForFeedback({
+      explorationId,
+      shimId: 'shim-a',
+      waitMs: 10,
+    });
+    expect(forkIds(result).toSorted()).toEqual([mainForkId, side.id].toSorted());
+    expect(withoutRunner.runnerOffline()).toBe(false);
+  });
+
+  it('leaves the other forks waiting while the runner is offline, until one is handed to it', async () => {
+    const { store, runs, hub, feedback, explorationId, mainForkId, answer } = setup();
+    const side = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, side.id, 'The runner is gone');
+    store.submit(explorationId, mainForkId, 'Main as always');
+
+    expect(hub.runnerOffline()).toBe(true);
+    const first = await feedback();
+    expect(forkIds(first)).toEqual([mainForkId]);
+    expect(runs.claimable().map((fork) => fork.forkId)).toEqual([side.id]);
+
+    hub.handToTerminal(side.id);
+    expect(runs.claimable()).toEqual([]);
+    const second = await feedback();
+    expect(forkIds(second).toSorted()).toEqual([mainForkId, side.id].toSorted());
+    expect(
+      store.snapshot(explorationId).forkRuns.find((run) => run.forkId === side.id),
+    ).toMatchObject({ heldByTerminal: true });
+  });
+
+  it('gives a handed fork back to the runner once the session answered it', async () => {
+    const { store, runs, hub, feedback, explorationId, answer } = setup();
+    const side = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, side.id, 'Answer this one here');
+    hub.handToTerminal(side.id);
+    const result = await feedback();
+    const inReplyTo = result.status === 'feedback' ? result.forks[0]!.inReplyTo : '';
+    runs.finishShimTurn(side.id, 'shim-a', inReplyTo, 'answer-id');
+    runs.releaseShimFollowUps('shim-a');
+
+    store.submit(explorationId, side.id, 'The next one waits for the runner');
+    expect(forkIds(await feedback())).toEqual([]);
+    expect(runs.claimable().map((fork) => fork.forkId)).toEqual([side.id]);
+  });
+
+  it('refuses to hand over the main fork, a coding fork, or a fork with no session attached', () => {
+    const { store, hub, mainForkId, answer } = setup();
+    const coding = store.forkAtAnswer(answer.id);
+    store.setForkCoding(coding.id, true);
+    expect(() => hub.handToTerminal(mainForkId)).toThrow(/main fork/);
+    expect(() => hub.handToTerminal(coding.id)).toThrow(/coding fork/);
+
+    const plain = store.forkAtAnswer(answer.id);
+    store.detach('shim-a');
+    expect(() => hub.handToTerminal(plain.id)).toThrow(/No terminal session/);
   });
 });
 

@@ -352,6 +352,8 @@ export interface Snapshot {
   activities: Activity[];
   requests: ActionRequest[];
   sessionStatus: SessionStatus;
+  // A runner is set up but offline, so forks other than the main one wait for it.
+  runnerOffline: boolean;
 }
 
 // The chat without message texts and with runner steps only counted, except for the attempts
@@ -400,6 +402,7 @@ export interface ChangeSet {
   deleted: { kind: ChangeKind; id: string }[];
   // The log keeps no session state, so a chat caught up from it gets the current one.
   sessionStatus: SessionStatus;
+  runnerOffline: boolean;
 }
 
 export type ExplorationEvent =
@@ -436,7 +439,7 @@ export type ExplorationEvent =
   | { type: 'request.created'; request: ActionRequest }
   | { type: 'request.updated'; request: ActionRequest }
   | { type: 'session.attached'; shimId: string }
-  | { type: 'session.status'; status: SessionStatus };
+  | { type: 'session.status'; status: SessionStatus; runnerOffline: boolean };
 
 export interface NewComment {
   // Made by the page when it queues the comment, so a repeated request creates it only once.

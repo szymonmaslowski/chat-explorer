@@ -1,4 +1,5 @@
 import type { SessionStatus } from '@chat-explorer/shared/types.js';
+import { StoreError } from './errors.js';
 import type { EventBus } from './event-bus.js';
 import { attachmentLivenessMs, type ChatStore } from './store.js';
 import { type FeedbackResult } from '@chat-explorer/shared/protocol.js';
@@ -15,6 +16,8 @@ export interface SessionLeases {
   status(explorationId: string): 'working' | 'listening' | 'detached';
   claimForShim(explorationId: string, shimId: string): string[];
   shimFollowUps(explorationId: string, shimId: string): string[];
+  runnerOnline(): boolean;
+  handToTerminal(forkId: string): string;
 }
 
 // A shim long-polls in rounds, so after a round times out there is a short gap before the next one.
@@ -23,7 +26,8 @@ const listeningGraceMs = 5_000;
 export class FeedbackHub {
   private readonly waiters = new Set<Waiter>();
   private readonly lastPollEndedAt = new Map<string, number>();
-  private readonly lastStatus = new Map<string, SessionStatus>();
+  // The status and whether the runner is offline, as last published.
+  private readonly lastStatus = new Map<string, string>();
   // Notes already handed to the attached session for a topic. Without this a session that never
   // writes one would get the same note back at once on every call, in a loop.
   private readonly handedNotes = new Map<string, { shimId: string; noteIds: Set<string> }>();
@@ -107,12 +111,26 @@ export class FeedbackHub {
     return 'paused';
   }
 
+  // Only with a runner in use: without one, the attached session answers every fork already.
+  runnerOffline() {
+    return this.leases ? !this.leases.runnerOnline() : false;
+  }
+
+  handToTerminal(forkId: string) {
+    if (!this.leases) {
+      throw new StoreError('invalid', 'No runner is set up, so the terminal answers every fork.');
+    }
+    this.wakeWithFeedback(this.leases.handToTerminal(forkId));
+  }
+
   refreshStatus(explorationId: string) {
     if (!this.store.hasExploration(explorationId)) return;
     const status = this.status(explorationId);
-    if (this.lastStatus.get(explorationId) === status) return;
-    this.lastStatus.set(explorationId, status);
-    this.bus.publish(explorationId, { type: 'session.status', status });
+    const runnerOffline = this.runnerOffline();
+    const key = `${status} ${runnerOffline}`;
+    if (this.lastStatus.get(explorationId) === key) return;
+    this.lastStatus.set(explorationId, key);
+    this.bus.publish(explorationId, { type: 'session.status', status, runnerOffline });
   }
 
   stop() {

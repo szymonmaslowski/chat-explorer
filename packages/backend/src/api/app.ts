@@ -384,6 +384,11 @@ export function createApp(options: AppOptions) {
     context.json({ stopping: options.runs.requestStop(context.req.param('id')) }),
   );
 
+  app.post('/api/forks/:id/hand-to-terminal', (context) => {
+    hub.handToTerminal(context.req.param('id'));
+    return context.json({ ok: true });
+  });
+
   app.post('/api/forks/:id/retry', (context) => {
     options.runs.retry(context.req.param('id'));
     return context.json({ ok: true });
@@ -511,12 +516,14 @@ export function createApp(options: AppOptions) {
       const light: LightSnapshot = {
         ...store.lightSnapshot(explorationId),
         sessionStatus: hub.status(explorationId),
+        runnerOffline: hub.runnerOffline(),
       };
       return context.json(light);
     }
     const snapshot: Snapshot = {
       ...store.snapshot(explorationId),
       sessionStatus: hub.status(explorationId),
+      runnerOffline: hub.runnerOffline(),
     };
     return context.json(snapshot);
   });
@@ -527,6 +534,7 @@ export function createApp(options: AppOptions) {
     const changes: ChangeSet = {
       ...store.changesSince(explorationId, after),
       sessionStatus: hub.status(explorationId),
+      runnerOffline: hub.runnerOffline(),
     };
     return context.json(changes);
   });
