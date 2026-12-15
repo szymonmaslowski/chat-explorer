@@ -20,6 +20,7 @@ import { outbox } from '../stores/outbox';
 import { forkTitle } from '../lib/conversation';
 import { decisionSummary, outcomeLabel } from '../lib/requests';
 import ConfirmButton from './ConfirmButton.vue';
+import LinkedText from './LinkedText.vue';
 import RequestItemEditor from './RequestItemEditor.vue';
 
 // A card of actions Claude asked for. While it waits, each item can be unticked or edited, and
@@ -174,14 +175,21 @@ const otherForks = computed(() =>
   ),
 );
 
-// What an item does, naming forks and notes by their titles where the page knows them.
-function title(action: RequestAction) {
+// What an item does, naming groups and notes by their names where the page knows them. A fork stays
+// its id, which shows as a chip with the fork's title once the fork exists.
+function line(action: RequestAction) {
   let text = describeAction(action);
-  for (const [id, fork] of props.forks) text = text.replace(` ${id}`, ` "${forkTitle(fork)}"`);
   for (const [id, group] of props.noteGroups) text = text.replace(`group ${id}`, `"${group.name}"`);
   for (const [id, note] of props.notes) {
     text = text.replace(`note ${id}`, `note "${note.topic ?? note.description.slice(0, 40)}"`);
   }
+  return text;
+}
+
+// The same, as plain words, for a screen reader: forks by their titles.
+function title(action: RequestAction) {
+  let text = line(action);
+  for (const [id, fork] of props.forks) text = text.replace(` ${id}`, ` "${forkTitle(fork)}"`);
   return text;
 }
 
@@ -278,7 +286,9 @@ async function decide(decision: 'approve' | 'reject') {
             :aria-label="`Approve: ${title(shown(item))}`"
             @change="setSelected(item.id, ($event.target as HTMLInputElement).checked)"
           />
-          <span class="what">{{ title(shown(item)) }}</span>
+          <span class="what">
+            <LinkedText :text="line(shown(item))" :exploration-id="explorationId" />
+          </span>
           <span v-if="waiting && editedNow(item).length > 0" class="edited">edited</span>
           <button
             v-if="waiting"
@@ -304,20 +314,27 @@ async function decide(decision: 'approve' | 'reject') {
         />
         <template v-if="!waiting">
           <p class="outcome">
-            {{ outcomeLabel(item) }}
+            <LinkedText :text="outcomeLabel(item)" :exploration-id="explorationId" />
             <RouterLink v-if="resultLink(item)" :to="resultLink(item)!.to">{{
               resultLink(item)!.label
             }}</RouterLink>
           </p>
           <ul v-if="editedFields(item.original, item.final).length > 0" class="edits">
             <li v-for="field in editedFields(item.original, item.final)" :key="field">
-              Edited {{ field }}. Claude asked for: <q>{{ originalValue(item.original, field) }}</q>
+              Edited {{ field }}. Claude asked for:
+              <q
+                ><LinkedText
+                  :text="originalValue(item.original, field)"
+                  :exploration-id="explorationId"
+              /></q>
             </li>
           </ul>
         </template>
       </li>
     </ul>
-    <p v-if="!waiting && request.reason" class="reason">Reason: {{ request.reason }}</p>
+    <p v-if="!waiting && request.reason" class="reason">
+      Reason: <LinkedText :text="request.reason" :exploration-id="explorationId" />
+    </p>
     <p v-if="!waiting && request.allowedAreas.length > 0" class="reason">
       With this approval you allowed without asking in this fork:
       {{ allowedRecord }}.

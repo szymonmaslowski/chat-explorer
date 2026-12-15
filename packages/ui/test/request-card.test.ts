@@ -1,10 +1,20 @@
 import { mount, RouterLinkStub } from '@vue/test-utils';
+import { routerKey } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActionRequest, RequestAction } from '@shared/requests';
 import type { MessageHead } from '@shared/types';
 import RequestCard from '../src/components/RequestCard.vue';
 import { outbox } from '../src/stores/outbox';
 import { decisionSummary, requestPlacement, waitingRequests } from '../src/lib/requests';
+
+// The one fork the page knows, for the chips: the card's other forks do not exist (yet).
+const knownFork = 'fork_kmnpqrstvw';
+vi.mock('../src/lib/reference-lookup', () => ({
+  referenceLookup: () => (reference: { id: string }) =>
+    reference.id === 'fork_kmnpqrstvw'
+      ? { title: 'The known fork', href: '/e/chat_x/f/fork_kmnpqrstvw' }
+      : null,
+}));
 
 const decideRequest = vi.fn();
 const saveRequestDraft = vi.fn(async (..._args: unknown[]) => ({}));
@@ -70,7 +80,7 @@ const card = (value: ActionRequest) =>
       notes: new Map(),
       credentialNames: ['gh'],
     },
-    global: { stubs: { RouterLink: RouterLinkStub } },
+    global: { stubs: { RouterLink: RouterLinkStub }, provide: { [routerKey as symbol]: {} } },
   });
 
 // Lets the outbox send the card's draft ahead of a decision.
@@ -157,6 +167,40 @@ describe('request card', () => {
       }),
     );
     expect(wrapper.find('.warning').text()).toContain('the fork can read it');
+  });
+
+  it('names a fork that exists with a chip, and one that is not made yet as plain text', () => {
+    const wrapper = card(
+      request({
+        items: [
+          {
+            id: 'i1',
+            original: forkAction,
+            final: null,
+            outcome: null,
+            detail: null,
+            resultId: null,
+          },
+          {
+            id: 'i2',
+            original: { kind: 'message', forkId: knownFork, text: 'Hello.' },
+            final: null,
+            outcome: null,
+            detail: null,
+            resultId: null,
+          },
+        ],
+      }),
+    );
+    const [start, message] = wrapper.findAll('.what');
+    // The new fork is made once the card is approved: its id is text, and nothing links to it.
+    expect(start!.text()).toContain('(fork_new0000000)');
+    expect(start!.find('a.ref-chip').exists()).toBe(false);
+    // The known fork is a chip, with its id and title.
+    const chip = message!.find('a.ref-chip');
+    expect(chip.attributes('href')).toBe('/e/chat_x/f/fork_kmnpqrstvw');
+    expect(chip.find('.ref-id').text()).toBe(knownFork);
+    expect(chip.find('.ref-title').text()).toBe('The known fork');
   });
 
   it('shows a decided card read-only, with outcomes and the original of edited fields', () => {
