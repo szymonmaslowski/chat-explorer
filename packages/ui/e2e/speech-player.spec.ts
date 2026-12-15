@@ -86,6 +86,7 @@ test('keeps skipping, speed and keep reading in one menu', async ({ page }) => {
   const player = await openPlayer(page);
   const slider = player.getByRole('slider');
   await expect(player.getByRole('button', { name: 'Reading speed' })).toHaveCount(0);
+  await player.getByRole('button', { name: 'Pause' }).click();
 
   await player.getByRole('button', { name: 'More reading controls' }).click();
   const menu = player.getByRole('menu', { name: 'More reading controls' });
@@ -99,9 +100,20 @@ test('keeps skipping, speed and keep reading in one menu', async ({ page }) => {
   await chain.click();
   await expect(chain).toHaveAttribute('aria-checked', 'false');
 
-  await menu.getByRole('menuitem', { name: 'Forward 5 seconds' }).click();
-  await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThanOrEqual(5);
+  const start = Number(await slider.inputValue());
+  const forward = menu.getByRole('menuitem', { name: 'Forward 5 seconds' });
+  await forward.click();
+  await forward.click();
+  await forward.click();
+  await menu.getByRole('menuitem', { name: 'Back 5 seconds' }).click();
+  await expect.poll(async () => Number(await slider.inputValue())).toBeCloseTo(start + 10, 0);
+  await expect(menu).toBeVisible();
 
+  await page.locator('.message.assistant .content p').first().click();
+  await expect(menu).toHaveCount(0);
+
+  await player.getByRole('button', { name: 'More reading controls' }).click();
+  await expect(menu).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(player).toBeVisible();
