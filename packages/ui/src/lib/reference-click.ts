@@ -1,8 +1,9 @@
 import type { Router } from 'vue-router';
 
-// A click on a chip never goes anywhere by itself. It arms the chip: a button floats right under
-// the chip, and only that button navigates. The click is also a click on whatever holds the chip,
-// which does what it always does with one: a section of a message or a note shows its buttons.
+// With a mouse or the keyboard, a click on a chip opens it at once, as on any link. A touch on a
+// chip never goes anywhere by itself: it arms the chip, and a button floats right under it, and
+// only that button navigates. The touch is also a touch on whatever holds the chip, which does what
+// it always does with one: a section of a message or a note shows its buttons.
 
 // A click with a modifier key held is the browser's, to open the chip in a new tab or window.
 const modified = (event: Event) =>
@@ -13,8 +14,12 @@ export const chipAt = (event: Event) =>
     ? event.target.closest<HTMLAnchorElement>('a.ref-chip')
     : null;
 
-// A chip with keyboard focus pressed with Enter reports a click with no pointer.
-const clickedWithKeyboard = (event: MouseEvent) => event.detail === 0;
+// A finger or a pen. A click knows its pointer where the browser reports one; otherwise the
+// device's main pointer says.
+export const touched = (event: MouseEvent) =>
+  event instanceof PointerEvent
+    ? event.pointerType === 'touch' || event.pointerType === 'pen'
+    : event.detail !== 0 && matchMedia('(pointer: coarse)').matches;
 
 let armed: { chip: HTMLAnchorElement; button: HTMLButtonElement; stop: () => void } | null = null;
 // A click goes through every handler up to the document, and arms its chip once.
@@ -50,11 +55,17 @@ function place(chip: HTMLAnchorElement, button: HTMLButtonElement, clickY: numbe
   button.style.left = `${Math.max(margin, left) + window.scrollX}px`;
 }
 
-// A second click on the armed chip lets it go. It also goes when anything else is clicked, when
-// another chip is armed, and on Escape, which gives the keyboard back to the chip.
+// A touch arms the chip, and a second touch on it lets it go. It also goes when anything else is
+// touched, when another chip is armed, and on Escape, which gives the keyboard back to the chip.
+// Any other click opens the chip.
 export function armChip(event: MouseEvent, chip: HTMLAnchorElement, router: Router) {
   if (armedBy.has(event)) return;
   armedBy.add(event);
+  if (!touched(event)) {
+    disarmChip();
+    void router.push(chip.getAttribute('href') ?? '');
+    return;
+  }
   const again = armed?.chip === chip;
   disarmChip();
   if (again) return;
@@ -103,5 +114,4 @@ export function armChip(event: MouseEvent, chip: HTMLAnchorElement, router: Rout
       document.removeEventListener('keydown', onKey);
     },
   };
-  if (clickedWithKeyboard(event)) button.focus();
 }

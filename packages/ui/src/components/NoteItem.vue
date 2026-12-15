@@ -8,7 +8,7 @@ import { useMediaQuery } from '../composables/useMediaQuery';
 import { placeUnderRange } from '../lib/action-placement';
 import { blockClipboardText, noteQuote } from '../lib/clipboard';
 import { bringToReadingLine } from '../lib/reading-line';
-import { armChip, armedChip, chipAt } from '../lib/reference-click';
+import { armChip, armedChip, chipAt, touched } from '../lib/reference-click';
 import { referenceLookup } from '../lib/reference-lookup';
 import {
   blockIndexAt,
@@ -146,13 +146,14 @@ function pickBlockAt(target: EventTarget | null) {
   return true;
 }
 
-// A click on a chip is a click on the note, and on the block that holds the chip, as any click on
-// them is. The chip also shows its own button, and a second click on the chip lets go of it, and
+// A touch on a chip is a touch on the note, and on the block that holds the chip, as any touch on
+// them is. The chip also shows its own button, and a second touch on the chip lets go of it, and
 // of the block.
 function onChipClick(event: MouseEvent, chip: HTMLAnchorElement) {
   event.preventDefault();
   armChip(event, chip, router);
-  if (window.getSelection()?.toString()) return;
+  // With a mouse the chip was opened, and the note stays as it is.
+  if (!touched(event) || window.getSelection()?.toString()) return;
   if (armedChip() === null) return pickBlock(null);
   if (pickable.value) pickBlock(blockIndexAt(blocks.value, chip));
   else {

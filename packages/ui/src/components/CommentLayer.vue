@@ -22,7 +22,7 @@ import {
 } from '../lib/comment-placement';
 import { lineBoxes, nestingLevels, outlinePath } from '../lib/outlines';
 import { useCopied } from '../composables/useCopied';
-import { armedChip, chipAt } from '../lib/reference-click';
+import { armedChip, chipAt, touched } from '../lib/reference-click';
 import { blockClipboardText } from '../lib/clipboard';
 import { scrollToAndFlash } from '../lib/flash';
 import {
@@ -468,11 +468,15 @@ function pick(root: HTMLElement, element: HTMLElement, blockIndex: number) {
 async function onClick(event: MouseEvent) {
   const target = event.target;
   if (!(target instanceof Element)) return;
-  // A chip in the text is a click on its section too. A comment card or an answer's card is no
-  // section: a chip in one only shows its own button, which the card arms.
+  // A touch on a chip in the text is a touch on its section too. A comment card or an answer's
+  // card is no section: a chip in one only shows its own button, which the card arms. A click
+  // with a mouse only opens the chip.
   const found = chipAt(event);
   const chip =
-    found && !found.closest('.answer-tags, .comment-card') && found.closest('[data-anchor-root]')
+    found &&
+    touched(event) &&
+    !found.closest('.answer-tags, .comment-card') &&
+    found.closest('[data-anchor-root]')
       ? found
       : null;
   const ignored = `[${insertedAttribute}], .answer-tags, button, a, input, textarea, select, label`;
