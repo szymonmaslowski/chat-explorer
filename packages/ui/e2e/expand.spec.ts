@@ -83,16 +83,27 @@ test.describe('on a phone', () => {
     await page.getByPlaceholder('Your comment').fill('A comment to edit at length');
     await page.locator('.comment-editor').getByRole('button', { name: 'Save' }).click();
     const card = page.locator('.comment-card.draft');
+    await expect(card).toContainText('A comment to edit at length');
     await card.getByRole('button', { name: 'Edit' }).click();
     await card.getByRole('button', { name: 'Expand' }).click();
+    await expect(card).toHaveClass(/expanded/);
 
-    const cardBox = (await card.boundingBox())!;
-    const textarea = (await card.locator('textarea').boundingBox())!;
-    const lowestControl = await card.evaluate((element) =>
-      Math.max(...[...element.children].map((child) => child.getBoundingClientRect().bottom)),
-    );
-    expect(cardBox.y + cardBox.height - lowestControl).toBeLessThan(24);
-    expect(textarea.height).toBeGreaterThan(cardBox.height / 2);
+    // The card takes its fixed place once it has measured the header and the dock, so the layout
+    // is read until it settles rather than once.
+    const layout = () =>
+      card.evaluate((element) => {
+        const cardBox = element.getBoundingClientRect();
+        const textarea = element.querySelector('textarea')!.getBoundingClientRect();
+        const lowestControl = Math.max(
+          ...[...element.children].map((child) => child.getBoundingClientRect().bottom),
+        );
+        return {
+          spaceUnderControls: cardBox.bottom - lowestControl,
+          textareaShare: textarea.height / cardBox.height,
+        };
+      });
+    await expect.poll(async () => (await layout()).spaceUnderControls).toBeLessThan(24);
+    await expect.poll(async () => (await layout()).textareaShare).toBeGreaterThan(0.5);
     if (shots) await page.screenshot({ path: `${shots}/comment-card-edit-expanded-phone.png` });
   });
 });
