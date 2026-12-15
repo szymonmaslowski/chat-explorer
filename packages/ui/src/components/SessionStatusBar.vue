@@ -98,7 +98,9 @@ const title = computed(() => {
   background: var(--warning);
 }
 
+/* A runner fork's run status is still `answering`; the terminal session's is `working`. */
 .answering .dot,
+.working .dot,
 .waiting .dot {
   background: var(--warning);
   animation: pulse 1.2s ease-in-out infinite;
