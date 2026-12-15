@@ -98,7 +98,8 @@ export async function startRunner(options: StartRunnerOptions) {
     ? { ...configured, coding: { ...configured.coding, enabled: false } }
     : configured;
   // Sized once: Docker Desktop's memory changes only with a restart of its VM.
-  const sizing = codingMemory(config.coding.memory, await runtime.memoryBytes());
+  const dockerBytes = await runtime.memoryBytes();
+  const sizing = codingMemory(config.coding.memory, dockerBytes, options.maxParallel);
   const codingLimits = { ...config.coding, memory: sizing.memory };
   const client = new RunnerClient(options.baseUrl, options.machineToken);
   const capabilities = capabilitiesReport(configured, sizing, codingOff ?? sizing.refusal);

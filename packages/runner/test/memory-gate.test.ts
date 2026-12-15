@@ -18,18 +18,27 @@ const until = async (check: () => boolean) => {
 };
 
 describe("coding containers' memory cap", () => {
-  it('gives each coding container all Docker can spare when the config sets no cap', () => {
-    expect(codingMemory(undefined, gigabytes(8))).toEqual({ memory: '6656m', refusal: null });
+  it('gives a lone coding container all Docker can spare when the config sets no cap', () => {
+    expect(codingMemory(undefined, gigabytes(8), 1)).toEqual({ memory: '6656m', refusal: null });
     expect(gigabytes(8) - memoryReserveBytes).toBe(6656 * 1024 ** 2);
   });
 
+  it('caps each of many coding containers at twice an even share, at least 4 GB', () => {
+    expect(codingMemory(undefined, gigabytes(24), 10).memory).toBe('4608m');
+    expect(codingMemory(undefined, gigabytes(8), 5).memory).toBe('4096m');
+    expect(codingMemory(undefined, gigabytes(4), 5).memory).toBe('2560m');
+  });
+
   it('keeps the cap the config sets', () => {
-    expect(codingMemory('3g', gigabytes(8))).toEqual({ memory: '3g', refusal: null });
+    expect(codingMemory('3g', gigabytes(8), 1)).toEqual({ memory: '3g', refusal: null });
+    expect(codingMemory('6g', gigabytes(24), 10)).toEqual({ memory: '6g', refusal: null });
   });
 
   it('refuses coding when a cap or Docker itself leaves no room for one fork', () => {
-    expect(codingMemory('8g', gigabytes(8)).refusal).toContain('coding.memory in the runner');
-    expect(codingMemory(undefined, gigabytes(2)).refusal).toContain('too little for a coding fork');
+    expect(codingMemory('8g', gigabytes(8), 1).refusal).toContain('coding.memory in the runner');
+    expect(codingMemory(undefined, gigabytes(2), 1).refusal).toContain(
+      'too little for a coding fork',
+    );
   });
 });
 

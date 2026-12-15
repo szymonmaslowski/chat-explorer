@@ -8,6 +8,9 @@ export const memoryReserveBytes = 1.5 * gibibyte;
 // What a new coding container needs free to start. A smaller cap would fail at its first install.
 export const codingStartBytes = gibibyte;
 export const codingNeedsBytes = memoryReserveBytes + codingStartBytes;
+// The least a coding container gets by default, and about twice what this repository's install,
+// build and tests took at their peak in one, measured at 1.8 GB.
+const defaultCodingCapBytes = 4 * gibibyte;
 
 const bytesOf = (memory: string) =>
   Number(memory.slice(0, -1)) * (memory.endsWith('g') ? gibibyte : mebibyte);
@@ -20,9 +23,15 @@ export interface CodingMemory {
   refusal: string | null;
 }
 
-// Each coding container's memory cap: the one the runner's config sets, or else all Docker can
-// spare, so a single fork can still run a big build.
-export function codingMemory(configured: string | undefined, dockerBytes: number | null) {
+// Each coding container's memory cap: the one the runner's config sets, or else twice an even
+// share of what Docker can spare, at least 4 GB and at most all of it. A single fork can then still
+// run a big build, and with many, one runaway build fails in its own container before it starves
+// the rest.
+export function codingMemory(
+  configured: string | undefined,
+  dockerBytes: number | null,
+  maxParallel: number,
+) {
   if (dockerBytes === null) return { memory: configured ?? '4g', refusal: null };
   const spare = dockerBytes - memoryReserveBytes;
   const giveMore = "give Docker more memory in Docker Desktop's settings, then restart the daemon";
@@ -38,7 +47,8 @@ export function codingMemory(configured: string | undefined, dockerBytes: number
       refusal: `coding.memory in the runner's config is ${configured}, more than the ${shown(spare)} Docker can spare for coding. Lower it, or ${giveMore}.`,
     };
   }
-  return { memory: configured ?? `${Math.floor(spare / mebibyte)}m`, refusal: null };
+  const cap = Math.min(spare, Math.max(defaultCodingCapBytes, (2 * spare) / maxParallel));
+  return { memory: configured ?? `${Math.floor(cap / mebibyte)}m`, refusal: null };
 }
 
 // Why a new coding container can't start now, or null when it can.
