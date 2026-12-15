@@ -140,12 +140,15 @@ chat-explorer dictation install|uninstall   download or delete the Whisper model
 
 `~/.chat-explorer/config.json` is read when the daemon starts. Every key is optional:
 
-| Key            | Default    |                                                          |
-| -------------- | ---------- | -------------------------------------------------------- |
-| `publicUrl`    | `null`     | Address the phone uses, e.g. a Tailscale Serve address   |
-| `defaultModel` | `"sonnet"` | Model for new explorations (`"sonnet"` or `"opus"`)      |
-| `dictation`    | see below  | `{ "model": "large-v3-turbo-q5_0", "language": "auto" }` |
-| `speech`       | see below  | `{ "engine": "chatterbox", "cacheMegabytes": 1024 }`     |
+| Key            | Default    |                                                             |
+| -------------- | ---------- | ----------------------------------------------------------- |
+| `publicUrl`    | `null`     | Address the phone uses, e.g. a Tailscale Serve address      |
+| `defaultModel` | `"sonnet"` | Model for new explorations (`"sonnet"` or `"opus"`)         |
+| `dictation`    | see below  | `{ "model": "large-v3-turbo-q5_0", "language": "auto" }`    |
+| `speech`       | see below  | `{ "engine": "chatterbox", "cacheMegabytes": 1024 }`        |
+| `runner`       | see below  | `{ "enabled": false, "maxParallel": 5, "idleMinutes": 10 }` |
+
+`runner.maxParallel` is how many forks the runner answers at once, each in its own container. A fork keeps its container, and its place in that count, for `runner.idleMinutes` after its last answer, so its next message starts at once. See [Running many forks](#running-many-forks).
 
 ### Coding forks
 
@@ -223,6 +226,38 @@ To let forks push branches and open pull requests on GitHub, follow [docs/runner
 **Local backend only.** Coding forks run only when the backend is on this machine: its address must be loopback, and `localBackend` in the runner's config must not be `false`. A backend elsewhere needs enrolled devices first. The runner also refuses a config file other users could change.
 
 The plan is in the note _Coding forks: build brief_.
+
+### Running many forks
+
+The runner answers up to `runner.maxParallel` forks at once (5 by default). To run more, raise it in `~/.chat-explorer/config.json` and give Docker the memory for it.
+
+**How much memory.** What a fork uses depends on what it does, measured on this repository:
+
+| A fork that is                                                    | Uses          |
+| ----------------------------------------------------------------- | ------------- |
+| waiting, or chatting                                              | 150 to 200 MB |
+| running `pnpm install`, `pnpm build`, `pnpm typecheck` or the e2e | up to 1.2 GB  |
+| running `pnpm test` (unit tests of every package at once)         | up to 1.9 GB  |
+
+Docker needs about **1.5 GB for the proxy and chat forks, plus 2 GB for each coding fork you expect to build or test at the same time**. They rarely all do: most of a fork's time goes to waiting for the model. For 10 forks, 24 GB in Docker Desktop lets all ten run their tests at once. With 8 GB, three can, and the others wait for memory (the page says so) until one finishes. Leave macOS enough for itself and your apps: on a 64 GB Mac, 24 GB for Docker is comfortable.
+
+**Cap each coding fork.** Without `coding.memory` in the runner's config, one coding container may grow to all the memory Docker can spare. With several forks, set a cap, such as `"4g"`: a runaway build then fails on its own, instead of pushing Docker to its limit while the others build.
+
+**Free slots sooner.** An idle fork keeps its slot for `runner.idleMinutes`. When every slot is taken, a new message waits until one frees, so with many busy forks a shorter time, such as 3 minutes, helps. The cost is small: a fork that gets a message after its container went starts a new one and resumes the same conversation, but loses what ran in the old container, such as a dev server.
+
+**CPU.** Containers share Docker's CPUs, all of them by default. Ten forks running tests together on 12 cores each run slower, and tests that measure time can fail by timing out. `coding.cpus` caps each container, but doesn't lower how many test workers a tool starts, so it mostly slows each run further. Leave it out unless one fork's build starves the others.
+
+**What needs a restart:**
+
+| Setting                                    | Where                                 | Then                                                                              |
+| ------------------------------------------ | ------------------------------------- | --------------------------------------------------------------------------------- |
+| Docker's memory, swap and CPUs             | Docker Desktop → Settings → Resources | Apply & restart, which ends every running fork container; then restart the daemon |
+| `runner.maxParallel`, `runner.idleMinutes` | `~/.chat-explorer/config.json`        | restart the daemon                                                                |
+| `coding.memory`, `coding.cpus`             | `~/.chat-explorer/runner/config.json` | restart the daemon                                                                |
+
+The runner measures Docker's memory only when it starts, so restart the daemon after changing Docker's too. Restart it when no fork is answering: a restart cuts off a running answer, which then resumes.
+
+**The usage limit.** Every fork uses the same Claude account, so ten forks reach its usage limit about twice as fast as five. That limit, more than memory, is often what caps how many forks are worth running at once. A fork that hits it waits, and says until when.
 
 The daemon listens on `127.0.0.1` only and rejects requests from other websites. Requests through `publicUrl` are accepted too, so anyone who can reach that address can start Claude sessions on your Mac. Keep it inside your tailnet (`tailscale serve`, not `tailscale funnel`).
 
