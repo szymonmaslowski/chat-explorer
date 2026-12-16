@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
@@ -65,6 +65,19 @@ describe('the runner shutting down', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(calls).toEqual(['stop', 'forceStop']);
     expect(exits).toEqual([1]);
+  });
+
+  it('is not kept alive by the watch on its daemon', async () => {
+    const child = fileURLToPath(new URL('./fixtures/daemon-child-idle.mjs', import.meta.url));
+    const runner = spawn(process.execPath, [child], {
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    });
+    try {
+      const code = await new Promise<number | null>((resolve) => runner.once('exit', resolve));
+      expect(code).toBe(0);
+    } finally {
+      runner.kill('SIGKILL');
+    }
   });
 
   it('exits when its daemon is killed outright', async () => {
