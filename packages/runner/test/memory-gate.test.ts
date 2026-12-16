@@ -19,7 +19,7 @@ const until = async (check: () => boolean) => {
 };
 
 describe("coding containers' memory cap", () => {
-  it('gives a lone coding container all Docker can spare when the config sets no cap', () => {
+  it('gives a coding container all Docker can spare with maxParallel 1 and no cap set', () => {
     expect(codingMemory(undefined, gigabytes(8), 1)).toEqual({ memory: '6656m', refusal: null });
     expect(gigabytes(8) - memoryReserveBytes).toBe(6656 * 1024 ** 2);
   });
@@ -44,16 +44,47 @@ describe("coding containers' memory cap", () => {
 });
 
 describe('the warning about too little memory for maxParallel', () => {
+  // The engine's VM reports less than its setting: 24 GB shows as 23.4 GB inside it.
+  const reported = (setting: number) => gigabytes(setting) - 0.6 * gigabytes(1);
+  const warning = (engineMemoryBytes: number | null, maxParallel: number) =>
+    parallelMemoryWarning({
+      coding: true,
+      sizing: { memory: '4096m', refusal: null },
+      engineMemoryBytes,
+      maxParallel,
+    });
+
   it('says how many coding forks fit building at once, and what Docker needs for all', () => {
-    expect(parallelMemoryWarning(gigabytes(8), 10)).toBe(
-      "Docker has 8.0 GB of memory: about 3 coding forks can build or test at once, fewer than maxParallel (10), so the others wait for memory. For 10, give Docker 21.5 GB in Docker Desktop's settings, then restart the daemon.",
+    expect(warning(gigabytes(8), 10)).toBe(
+      "Docker has 8.0 GB of memory: about 3 coding forks can build or test at once, fewer than maxParallel (10), so the others wait for memory. For 10, give Docker 23 GB in Docker Desktop's settings, then restart the daemon.",
     );
   });
 
-  it('stays quiet when Docker fits them all, for one fork, or when its memory is unknown', () => {
-    expect(parallelMemoryWarning(gigabytes(24), 10)).toBeNull();
-    expect(parallelMemoryWarning(gigabytes(8), 1)).toBeNull();
-    expect(parallelMemoryWarning(null, 10)).toBeNull();
+  it('goes quiet once Docker gets the memory it asked for', () => {
+    for (let maxParallel = 2; maxParallel <= 16; maxParallel++) {
+      const asked = Number(/give Docker (\d+) GB/.exec(warning(reported(4), maxParallel)!)![1]);
+      expect(warning(reported(asked), maxParallel)).toBeNull();
+    }
+    expect(warning(reported(24), 10)).toBeNull();
+  });
+
+  it('counts at least the one coding fork the gate admits', () => {
+    expect(warning(gigabytes(3), 2)).toContain('about 1 coding forks');
+  });
+
+  it('stays quiet for one fork, an unknown memory, or a runner that does not code', () => {
+    expect(warning(gigabytes(8), 1)).toBeNull();
+    expect(warning(null, 10)).toBeNull();
+    const quiet = { sizing: { memory: '4096m', refusal: null }, engineMemoryBytes: gigabytes(8) };
+    expect(parallelMemoryWarning({ ...quiet, coding: false, maxParallel: 10 })).toBeNull();
+    expect(
+      parallelMemoryWarning({
+        coding: true,
+        sizing: { memory: '1g', refusal: 'Docker has too little memory.' },
+        engineMemoryBytes: gigabytes(2),
+        maxParallel: 10,
+      }),
+    ).toBeNull();
   });
 });
 
