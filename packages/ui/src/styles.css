@@ -45,11 +45,22 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--text);
-  overflow-wrap: break-word;
+  /* Unlike break-word, this lets a long word count as breakable when a box sizes itself to its
+     content, so a flex or grid item holding a long address or rule wraps instead of growing past
+     its container. */
+  overflow-wrap: anywhere;
   font:
     16px/1.6 system-ui,
     -apple-system,
     sans-serif;
+}
+
+/* Nothing may make the page wider than the screen: a mobile browser would lay the whole page out
+   as wide as its widest line and zoom out to show it, which also makes the layout as much taller,
+   so the header and the reply box no longer fit together. Wide content scrolls inside its own
+   box instead. Clip, not hidden, so the page stays the scroller and sticky headers still stick. */
+#app {
+  overflow-x: clip;
 }
 
 a {
