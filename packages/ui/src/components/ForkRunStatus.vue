@@ -17,10 +17,11 @@ const props = defineProps<{
 }>();
 
 const busy = ref(false);
-// Until the terminal session claims the fork, which shows as its run.
+// Until the terminal session claims the fork, which shows as its run. Once the session goes, or the
+// fork stops waiting for the runner, this tab no longer knows, so it shows the daemon's state again.
 const handed = ref(false);
 watch(
-  () => props.forkId,
+  () => [props.forkId, props.waitsForRunner, props.terminalAttached],
   () => (handed.value = false),
 );
 const handOverTitle = computed(() => {

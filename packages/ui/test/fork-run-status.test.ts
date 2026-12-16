@@ -33,6 +33,15 @@ describe('a fork waiting for an offline runner', () => {
     expect(status.find('button').exists()).toBe(false);
   });
 
+  it('offers the hand-over again once the session it went to is gone', async () => {
+    const status = waiting();
+    await status.get('button').trigger('click');
+    await flushPromises();
+    expect(status.text()).toContain('Handed to the terminal');
+    await status.setProps({ terminalAttached: false });
+    expect(status.text()).toContain('The runner is offline, so this fork waits for it.');
+  });
+
   it('offers no hand-over without a terminal session attached', () => {
     const button = waiting({ terminalAttached: false }).get('button');
     expect(button.attributes('disabled')).toBeDefined();
