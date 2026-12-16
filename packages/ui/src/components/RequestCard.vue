@@ -449,6 +449,8 @@ ul {
 
 .what {
   flex: 1;
+  /* A chip's title is cut to the card's width rather than stretching the card. */
+  min-width: 0;
 }
 
 .left .what {
