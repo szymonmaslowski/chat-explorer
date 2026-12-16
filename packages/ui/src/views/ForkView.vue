@@ -680,7 +680,7 @@ watch(
           :awaiting-answer="awaitingAnswer"
           :waits-for-runner="waitsForRunner"
           :coding="fork.coding"
-          :terminal-attached="state.sessionStatus !== 'detached'"
+          :terminal-attached="state.terminalAttached"
         />
         <p v-if="terminalPaused" class="terminal-paused" role="status">
           Messages wait: tell Claude in its terminal to continue.

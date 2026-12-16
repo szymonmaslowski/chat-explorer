@@ -517,6 +517,7 @@ export function createApp(options: AppOptions) {
         ...store.lightSnapshot(explorationId),
         sessionStatus: hub.status(explorationId),
         runnerOffline: hub.runnerOffline(),
+        terminalAttached: hub.terminalAttached(explorationId),
       };
       return context.json(light);
     }
@@ -524,6 +525,7 @@ export function createApp(options: AppOptions) {
       ...store.snapshot(explorationId),
       sessionStatus: hub.status(explorationId),
       runnerOffline: hub.runnerOffline(),
+      terminalAttached: hub.terminalAttached(explorationId),
     };
     return context.json(snapshot);
   });
@@ -535,6 +537,7 @@ export function createApp(options: AppOptions) {
       ...store.changesSince(explorationId, after),
       sessionStatus: hub.status(explorationId),
       runnerOffline: hub.runnerOffline(),
+      terminalAttached: hub.terminalAttached(explorationId),
     };
     return context.json(changes);
   });

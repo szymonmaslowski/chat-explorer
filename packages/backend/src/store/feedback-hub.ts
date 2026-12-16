@@ -26,8 +26,10 @@ const listeningGraceMs = 5_000;
 export class FeedbackHub {
   private readonly waiters = new Set<Waiter>();
   private readonly lastPollEndedAt = new Map<string, number>();
-  // The status and whether the runner is offline, as last published.
-  private readonly lastStatus = new Map<string, string>();
+  private readonly lastStatus = new Map<
+    string,
+    { status: SessionStatus; runnerOffline: boolean; terminalAttached: boolean }
+  >();
   // Notes already handed to the attached session for a topic. Without this a session that never
   // writes one would get the same note back at once on every call, in a loop.
   private readonly handedNotes = new Map<string, { shimId: string; noteIds: Set<string> }>();
@@ -116,6 +118,10 @@ export class FeedbackHub {
     return this.leases ? !this.leases.runnerOnline() : false;
   }
 
+  terminalAttached(explorationId: string) {
+    return this.store.attachment(explorationId)?.live ?? false;
+  }
+
   handToTerminal(forkId: string) {
     if (!this.leases) {
       throw new StoreError('invalid', 'No runner is set up, so the terminal answers every fork.');
@@ -125,12 +131,21 @@ export class FeedbackHub {
 
   refreshStatus(explorationId: string) {
     if (!this.store.hasExploration(explorationId)) return;
-    const status = this.status(explorationId);
-    const runnerOffline = this.runnerOffline();
-    const key = `${status} ${runnerOffline}`;
-    if (this.lastStatus.get(explorationId) === key) return;
-    this.lastStatus.set(explorationId, key);
-    this.bus.publish(explorationId, { type: 'session.status', status, runnerOffline });
+    const current = {
+      status: this.status(explorationId),
+      runnerOffline: this.runnerOffline(),
+      terminalAttached: this.terminalAttached(explorationId),
+    };
+    const last = this.lastStatus.get(explorationId);
+    if (
+      last?.status === current.status &&
+      last.runnerOffline === current.runnerOffline &&
+      last.terminalAttached === current.terminalAttached
+    ) {
+      return;
+    }
+    this.lastStatus.set(explorationId, current);
+    this.bus.publish(explorationId, { type: 'session.status', ...current });
   }
 
   stop() {

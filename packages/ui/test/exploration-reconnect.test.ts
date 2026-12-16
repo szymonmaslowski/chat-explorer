@@ -82,6 +82,7 @@ vi.mock('../src/api', async (importOriginal) => {
           deleted: [],
           sessionStatus: 'listening',
           runnerOffline: false,
+          terminalAttached: false,
         };
       },
       snapshot: async (explorationId: string): Promise<LightSnapshot> => {
@@ -93,6 +94,7 @@ vi.mock('../src/api', async (importOriginal) => {
           messages: [head('m1', null), head('m2', 'm1'), head('m3', 'm2')],
           sessionStatus: 'listening',
           runnerOffline: false,
+          terminalAttached: false,
           seq: 40,
         };
       },

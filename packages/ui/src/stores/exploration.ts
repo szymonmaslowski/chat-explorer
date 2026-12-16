@@ -78,6 +78,7 @@ export interface ExplorationState {
   requests: Map<string, ActionRequest>;
   sessionStatus: SessionStatus;
   runnerOffline: boolean;
+  terminalAttached: boolean;
   connected: boolean;
 }
 
@@ -300,6 +301,7 @@ export function applyEvent(state: ExplorationState, event: ExplorationEvent) {
     case 'session.status':
       state.sessionStatus = event.status;
       state.runnerOffline = event.runnerOffline;
+      state.terminalAttached = event.terminalAttached;
       break;
     case 'request.created':
     case 'request.updated':
@@ -795,6 +797,7 @@ export function applySnapshot(
   for (const activity of snapshot.activities) put(state.activities, activity.id, activity);
   state.sessionStatus = snapshot.sessionStatus;
   state.runnerOffline = snapshot.runnerOffline;
+  state.terminalAttached = snapshot.terminalAttached;
   state.status = 'ready';
   if (options.withPending) applyPending(state);
 }
@@ -874,6 +877,7 @@ export function applyChangeSet(
   for (const { kind, id } of changes.deleted) removeChanged(state, kind, id);
   state.sessionStatus = changes.sessionStatus;
   state.runnerOffline = changes.runnerOffline;
+  state.terminalAttached = changes.terminalAttached;
   state.seq = changes.seq;
   state.status = state.exploration ? 'ready' : state.status;
   if (options.withPending) applyPending(state);
@@ -919,6 +923,7 @@ export const emptyState = (explorationId: string): ExplorationState => ({
   requests: new Map(),
   sessionStatus: 'detached',
   runnerOffline: false,
+  terminalAttached: false,
   connected: false,
 });
 

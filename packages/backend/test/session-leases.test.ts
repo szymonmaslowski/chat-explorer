@@ -244,6 +244,20 @@ describe('an attached terminal session as the runner of its chat', () => {
     expect(runs.claimable().map((fork) => fork.forkId)).toEqual([side.id]);
   });
 
+  it('says no terminal is attached after the runner died mid-turn with no session', () => {
+    const { store, runs, hub, clock, explorationId, answer } = setup();
+    const side = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, side.id, 'The runner dies on this one');
+    store.detach('shim-a');
+    runs.runnerSeen();
+    runs.claim(side.id, 'runner-a');
+    clock.now += 10 * 60_000;
+
+    expect(hub.status(explorationId)).toBe('working');
+    expect(hub.runnerOffline()).toBe(true);
+    expect(hub.terminalAttached(explorationId)).toBe(false);
+  });
+
   it('keeps a hand-over for the session it was made to, not one that attaches later', async () => {
     const { store, runs, hub, explorationId, answer } = setup();
     const side = store.forkAtAnswer(answer.id);
