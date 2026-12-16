@@ -409,4 +409,63 @@ describe('job tools', () => {
       isError: false,
     });
   });
+
+  it("lists the chat's request cards and reads them whole, without the user's edits in progress", async () => {
+    const { connect, call, lease, store, mainForkId } = await setup();
+    const client = await connect(lease.toolsToken);
+    const asked = await call(client, 'add_note_group', { name: 'Ideas' });
+    const requestId = asked.value.requestId;
+    const requests = new RequestStore(store);
+    requests.saveDraft(requestId, { items: [], reason: 'not yet', allowAreas: [] });
+
+    expect((await call(client, 'list_requests')).value).toEqual({
+      requests: [
+        expect.objectContaining({
+          id: requestId,
+          forkId: mainForkId,
+          status: 'waiting',
+          items: [expect.objectContaining({ description: 'Add the note group "Ideas"' })],
+        }),
+      ],
+      more: 0,
+    });
+    expect((await call(client, 'list_requests', { status: 'approved' })).value.requests).toEqual(
+      [],
+    );
+    const { value: read } = await call(client, 'list_requests', { requestIds: [requestId] });
+    expect(read.requests[0]).toMatchObject({
+      id: requestId,
+      items: [{ original: { name: 'Ideas' } }],
+    });
+    expect(read.requests[0]).not.toHaveProperty('draft');
+
+    // A card of another chat looks like none at all.
+    const other = seedConversation(store);
+    const foreign = requests.request(other.mainForkId, 'fork', {
+      kind: 'note_group',
+      groupId: 'grp_foreign0001',
+      name: 'x',
+      checklist: false,
+    });
+    const refused = await call(client, 'list_requests', { requestIds: [foreign.requestId] });
+    expect(refused).toMatchObject({ isError: true, value: expect.stringContaining('not found') });
+  });
+
+  it('shows a separate fork only the cards it asked for', async () => {
+    const { connect, call, lease, store, mainForkId, answer } = await setup();
+    const side = store.forkAtAnswer(answer.id);
+    const sideCard = new RequestStore(store).request(side.id, 'fork', {
+      kind: 'note_group',
+      groupId: 'grp_side000001',
+      name: 'Side',
+      checklist: false,
+    });
+    store.setForkAwareness(mainForkId, 'separate');
+    const client = await connect(lease.toolsToken);
+    await call(client, 'add_note_group', { name: 'Main' });
+    const { value: index } = await call(client, 'list_requests', { forkId: side.id });
+    expect(index.requests.map((card: { forkId: string }) => card.forkId)).toEqual([mainForkId]);
+    const refused = await call(client, 'list_requests', { requestIds: [sideCard.requestId] });
+    expect(refused.isError).toBe(true);
+  });
 });

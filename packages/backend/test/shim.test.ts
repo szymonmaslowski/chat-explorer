@@ -225,6 +225,39 @@ describe('MCP shim', () => {
     ).toMatchObject([{ topic: 'Milk' }, { topic: 'Bread' }]);
   });
 
+  it("reads only the attached chat, with its forks' settings and its request cards", async () => {
+    const other = await connectClient();
+    const { value: foreign } = await other.call('start_exploration', { sessionId: 'session-b' });
+    const { call } = await connectClient();
+    const { value: started } = await call('start_exploration', { sessionId: 'session-a' });
+
+    const { value: map } = await call('get_map');
+    expect(map.forks).toEqual([
+      expect.objectContaining({
+        id: started.mainForkId,
+        archived: false,
+        updatedAt: expect.any(Number),
+        settings: { coding: false, model: null, hosts: [], registries: [], credentials: [] },
+      }),
+    ]);
+
+    const { value: asked } = await call('add_note_group', { name: 'Ideas' });
+    const { value: index } = await call('list_requests');
+    expect(index.requests).toMatchObject([{ id: asked.requestId, status: 'waiting' }]);
+    const { value: read } = await call('list_requests', { requestIds: [asked.requestId] });
+    expect(read.requests).toMatchObject([{ items: [{ original: { name: 'Ideas' } }] }]);
+
+    // Another chat's forks, notes and cards look like none at all.
+    const { value: foreignCard } = await other.call('add_note_group', { name: 'Theirs' });
+    const refused = [
+      await call('read_fork', { forkId: foreign.mainForkId }),
+      await call('list_requests', { requestIds: [foreignCard.requestId] }),
+    ];
+    for (const result of refused) {
+      expect(result).toMatchObject({ isError: true, text: expect.stringContaining('not found') });
+    }
+  });
+
   it('returns timeout when nothing arrives', async () => {
     const { call } = await connectClient();
     await call('start_exploration', { sessionId: 'session-a' });
