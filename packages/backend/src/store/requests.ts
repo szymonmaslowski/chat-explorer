@@ -83,8 +83,9 @@ export class RequestStore {
   }
 
   // Adds an action to the card Claude is filling in this turn, or starts a new card. Nothing runs.
-  request(forkId: string, requestedBy: RequestOrigin, action: RequestAction): RequestResult {
+  request(forkId: string, requestedBy: RequestOrigin, asked: RequestAction): RequestResult {
     const fork = this.chats.fork(forkId);
+    const action = this.withBranchPoint(fork, asked);
     // An action on a fork or group a waiting card will create can't run before that card: it
     // joins it, so it runs after it on approval and goes with it on rejection. A card of another
     // fork's conversation keeps its own items, and this one waits on a card of its own.
@@ -159,6 +160,36 @@ export class RequestStore {
         detail: `It waits for request ${promiser.id}, which creates ${targetOf(action)!.id}.`,
       }),
     };
+  }
+
+  // A new fork branches from the fork that asked unless Claude names another. The branch point in
+  // another fork is fixed now. In the fork that asked it stays that fork's newest message when the
+  // card is approved, since the answer of the turn that asks isn't written yet.
+  private withBranchPoint(requester: Fork, action: RequestAction): RequestAction {
+    if (action.kind !== 'fork') return action;
+    const parentForkId = action.parentForkId ?? requester.id;
+    this.checkBranchPoint(requester.explorationId, { ...action, parentForkId });
+    const baseMessageId =
+      action.baseMessageId ??
+      (parentForkId === requester.id ? null : this.chats.forkBase(parentForkId, null));
+    return { ...action, parentForkId, baseMessageId };
+  }
+
+  // The fork a new fork branches from is a live fork of this chat, and its base message is on
+  // that fork's path.
+  private checkBranchPoint(
+    explorationId: string,
+    action: Extract<RequestAction, { kind: 'fork' }>,
+  ) {
+    if (action.parentForkId === undefined) return;
+    const parent = this.requireFork(explorationId, action.parentForkId);
+    if (parent.archivedAt !== null) {
+      throw new StoreError(
+        'archived',
+        `Fork ${parent.id} is archived. Restore it to fork from it.`,
+      );
+    }
+    this.chats.forkBase(parent.id, action.baseMessageId ?? null);
   }
 
   // The waiting request that will create the fork or group an action works on, while it doesn't
@@ -255,7 +286,7 @@ export class RequestStore {
     for (const entry of draft.items) {
       const item = items.find((each) => each.id === entry.id);
       if (!item) throw new StoreError('invalid', `Request ${requestId} has no item ${entry.id}.`);
-      this.checkEdit(item.original, entry.action);
+      this.checkEdit(row.exploration_id, item.original, entry.action);
     }
     const now = this.now();
     this.db.run(
@@ -300,7 +331,7 @@ export class RequestStore {
     const planned = items.map((item) => {
       const choice = choices.get(item.id);
       const final = choice?.action ?? item.original;
-      this.checkEdit(item.original, final);
+      this.checkEdit(row.exploration_id, item.original, final);
       return { item, final, selected: choice?.selected ?? true };
     });
     if (!planned.some((entry) => entry.selected)) {
@@ -434,9 +465,10 @@ export class RequestStore {
     switch (action.kind) {
       case 'fork': {
         this.checkCeilings(action);
-        const fork = chats.startRequestedFork({
+        const fork = chats.startFork({
           forkId: action.forkId,
-          parentForkId: row.fork_id,
+          parentForkId: action.parentForkId ?? row.fork_id,
+          baseMessageId: action.baseMessageId ?? null,
           title: action.title,
           brief: action.brief,
           awareness: action.awareness,
@@ -554,9 +586,6 @@ export class RequestStore {
     switch (action.kind) {
       case 'fork':
         if (!action.brief.trim()) throw new StoreError('invalid', 'The new fork needs a brief.');
-        if (this.chats.fork(requesterForkId).tipMessageId === null) {
-          throw new StoreError('invalid', 'This fork has no messages to fork from yet.');
-        }
         this.checkCeilings(action);
         break;
       case 'message':
@@ -605,7 +634,7 @@ export class RequestStore {
   }
 
   // The user may change values, not what the item is or the ids picked for what it creates.
-  private checkEdit(original: RequestAction, final: RequestAction) {
+  private checkEdit(explorationId: string, original: RequestAction, final: RequestAction) {
     if (final.kind !== original.kind) {
       throw new StoreError('invalid', 'An edit cannot change what kind of action an item is.');
     }
@@ -613,8 +642,9 @@ export class RequestStore {
     if (made && createdBy(final)?.id !== made.id) {
       throw new StoreError('invalid', 'An edit cannot change the id of what an item creates.');
     }
-    if (final.kind === 'fork' && !final.brief.trim()) {
-      throw new StoreError('invalid', 'The new fork needs a brief.');
+    if (final.kind === 'fork') {
+      if (!final.brief.trim()) throw new StoreError('invalid', 'The new fork needs a brief.');
+      this.checkBranchPoint(explorationId, final);
     }
   }
 
@@ -784,7 +814,7 @@ export function outcomeText(request: ActionRequest): string {
     const edited = editedFields(item.original, item.final);
     if (edited.length > 0) {
       const values = edited.map(
-        (field) => `${field}: ${cut(JSON.stringify(fieldValue(action, field)))}`,
+        (field) => `${field}: ${cut(JSON.stringify(fieldValue(action, field)) ?? 'left out')}`,
       );
       parts.push(`. The user edited it; now ${values.join('; ')}`);
     }

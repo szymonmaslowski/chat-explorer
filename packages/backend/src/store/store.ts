@@ -1798,11 +1798,13 @@ export class ChatStore {
     return this.publishSubmission(explorationId, id, []);
   }
 
-  // A fork a request started: under the fork that asked, at its newest message, with its settings
-  // in place before its first message, the brief, which is written as if the user typed it.
-  startRequestedFork(input: {
+  // A new fork with its settings in place before its first message, the brief, which is written
+  // as if the user typed it. It branches from a message on the parent's path, by default the
+  // parent's newest one.
+  startFork(input: {
     forkId: string;
     parentForkId: string;
+    baseMessageId: string | null;
     title: string;
     brief: string;
     awareness: ForkAwareness;
@@ -1814,9 +1816,7 @@ export class ChatStore {
     if (this.db.get<ForkRow>('SELECT * FROM forks WHERE id = ?', input.forkId)) {
       throw new StoreError('invalid', `Id ${input.forkId} is already taken.`);
     }
-    if (parent.tip_message_id === null) {
-      throw new StoreError('invalid', 'The fork has no messages to fork from.');
-    }
+    const baseMessageId = this.forkBase(parent.id, input.baseMessageId);
     if (!input.brief.trim()) throw new StoreError('invalid', 'The new fork needs a brief.');
     const explorationId = parent.exploration_id;
     const { created, message, fork } = this.db.transaction(() => {
@@ -1824,7 +1824,7 @@ export class ChatStore {
         id: input.forkId,
         explorationId,
         parentForkId: parent.id,
-        baseMessageId: parent.tip_message_id,
+        baseMessageId,
         originCommentId: null,
         summary: input.title.trim() || summaryFrom(input.brief.trim()),
       });
@@ -1850,6 +1850,24 @@ export class ChatStore {
       [explorationId, { type: 'message.added', message: toMessage(message), fork: toFork(fork) }],
     ]);
     return toFork(fork);
+  }
+
+  // The message a new fork of this parent starts after: the given one, which has to be on the
+  // parent's path, or else the parent's newest message.
+  forkBase(parentForkId: string, baseMessageId: string | null) {
+    const parent = this.requireForkRow(parentForkId);
+    const path = this.pathTo(parent.tip_message_id ?? parent.base_message_id);
+    if (path.length === 0) {
+      throw new StoreError('invalid', `Fork ${parent.id} has no messages to fork from.`);
+    }
+    if (baseMessageId === null) return path.at(-1)!.id;
+    if (!path.some((message) => message.id === baseMessageId)) {
+      throw new StoreError(
+        'invalid',
+        `Message ${baseMessageId} is not on the path of fork ${parent.id}.`,
+      );
+    }
+    return baseMessageId;
   }
 
   cancelSubmission(submissionId: string) {

@@ -28,6 +28,8 @@ export const requestToolShapes = {
   request_fork: {
     title: z.string().min(1).describe(fields.title),
     brief: z.string().min(1).describe(fields.brief),
+    parentForkId: z.string().optional().describe(fields.parentForkId),
+    baseMessageId: z.string().optional().describe(fields.baseMessageId),
     ...settingsShape,
   },
   request_message: {
@@ -79,6 +81,8 @@ export const coordinationActions = {
   request_fork: (args: RequestToolArgs['request_fork']): RequestAction => ({
     kind: 'fork',
     forkId: newPrefixedId('fork'),
+    parentForkId: args.parentForkId,
+    baseMessageId: args.baseMessageId,
     title: args.title.trim(),
     brief: args.brief,
     awareness: awareness(args.aware) ?? 'aware',

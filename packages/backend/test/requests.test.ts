@@ -7,7 +7,9 @@ import { Database } from '../src/db/database.js';
 import { migrations } from '../src/db/schema.js';
 import {
   defaultAutonomousForksPerHour,
+  type ActionRequest,
   type RequestAction,
+  type RequestItem,
 } from '@chat-explorer/shared/requests.js';
 import type { RunnerCapabilities } from '@chat-explorer/shared/types.js';
 import { newPrefixedId } from '../src/store/ids.js';
@@ -109,10 +111,13 @@ describe('action requests', () => {
 
   it('runs the edited version and keeps both versions', () => {
     const { store, requests, mainForkId } = setup();
-    const original = forkAction({ coding: true });
-    const { requestId, forkId } = requests.request(mainForkId, 'fork', original);
-    const itemId = requests.get(requestId!).items[0]!.id;
-    const edited = { ...original, brief: 'Build it smaller.', coding: false };
+    const { requestId, forkId } = requests.request(
+      mainForkId,
+      'fork',
+      forkAction({ coding: true }),
+    );
+    const { id: itemId, original } = requests.get(requestId!).items[0]!;
+    const edited = { ...original, brief: 'Build it smaller.', coding: false } as RequestAction;
     const decided = requests.decide(requestId!, {
       decision: 'approve',
       items: [{ id: itemId, selected: true, action: edited }],
@@ -247,13 +252,14 @@ describe('action requests', () => {
 
   it('reports decided requests to the Claude that asked, once', () => {
     const { requests, mainForkId } = setup();
-    const original = forkAction();
-    const { requestId } = requests.request(mainForkId, 'fork', original);
+    const { requestId } = requests.request(mainForkId, 'fork', forkAction());
     expect(requests.takeOutcomes(mainForkId)).toBeNull();
-    const itemId = requests.get(requestId!).items[0]!.id;
+    const { id: itemId, original } = requests.get(requestId!).items[0]!;
     requests.decide(requestId!, {
       decision: 'approve',
-      items: [{ id: itemId, selected: true, action: { ...original, brief: 'Smaller.' } }],
+      items: [
+        { id: itemId, selected: true, action: { ...original, brief: 'Smaller.' } as RequestAction },
+      ],
     });
     const text = requests.takeOutcomes(mainForkId);
     expect(text).toContain(`Request ${requestId}, approved by the user`);
@@ -703,10 +709,10 @@ describe('saved card edits', () => {
     const { mainForkId, explorationId, answer } = seedConversation(store);
     const child = store.forkAtAnswer(answer.id);
     const requests = new RequestStore(store);
-    const original = forkAction();
-    const { requestId } = requests.request(mainForkId, 'fork', original);
+    const { requestId } = requests.request(mainForkId, 'fork', forkAction());
     requests.request(mainForkId, 'fork', { kind: 'message', forkId: child.id, text: 'Go on.' });
     const [forkItem, messageItem] = requests.get(requestId).items;
+    const original = forkItem!.original;
     const save = (json: object) =>
       http(`/api/requests/${requestId}/draft`, { method: 'PUT', json });
     const first = await save({
@@ -926,5 +932,161 @@ describe('the record of an autonomous run', () => {
     expect(text).toContain('run by the autonomous setting');
     expect(text).not.toContain('approved');
     expect(text).toContain('failed');
+  });
+});
+
+describe('where a requested fork branches', () => {
+  const withSideFork = () => {
+    const context = setup();
+    const side = context.store.forkAtAnswer(context.answer.id);
+    context.store.addRunnerAnswer(side.id, 'Side answer one.');
+    context.store.addRunnerAnswer(side.id, 'Side answer two.');
+    const sidePath = context.store.readFork(side.id).messages;
+    return { ...context, side, sidePath };
+  };
+  const forkItem = (request: ActionRequest) =>
+    request.items[0]!.original as Extract<RequestAction, { kind: 'fork' }>;
+
+  it('defaults to the fork that asked, at its newest message when the card is approved', () => {
+    const { store, requests, mainForkId } = setup();
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    expect(forkItem(requests.get(asked.requestId))).toMatchObject({
+      parentForkId: mainForkId,
+      baseMessageId: null,
+    });
+    // Claude's answer to the turn that asked comes after the request.
+    const answer = store.addRunnerAnswer(mainForkId, 'Asked for the fork.');
+    requests.decide(asked.requestId, { decision: 'approve' });
+    const started = store.fork(asked.forkId!);
+    expect(started).toMatchObject({ parentForkId: mainForkId, baseMessageId: answer.id });
+  });
+
+  it('fixes the newest message of another fork when Claude names that fork', () => {
+    const { store, requests, mainForkId, side, sidePath } = withSideFork();
+    const asked = requests.request(mainForkId, 'fork', forkAction({ parentForkId: side.id }));
+    expect(forkItem(requests.get(asked.requestId)).baseMessageId).toBe(sidePath.at(-1)!.id);
+    // A later answer in that fork doesn't move the branch point.
+    store.addRunnerAnswer(side.id, 'Side answer three.');
+    requests.decide(asked.requestId, { decision: 'approve' });
+    const started = store.fork(asked.forkId!);
+    expect(started).toMatchObject({ parentForkId: side.id, baseMessageId: sidePath.at(-1)!.id });
+    const path = store.readFork(started.id).messages.map((message) => message.text);
+    expect(path).toEqual([...sidePath.map((message) => message.text), 'Build the settings page.']);
+  });
+
+  it('starts after the message Claude names on that fork', () => {
+    const { store, requests, mainForkId, side, sidePath } = withSideFork();
+    const base = sidePath.at(-2)!;
+    const asked = requests.request(
+      mainForkId,
+      'fork',
+      forkAction({ parentForkId: side.id, baseMessageId: base.id }),
+    );
+    requests.decide(asked.requestId, { decision: 'approve' });
+    expect(store.fork(asked.forkId!)).toMatchObject({
+      parentForkId: side.id,
+      baseMessageId: base.id,
+    });
+  });
+
+  it('refuses a message off that fork, an unknown, archived or uncreated fork', () => {
+    const context = withSideFork();
+    const { store, requests, mainForkId, side, answer } = context;
+    const other = store.forkAtAnswer(answer.id);
+    const offPath = store.addRunnerAnswer(other.id, 'Only in the other fork.');
+    const ask = (overrides: Partial<Extract<RequestAction, { kind: 'fork' }>>) => () =>
+      requests.request(mainForkId, 'fork', forkAction(overrides));
+    expect(ask({ parentForkId: side.id, baseMessageId: offPath.id })).toThrow(/not on the path/);
+    expect(ask({ parentForkId: 'fork_unknown000' })).toThrow(/not found/);
+    const elsewhere = setup();
+    expect(ask({ parentForkId: elsewhere.mainForkId })).toThrow(/not found/);
+    store.archiveFork(other.id);
+    expect(ask({ parentForkId: other.id })).toThrow(/archived/);
+    const pending = requests.request(mainForkId, 'fork', forkAction());
+    expect(ask({ parentForkId: pending.forkId! })).toThrow(/not found/);
+  });
+
+  it('follows an edit of the branch point, and refuses one off the path', () => {
+    const { store, requests, mainForkId, side, sidePath, answer } = withSideFork();
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    const original = forkItem(requests.get(asked.requestId));
+    const other = store.forkAtAnswer(answer.id);
+    const offPath = store.addRunnerAnswer(other.id, 'Only in the other fork.');
+    expect(() =>
+      requests.saveDraft(asked.requestId, {
+        items: [
+          {
+            id: asked.itemId,
+            selected: true,
+            action: { ...original, parentForkId: side.id, baseMessageId: offPath.id },
+          },
+        ],
+        reason: '',
+        allowAreas: [],
+      }),
+    ).toThrow(/not on the path/);
+    const base = sidePath.at(-2)!;
+    requests.decide(asked.requestId, {
+      decision: 'approve',
+      items: [
+        {
+          id: asked.itemId,
+          selected: true,
+          action: { ...original, parentForkId: side.id, baseMessageId: base.id },
+        },
+      ],
+    });
+    expect(store.fork(asked.forkId!)).toMatchObject({
+      parentForkId: side.id,
+      baseMessageId: base.id,
+    });
+  });
+
+  it('keeps requests made before the branch point existed: the asking fork, newest message', () => {
+    const { store, requests, mainForkId } = setup();
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    // As stored before: no parentForkId or baseMessageId on the item.
+    const row = store.database.get<{ items: string }>(
+      'SELECT items FROM action_requests WHERE id = ?',
+      asked.requestId,
+    )!;
+    const items = (JSON.parse(row.items) as RequestItem[]).map((item) => {
+      const {
+        parentForkId: _parent,
+        baseMessageId: _base,
+        ...rest
+      } = item.original as Extract<RequestAction, { kind: 'fork' }>;
+      return { ...item, original: rest };
+    });
+    store.database.run(
+      'UPDATE action_requests SET items = ? WHERE id = ?',
+      JSON.stringify(items),
+      asked.requestId,
+    );
+    const answer = store.addRunnerAnswer(mainForkId, 'Asked.');
+    requests.decide(asked.requestId, { decision: 'approve' });
+    expect(store.fork(asked.forkId!)).toMatchObject({
+      parentForkId: mainForkId,
+      baseMessageId: answer.id,
+    });
+  });
+});
+
+describe('startFork', () => {
+  it('starts a fork under any live fork, after a message on its path', () => {
+    const { store, mainForkId, question, answer } = setup();
+    const fork = store.startFork({
+      forkId: newPrefixedId('fork'),
+      parentForkId: mainForkId,
+      baseMessageId: question.id,
+      title: 'From the question',
+      brief: 'Answer it differently.',
+      awareness: 'aware',
+      coding: false,
+      model: null,
+      network: { hosts: [], registries: [], credentials: [] },
+    });
+    expect(fork).toMatchObject({ parentForkId: mainForkId, baseMessageId: question.id });
+    expect(store.readFork(fork.id).messages.map((message) => message.id)).not.toContain(answer.id);
   });
 });

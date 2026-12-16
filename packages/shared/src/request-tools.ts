@@ -19,6 +19,9 @@ export type RequestToolName = keyof typeof requestToolDescriptions;
 export const requestToolFields = {
   title: 'A short title for the fork, shown on the map',
   brief: "The fork's first message: what to do, as the user would write it",
+  parentForkId: 'The fork to branch from; this fork by default',
+  baseMessageId:
+    "A message on that fork's path to branch after; its newest message by default (for this fork, the newest when the user approves)",
   aware: "Whether the fork hears about the chat's other forks; true by default for a new fork",
   coding: 'A container with a shell and a workspace; off by default',
   model: "sonnet or opus; null or left out follows the chat's model",

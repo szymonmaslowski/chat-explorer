@@ -40,6 +40,8 @@ export const requestActionSchema: z.ZodType<RequestAction> = z.discriminatedUnio
   z.object({
     kind: z.literal('fork'),
     forkId: z.string(),
+    parentForkId: z.string().optional(),
+    baseMessageId: z.string().nullable().optional(),
     title: z.string(),
     brief: z.string(),
     awareness: awarenessSchema,
