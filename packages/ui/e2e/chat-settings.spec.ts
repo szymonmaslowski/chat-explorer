@@ -70,6 +70,12 @@ test('opens a chat on the page its settings name, and shows the fork model there
   await expect.poll(network).toMatchObject({ registries: ['npm', 'github'] });
   await forkSettings.getByLabel('GitHub', { exact: true }).uncheck();
   await expect.poll(network).toMatchObject({ registries: ['npm'] });
+  // The hosts a box allows are listed on a tap, without ticking the box.
+  await forkSettings.getByRole('button', { name: 'Hosts for github' }).click();
+  await expect(forkSettings.getByRole('note')).toHaveText(/github\.com:443\s*api\.github\.com:443/);
+  await expect(forkSettings.getByLabel('GitHub', { exact: true })).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(forkSettings.getByRole('note')).toHaveCount(0);
   const hosts = forkSettings.getByLabel(/Other allowed hosts/);
   await hosts.fill('GitHub.com:443\n192.168.1.1:22');
   await expect(forkSettings.getByRole('alert')).toHaveText('Not a host and port: 192.168.1.1:22');

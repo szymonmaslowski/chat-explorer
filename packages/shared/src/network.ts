@@ -62,7 +62,7 @@ export function matchesHostPattern(pattern: string, hostPort: string) {
 export const packageRegistries: Record<RegistryName, { label: string; hosts: string[] }> = {
   // Not a registry, but it is ticked the same way: git clones over HTTPS. Downloads of release files
   // and archives use other GitHub hosts, which stay for the reader to add.
-  github: { label: 'GitHub', hosts: ['github.com:443'] },
+  github: { label: 'GitHub', hosts: ['github.com:443', 'api.github.com:443'] },
   npm: { label: 'npm', hosts: ['registry.npmjs.org:443'] },
   pypi: { label: 'Python: PyPI', hosts: ['pypi.org:443', 'files.pythonhosted.org:443'] },
   // rustup's hosts too, since the image has no Rust: it installs the toolchain itself.

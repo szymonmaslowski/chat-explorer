@@ -5,6 +5,7 @@ import type { ForkSettingsChanges, RequestAction } from '@shared/requests';
 import type { Fork, NoteGroup } from '@shared/types';
 import { computed } from 'vue';
 import { forkTitle } from '../lib/conversation';
+import RegistryHostsInfo from './RegistryHostsInfo.vue';
 
 // The fields of one requested action, for the user to change before approving. Ids of what the
 // action creates stay as Claude picked them.
@@ -100,22 +101,25 @@ const credentialChoices = (chosen: string[]) => [...new Set([...props.credential
       </div>
       <fieldset class="row">
         <legend>Registries</legend>
-        <label v-for="name in registryNames" :key="name" class="check">
-          <input
-            type="checkbox"
-            :checked="action.registries.includes(name)"
-            @change="
-              update({
-                registries: toggled<RegistryName>(
-                  action.registries,
-                  name,
-                  ($event.target as HTMLInputElement).checked,
-                ),
-              })
-            "
-          />
-          {{ packageRegistries[name].label }}
-        </label>
+        <span v-for="name in registryNames" :key="name" class="check">
+          <label class="check">
+            <input
+              type="checkbox"
+              :checked="action.registries.includes(name)"
+              @change="
+                update({
+                  registries: toggled<RegistryName>(
+                    action.registries,
+                    name,
+                    ($event.target as HTMLInputElement).checked,
+                  ),
+                })
+              "
+            />
+            {{ packageRegistries[name].label }}
+          </label>
+          <RegistryHostsInfo :name="name" />
+        </span>
       </fieldset>
       <label class="field">
         <span>Hosts, one host:port a line</span>
@@ -215,22 +219,25 @@ const credentialChoices = (chosen: string[]) => [...new Set([...props.credential
       </div>
       <fieldset v-if="settings.registries" class="row">
         <legend>Registries</legend>
-        <label v-for="name in registryNames" :key="name" class="check">
-          <input
-            type="checkbox"
-            :checked="settings.registries.includes(name)"
-            @change="
-              updateSettings({
-                registries: toggled<RegistryName>(
-                  settings.registries,
-                  name,
-                  ($event.target as HTMLInputElement).checked,
-                ),
-              })
-            "
-          />
-          {{ packageRegistries[name].label }}
-        </label>
+        <span v-for="name in registryNames" :key="name" class="check">
+          <label class="check">
+            <input
+              type="checkbox"
+              :checked="settings.registries.includes(name)"
+              @change="
+                updateSettings({
+                  registries: toggled<RegistryName>(
+                    settings.registries,
+                    name,
+                    ($event.target as HTMLInputElement).checked,
+                  ),
+                })
+              "
+            />
+            {{ packageRegistries[name].label }}
+          </label>
+          <RegistryHostsInfo :name="name" />
+        </span>
       </fieldset>
       <label v-if="settings.hosts" class="field">
         <span>Hosts, one host:port a line</span>
