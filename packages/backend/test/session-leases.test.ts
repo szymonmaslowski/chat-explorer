@@ -214,6 +214,47 @@ describe('an attached terminal session as the runner of its chat', () => {
     store.detach('shim-a');
     expect(() => hub.handToTerminal(plain.id)).toThrow(/No terminal session/);
   });
+
+  it('refuses a hand-over while the runner is online, or of a fork with nothing to answer', () => {
+    const { store, runs, hub, explorationId, answer } = setup();
+    const side = store.forkAtAnswer(answer.id);
+    expect(() => hub.handToTerminal(side.id)).toThrow(/nothing to answer/);
+
+    store.submit(explorationId, side.id, 'For the runner');
+    runs.runnerSeen();
+    expect(() => hub.handToTerminal(side.id)).toThrow(/runner is online/);
+    expect(runs.claimable().map((fork) => fork.forkId)).toEqual([side.id]);
+  });
+
+  it('uses a hand-over up when the runner takes the fork first', async () => {
+    const { store, runs, explorationId, answer, feedback } = setup();
+    const side = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, side.id, 'Handed, then the session went away');
+    runs.handToTerminal(side.id);
+    store.detach('shim-a');
+    runs.runnerSeen();
+    const lease = runs.claim(side.id, 'runner-a')!;
+    const handled = runs.pendingInput(side.id, lease.leaseId).at(-1)!.id;
+    runs.finishTurn(side.id, lease.leaseId, handled);
+    runs.release(side.id, lease.leaseId);
+
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    store.submit(explorationId, side.id, "This one is the runner's again");
+    expect(forkIds(await feedback())).toEqual([]);
+    expect(runs.claimable().map((fork) => fork.forkId)).toEqual([side.id]);
+  });
+
+  it('keeps a hand-over for the session it was made to, not one that attaches later', async () => {
+    const { store, runs, hub, explorationId, answer } = setup();
+    const side = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, side.id, 'Handed to the first session');
+    hub.handToTerminal(side.id);
+    store.attach({ explorationId, shimId: 'shim-b', sessionId: 'session-b', takeover: true });
+
+    const later = await hub.waitForFeedback({ explorationId, shimId: 'shim-b', waitMs: 10 });
+    expect(forkIds(later)).not.toContain(side.id);
+    expect(runs.claimable().map((fork) => fork.forkId)).toEqual([side.id]);
+  });
 });
 
 describe('the main fork overseeing the other forks', () => {

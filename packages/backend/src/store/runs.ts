@@ -71,9 +71,10 @@ export class RunStore {
   // feedback again, so its steps show under the answer: the answer's id and the last step's time.
   private readonly followUps = new Map<string, { answerId: string; lastStepAt: number }>();
 
-  // Forks the user handed to the attached terminal session while the runner was offline. The
-  // session's next claim takes each one, and its lease then holds the fork until it answered.
-  private readonly handedToTerminal = new Set<string>();
+  // Forks the user handed to the attached terminal session while the runner was offline, with that
+  // session's id. The fork's next claim, by anyone, uses the hand-over up, and a session that
+  // attaches later doesn't inherit it.
+  private readonly handedToTerminal = new Map<string, string>();
 
   // Per runner fork, where its steps are stored: under the message the runner reports, or, once
   // the run posted an answer mid-turn or the reader forked at that message, under that answer or
@@ -181,6 +182,7 @@ export class RunStore {
     const claimed = this.db.transaction(() => {
       const fork = this.claimable(attachedShimId).find((candidate) => candidate.forkId === forkId);
       if (!fork) return null;
+      this.handedToTerminal.delete(forkId);
       const row = this.ensureRow(forkId, fork.explorationId);
       let failedAttempts = row.failed_attempts;
       const died = row.lease_id !== null;
@@ -214,7 +216,6 @@ export class RunStore {
         status: 'working',
         status_detail: null,
       });
-      if (attachedShimId) this.handedToTerminal.delete(forkId);
       return {
         forkId,
         explorationId: fork.explorationId,
@@ -499,10 +500,17 @@ export class RunStore {
     if (fork.coding === 1) {
       throw new StoreError('invalid', 'A coding fork needs the runner, which runs its container.');
     }
-    if (!this.chats.attachment(fork.exploration_id)?.live) {
+    const attachment = this.chats.attachment(fork.exploration_id);
+    if (!attachment?.live) {
       throw new StoreError('detached', 'No terminal session is attached to this chat.');
     }
-    this.handedToTerminal.add(forkId);
+    if (this.runnerOnline()) {
+      throw new StoreError('invalid', 'The runner is online, so it answers this fork.');
+    }
+    if (!this.awaitsAnswer(forkId)) {
+      throw new StoreError('invalid', 'This fork has nothing to answer.');
+    }
+    this.handedToTerminal.set(forkId, attachment.shimId);
     return fork.exploration_id;
   }
 
@@ -672,12 +680,29 @@ export class RunStore {
     try {
       const fork = this.chats.requireWritableFork(forkId);
       if (!attachment?.live) return true;
-      const forSession = fork.parent_fork_id === null || this.handedToTerminal.has(forkId);
+      const forSession =
+        fork.parent_fork_id === null || this.handedToTerminal.get(forkId) === attachment.shimId;
       return attachment.shimId === attachedShimId ? forSession : !forSession;
     } catch (error) {
       if (error instanceof StoreError) return false;
       throw error;
     }
+  }
+
+  // A held fork is being answered already.
+  private awaitsAnswer(forkId: string) {
+    const free = this.db.get<{ found: number }>(
+      `SELECT 1 AS found FROM forks LEFT JOIN fork_runs ON fork_runs.fork_id = forks.id
+       WHERE forks.id = ? AND (fork_runs.lease_id IS NULL OR fork_runs.lease_expires_at <= ?)`,
+      forkId,
+      this.now(),
+    );
+    if (!free) return false;
+    const queued = this.db.get<{ found: number }>(
+      "SELECT 1 AS found FROM submissions WHERE fork_id = ? AND status = 'queued'",
+      forkId,
+    );
+    return queued !== undefined || this.hasUnanswered(forkId);
   }
 
   private hasUnanswered(forkId: string) {
