@@ -85,8 +85,14 @@ export class RequestStore {
   // Adds an action to the card Claude is filling in this turn, or starts a new card. Nothing runs.
   request(forkId: string, requestedBy: RequestOrigin, action: RequestAction): RequestResult {
     const fork = this.chats.fork(forkId);
-    this.validate(fork.explorationId, forkId, action);
-    if (this.isAutonomous(fork, action)) return this.runAutonomously(fork, requestedBy, action);
+    // An action on a fork or group a waiting card will create can't run before that card: it
+    // joins it, so it runs after it on approval and goes with it on rejection. A card of another
+    // fork's conversation keeps its own items, and this one waits on a card of its own.
+    const promiser = this.waitingPromiser(fork.explorationId, action);
+    this.validate(fork.explorationId, forkId, action, promiser);
+    if (!promiser && this.isAutonomous(fork, action)) {
+      return this.runAutonomously(fork, requestedBy, action);
+    }
     const item: RequestItem = {
       id: newId(),
       original: action,
@@ -97,14 +103,18 @@ export class RequestStore {
     };
     const now = this.now();
     const request = this.db.transaction(() => {
-      const open = this.db.get<ActionRequestRow>(
-        `SELECT * FROM action_requests
-         WHERE fork_id = ? AND status = 'waiting' AND requested_by = ? AND after_message_id IS ?
-         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-        forkId,
-        requestedBy,
-        fork.tipMessageId,
-      );
+      const open =
+        promiser?.fork_id === forkId
+          ? promiser
+          : this.db.get<ActionRequestRow>(
+              `SELECT * FROM action_requests
+               WHERE fork_id = ? AND status = 'waiting' AND requested_by = ?
+                 AND after_message_id IS ?
+               ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+              forkId,
+              requestedBy,
+              fork.tipMessageId,
+            );
       if (open) {
         const items = [...(JSON.parse(open.items) as RequestItem[]), item];
         this.db.run(
@@ -145,7 +155,27 @@ export class RequestStore {
       status: 'waiting for approval',
       ...(made?.kind === 'fork' && { forkId: made.id }),
       ...(made?.kind === 'group' && { groupId: made.id }),
+      ...(promiser && {
+        detail: `It waits for request ${promiser.id}, which creates ${targetOf(action)!.id}.`,
+      }),
     };
+  }
+
+  // The waiting request that will create the fork or group an action works on, while it doesn't
+  // exist yet.
+  private waitingPromiser(explorationId: string, action: RequestAction) {
+    const target = targetOf(action);
+    if (!target || this.exists(explorationId, target)) return null;
+    return (
+      this.db.get<ActionRequestRow>(
+        `SELECT action_requests.* FROM request_promises
+         JOIN action_requests ON action_requests.id = request_promises.request_id
+         WHERE request_promises.id = ? AND request_promises.exploration_id = ?
+           AND action_requests.status = 'waiting'`,
+        target.id,
+        explorationId,
+      ) ?? null
+    );
   }
 
   // The fork's Autonomous setting covers the action's area, and new forks are under the hourly cap.
@@ -275,6 +305,17 @@ export class RequestStore {
     });
     if (!planned.some((entry) => entry.selected)) {
       throw new StoreError('invalid', 'Tick at least one item to approve, or reject the request.');
+    }
+    // An item on a fork or group another waiting card creates has to wait for that card.
+    for (const entry of planned) {
+      if (!entry.selected) continue;
+      const promiser = this.waitingPromiser(row.exploration_id, entry.final);
+      if (promiser && promiser.id !== row.id) {
+        throw new StoreError(
+          'invalid',
+          `Decide request ${promiser.id} first: it creates ${targetOf(entry.final)!.id}, which this card works on.`,
+        );
+      }
     }
     // An area may be allowed only for a ticked item the setting can cover: never for coding,
     // hosts, registries, credentials or a model.
@@ -493,14 +534,22 @@ export class RequestStore {
   }
 
   // What Claude may ask for: things of its own chat, or that a waiting request will create.
-  private validate(explorationId: string, requesterForkId: string, action: RequestAction) {
+  private validate(
+    explorationId: string,
+    requesterForkId: string,
+    action: RequestAction,
+    promiser: ActionRequestRow | null,
+  ) {
     const target = targetOf(action);
-    if (
-      target &&
-      !this.exists(explorationId, target) &&
-      !this.isReserved(explorationId, target.id)
-    ) {
-      throw notFound(`${target.kind === 'fork' ? 'Fork' : 'Note group'} ${target.id}`);
+    if (target && !promiser && !this.exists(explorationId, target)) {
+      const what = `${target.kind === 'fork' ? 'Fork' : 'Note group'} ${target.id}`;
+      if (this.isReserved(explorationId, target.id)) {
+        throw new StoreError(
+          'invalid',
+          `${what} was never created: the request for it was rejected or didn't run.`,
+        );
+      }
+      throw notFound(what);
     }
     switch (action.kind) {
       case 'fork':
@@ -712,10 +761,13 @@ const outcomeLabels = {
 
 // A short record of a request and how it was decided, for Claude.
 export function outcomeText(request: ActionRequest): string {
+  // The autonomous setting doesn't approve: it runs the item, which may still fail or not run.
   const decided =
     request.status === 'waiting'
       ? 'waiting for the user'
-      : `${request.status} by ${request.decidedBy === 'autonomous' ? 'the autonomous setting' : 'the user'}`;
+      : request.decidedBy === 'autonomous'
+        ? 'run by the autonomous setting'
+        : `${request.status} by the user`;
   const allowed =
     request.allowedAreas.length > 0
       ? `. The user also allowed ${request.allowedAreas.map((area) => allowAreaNames[area]).join(', ')} without asking in this fork from now on`

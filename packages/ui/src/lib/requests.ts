@@ -44,8 +44,13 @@ export function decisionSummary(request: ActionRequest) {
   const at = request.decidedAt === null ? '' : ` · ${time(request.decidedAt)}`;
   if (request.status === 'rejected') return `Rejected${at}`;
   const done = request.items.filter((item) => item.outcome === 'done').length;
-  const by = request.decidedBy === 'autonomous' ? ' by the autonomous setting' : '';
-  return `Approved ${done} of ${request.items.length}${by}${at}`;
+  // The autonomous setting approves nothing: it runs its one item, which may fail or not run.
+  if (request.decidedBy === 'autonomous') {
+    const verdict =
+      done > 0 ? 'Done' : request.items[0]?.outcome === 'failed' ? 'Failed' : 'Not run';
+    return `${verdict} by the autonomous setting${at}`;
+  }
+  return `Approved ${done} of ${request.items.length}${at}`;
 }
 
 export function outcomeLabel(item: RequestItem) {

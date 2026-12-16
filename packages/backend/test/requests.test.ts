@@ -5,10 +5,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { Database } from '../src/db/database.js';
 import { migrations } from '../src/db/schema.js';
-import type { RequestAction } from '@chat-explorer/shared/requests.js';
+import {
+  defaultAutonomousForksPerHour,
+  type RequestAction,
+} from '@chat-explorer/shared/requests.js';
 import type { RunnerCapabilities } from '@chat-explorer/shared/types.js';
 import { newPrefixedId } from '../src/store/ids.js';
-import { RequestStore } from '../src/store/requests.js';
+import { outcomeText, RequestStore } from '../src/store/requests.js';
 import { createTestApp, createTestStore, seedConversation } from './helpers.js';
 
 function setup(capabilities: RunnerCapabilities | null = null) {
@@ -190,20 +193,20 @@ describe('action requests', () => {
     expect(store.snapshot(explorationId).forks).toHaveLength(1);
   });
 
-  it('lets a later card name a fork a waiting card will create', () => {
+  it('puts a later request on a fork a waiting card will create on that card', () => {
     const { store, requests, mainForkId } = setup();
     const first = requests.request(mainForkId, 'fork', forkAction());
-    // The user answers in between, so the next request starts a new card.
+    // Claude answers in between, so this turn's requests would start a new card.
     store.addRunnerAnswer(mainForkId, 'Asked for the fork.');
     const second = requests.request(mainForkId, 'fork', {
       kind: 'message',
       forkId: first.forkId!,
       text: 'Hello',
     });
-    expect(second.requestId).not.toBe(first.requestId);
-    requests.decide(first.requestId!, { decision: 'reject' });
-    const decided = requests.decide(second.requestId!, { decision: 'approve' });
-    expect(decided.items[0]?.outcome).toBe('skipped');
+    expect(second.requestId).toBe(first.requestId);
+    expect(second.detail).toContain(first.forkId);
+    const decided = requests.decide(first.requestId!, { decision: 'reject' });
+    expect(decided.items.map((item) => item.outcome)).toEqual(['rejected', 'rejected']);
   });
 
   it("applies the runner's ceilings when asked and when edited values run", () => {
@@ -542,7 +545,9 @@ describe('promised ids', () => {
       database.all = all;
       database.get = get;
     }
-    expect(queries.filter((sql) => sql.includes('FROM request_promises'))).toHaveLength(2);
+    // One lookup of the promise for each request, and one more to tell a made-up id from one a
+    // decided request promised.
+    expect(queries.filter((sql) => sql.includes('FROM request_promises'))).toHaveLength(3);
     expect(queries.some((sql) => /FROM action_requests WHERE exploration_id/.test(sql))).toBe(
       false,
     );
@@ -751,5 +756,175 @@ describe('saved card edits', () => {
       }),
     ).toThrow(/id/);
     expect(requests.get(requestId).draft).toBeNull();
+  });
+});
+
+describe('requests on a fork or group a waiting card will create', () => {
+  const pendingFork = () => {
+    const context = setup();
+    const fork = context.requests.request(context.mainForkId, 'terminal', forkAction());
+    return { ...context, fork };
+  };
+  const moveInto = (forkId: string): RequestAction => ({
+    kind: 'board',
+    input: { action: 'move_fork', forkId, column: 'Garden' },
+  });
+
+  it('never run on their own under the Autonomous setting: they join the card', () => {
+    const { store, requests, explorationId, mainForkId, fork } = pendingFork();
+    store.addBoardColumn(explorationId, 'Garden');
+    store.setForkAutonomous(mainForkId, ['board', 'messages', 'fork_options']);
+    const move = requests.request(mainForkId, 'terminal', moveInto(fork.forkId!));
+    const message = requests.request(mainForkId, 'terminal', {
+      kind: 'message',
+      forkId: fork.forkId!,
+      text: 'Start with the schema.',
+    });
+    const rename = requests.request(mainForkId, 'terminal', {
+      kind: 'fork_settings',
+      forkId: fork.forkId!,
+      changes: { title: 'Schema' },
+    });
+    for (const result of [move, message, rename]) {
+      expect(result).toMatchObject({ status: 'waiting for approval', requestId: fork.requestId });
+    }
+    expect(requests.list(explorationId)).toHaveLength(1);
+  });
+
+  it('run after the fork when the card is approved', () => {
+    const { store, requests, explorationId, mainForkId, fork } = pendingFork();
+    store.addBoardColumn(explorationId, 'Garden');
+    store.setForkAutonomous(mainForkId, ['board']);
+    requests.request(mainForkId, 'terminal', moveInto(fork.forkId!));
+    const decided = requests.decide(fork.requestId, { decision: 'approve' });
+    expect(decided.items.map((item) => item.outcome)).toEqual(['done', 'done']);
+    const garden = store.snapshot(explorationId).exploration.boardColumns[0]!;
+    expect(store.fork(fork.forkId!).boardColumnId).toBe(garden.id);
+  });
+
+  it('go with the card when it is rejected', () => {
+    const { store, requests, explorationId, mainForkId, fork } = pendingFork();
+    store.addBoardColumn(explorationId, 'Garden');
+    store.setForkAutonomous(mainForkId, ['board']);
+    requests.request(mainForkId, 'terminal', moveInto(fork.forkId!));
+    const decided = requests.decide(fork.requestId, { decision: 'reject' });
+    expect(decided.items.map((item) => item.outcome)).toEqual(['rejected', 'rejected']);
+    expect(store.snapshot(explorationId).forks).toHaveLength(1);
+    expect(outcomeText(decided)).not.toContain('approved');
+  });
+
+  it('are marked not run when the fork is unticked', () => {
+    const { store, requests, explorationId, mainForkId, fork } = pendingFork();
+    store.addBoardColumn(explorationId, 'Garden');
+    const move = requests.request(mainForkId, 'terminal', moveInto(fork.forkId!));
+    const decided = requests.decide(fork.requestId, {
+      decision: 'approve',
+      items: [{ id: fork.itemId, selected: false }],
+    });
+    expect(decided.items.find((item) => item.id === move.itemId)?.outcome).toBe('skipped');
+  });
+
+  it('join the card of a note group, for notes added under the Autonomous setting', () => {
+    const { store, requests, explorationId, mainForkId } = setup();
+    const group = requests.request(mainForkId, 'fork', {
+      kind: 'note_group',
+      groupId: 'grp000pend',
+      name: 'Ideas',
+      checklist: false,
+    });
+    store.setForkAutonomous(mainForkId, ['notes']);
+    const notes = requests.request(mainForkId, 'fork', {
+      kind: 'notes',
+      groupId: 'grp000pend',
+      notes: [{ topic: 'Valkey' }],
+      sourceMessageId: null,
+    });
+    expect(notes).toMatchObject({ status: 'waiting for approval', requestId: group.requestId });
+    const rejected = requests.decide(group.requestId, { decision: 'reject' });
+    expect(rejected.items.map((item) => item.outcome)).toEqual(['rejected', 'rejected']);
+    expect(store.snapshot(explorationId).notes).toHaveLength(0);
+  });
+
+  it('add notes to the new group when its card is approved', () => {
+    const { store, requests, explorationId, mainForkId } = setup();
+    const group = requests.request(mainForkId, 'fork', {
+      kind: 'note_group',
+      groupId: 'grp000pend',
+      name: 'Ideas',
+      checklist: false,
+    });
+    store.setForkAutonomous(mainForkId, ['notes']);
+    requests.request(mainForkId, 'fork', {
+      kind: 'notes',
+      groupId: 'grp000pend',
+      notes: [{ topic: 'Valkey' }],
+      sourceMessageId: null,
+    });
+    requests.decide(group.requestId, { decision: 'approve' });
+    expect(store.snapshot(explorationId).notes.map((note) => note.topic)).toEqual(['Valkey']);
+  });
+
+  it('wait too for a fork over the hourly cap, which became a card', () => {
+    const { requests, mainForkId, store } = setup();
+    store.setForkAutonomous(mainForkId, ['forks', 'messages']);
+    for (let index = 0; index < defaultAutonomousForksPerHour; index += 1) {
+      expect(requests.request(mainForkId, 'fork', forkAction()).status).toBe('done');
+    }
+    const capped = requests.request(mainForkId, 'fork', forkAction());
+    expect(capped.status).toBe('waiting for approval');
+    const message = requests.request(mainForkId, 'fork', {
+      kind: 'message',
+      forkId: capped.forkId!,
+      text: 'Hello',
+    });
+    expect(message).toMatchObject({ status: 'waiting for approval', requestId: capped.requestId });
+  });
+
+  it('are refused at once when the card that was to create the fork was rejected', () => {
+    const { requests, mainForkId, fork } = pendingFork();
+    requests.decide(fork.requestId, { decision: 'reject' });
+    expect(() =>
+      requests.request(mainForkId, 'terminal', {
+        kind: 'message',
+        forkId: fork.forkId!,
+        text: 'Hello',
+      }),
+    ).toThrow(/never created/);
+  });
+
+  it("can't be approved before the card of another fork that creates their target", () => {
+    const { store, requests, mainForkId, answer, fork } = pendingFork();
+    const child = store.forkAtAnswer(answer.id);
+    store.addRunnerAnswer(child.id, 'Child answer.');
+    // A note in the child's conversation that moves the main fork's pending fork.
+    const move = requests.request(child.id, 'fork', {
+      kind: 'board',
+      input: { action: 'move_fork', forkId: fork.forkId!, column: null },
+    });
+    expect(move.requestId).not.toBe(fork.requestId);
+    expect(() => requests.decide(move.requestId, { decision: 'approve' })).toThrow(
+      new RegExp(`Decide request ${fork.requestId} first`),
+    );
+    requests.decide(fork.requestId, { decision: 'approve' });
+    expect(requests.decide(move.requestId, { decision: 'approve' }).items[0]?.outcome).toBe('done');
+    expect(store.fork(mainForkId).parentForkId).toBeNull();
+  });
+});
+
+describe('the record of an autonomous run', () => {
+  it("never says approved, and names the item's outcome", () => {
+    const { store, requests, mainForkId } = setup();
+    store.setForkAutonomous(mainForkId, ['notes']);
+    const failed = requests.request(mainForkId, 'fork', {
+      kind: 'note_category',
+      groupId: store.createNoteGroup(store.fork(mainForkId).explorationId, { name: 'G' }).id,
+      from: 'Missing',
+      to: 'Other',
+    });
+    expect(failed.status).toBe('failed');
+    const text = outcomeText(requests.get(failed.requestId));
+    expect(text).toContain('run by the autonomous setting');
+    expect(text).not.toContain('approved');
+    expect(text).toContain('failed');
   });
 });

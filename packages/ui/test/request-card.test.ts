@@ -1,7 +1,7 @@
 import { mount, RouterLinkStub } from '@vue/test-utils';
 import { routerKey } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ActionRequest, RequestAction } from '@shared/requests';
+import type { ActionRequest, RequestAction, RequestItem } from '@shared/requests';
 import type { MessageHead } from '@shared/types';
 import RequestCard from '../src/components/RequestCard.vue';
 import { outbox } from '../src/stores/outbox';
@@ -284,6 +284,20 @@ describe('request placement', () => {
     expect(waiting.map((each) => each.id)).toEqual(['a', 'b']);
     expect(decisionSummary(request())).toBe('2 requests · waiting for you');
     expect(decisionSummary(request({ status: 'rejected', decidedAt: null }))).toBe('Rejected');
+  });
+
+  it("never sums up an autonomous run as approved, and names its item's outcome", () => {
+    const run = (outcome: RequestItem['outcome']) =>
+      decisionSummary(
+        request({
+          status: 'approved',
+          decidedBy: 'autonomous',
+          items: [{ ...request().items[1]!, outcome }],
+        }),
+      );
+    expect(run('done')).toBe('Done by the autonomous setting');
+    expect(run('failed')).toBe('Failed by the autonomous setting');
+    expect(run('skipped')).toBe('Not run by the autonomous setting');
   });
 });
 
