@@ -33,6 +33,13 @@ export function forksWithWaitingRequests(requests: Iterable<ActionRequest>) {
   return forkIds;
 }
 
+// A message as a branch point: who wrote it, when, and its first words when the page has them.
+export function branchPointLabel(message: MessageHead, bodies: Map<string, string>) {
+  const who = message.role === 'assistant' ? "Claude's answer" : 'Your message';
+  const words = bodies.get(message.id)?.replace(/\s+/g, ' ').trim().slice(0, 60);
+  return `${who} · ${time(message.createdAt)}${words ? ` · ${words}` : ''}`;
+}
+
 const time = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 

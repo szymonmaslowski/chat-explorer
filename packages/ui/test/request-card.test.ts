@@ -2,7 +2,7 @@ import { mount, RouterLinkStub } from '@vue/test-utils';
 import { routerKey } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActionRequest, RequestAction, RequestItem } from '@shared/requests';
-import type { MessageHead } from '@shared/types';
+import type { Fork, MessageHead } from '@shared/types';
 import RequestCard from '../src/components/RequestCard.vue';
 import { outbox } from '../src/stores/outbox';
 import { decisionSummary, requestPlacement, waitingRequests } from '../src/lib/requests';
@@ -128,6 +128,82 @@ describe('request card', () => {
           action: { kind: 'message', forkId: 'fork_new0000000', text: 'And tests.' },
         },
       ],
+    });
+  });
+
+  it('shows where a new fork branches, and lets the user choose another fork and message', async () => {
+    const fork = (id: string, tipMessageId: string, parentForkId: string | null) =>
+      ({
+        id,
+        explorationId: 'chat_x',
+        parentForkId,
+        baseMessageId: null,
+        tipMessageId,
+        summary: id === 'fork_main' ? 'Main' : 'Side work',
+        archivedAt: null,
+      }) as unknown as Fork;
+    const message = (id: string, parentId: string | null, role: 'user' | 'assistant') =>
+      ({
+        id,
+        parentId,
+        role,
+        forkId: 'fork_side',
+        createdAt: 0,
+        answers: [],
+      }) as unknown as MessageHead;
+    const messages = new Map([
+      ['m1', message('m1', null, 'user')],
+      ['m2', message('m2', 'm1', 'assistant')],
+      ['s1', message('s1', 'm2', 'user')],
+      ['s2', message('s2', 's1', 'assistant')],
+    ]);
+    const wrapper = mount(RequestCard, {
+      props: {
+        request: request({
+          items: [
+            {
+              ...request().items[0]!,
+              original: { ...forkAction, parentForkId: 'fork_main', baseMessageId: null },
+            },
+          ],
+        }),
+        explorationId: 'chat_x',
+        forks: new Map([
+          ['fork_main', fork('fork_main', 'm2', null)],
+          ['fork_side', fork('fork_side', 's2', 'fork_main')],
+        ]),
+        noteGroups: new Map(),
+        notes: new Map(),
+        credentialNames: [],
+        messages,
+        bodies: new Map([['s1', 'Plan the schema']]),
+      },
+      global: { stubs: { RouterLink: RouterLinkStub }, provide: { [routerKey as symbol]: {} } },
+    });
+    expect(wrapper.find('.branch-point').text()).toContain('its newest message when you approve');
+    await wrapper.find('[aria-label="Show and edit the details"]').trigger('click');
+    const [forkSelect] = wrapper.findAll('select');
+    expect(forkSelect!.findAll('option').map((option) => option.text())).toEqual([
+      'Main (this fork)',
+      'Side work',
+    ]);
+    await forkSelect!.setValue('fork_side');
+    const choices = wrapper.findAll('select')[1]!.findAll('option');
+    // Newest first, after the default.
+    expect(choices.map((option) => option.element.value)).toEqual(['', 's2', 's1', 'm2', 'm1']);
+    expect(choices[2]!.text()).toContain('Your message');
+    expect(choices[2]!.text()).toContain('Plan the schema');
+    await wrapper.findAll('select')[1]!.setValue('s1');
+    expect(wrapper.find('.branch-point').text()).toContain('Plan the schema');
+    await button(wrapper, 'Approve').trigger('click');
+    await wrapper
+      .findAll('button')
+      .find((each) => each.text() === 'Sure?')!
+      .trigger('click');
+    await settle();
+    expect(decideRequest.mock.calls[0]![1].items[0].action).toMatchObject({
+      parentForkId: 'fork_side',
+      baseMessageId: 's1',
     });
   });
 

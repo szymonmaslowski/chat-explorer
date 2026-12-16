@@ -612,6 +612,8 @@ watch(
             :forks="state.forks"
             :note-groups="state.noteGroups"
             :notes="state.notes"
+            :messages="state.messages"
+            :bodies="state.bodies"
             :credential-names="credentialNames"
             @decided="onDecided"
           />
@@ -659,6 +661,8 @@ watch(
           :forks="state.forks"
           :note-groups="state.noteGroups"
           :notes="state.notes"
+          :messages="state.messages"
+          :bodies="state.bodies"
           :credential-names="credentialNames"
           @decided="onDecided"
         />
