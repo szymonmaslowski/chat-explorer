@@ -64,6 +64,24 @@ async function handToTerminal() {
       Retry
     </button>
   </div>
+  <p v-else-if="waitsForRunner && coding" class="run-status muted">
+    The runner is offline, and this coding fork needs it to run its container. Restart the daemon if
+    the runner doesn't come back.
+  </p>
+  <p v-else-if="waitsForRunner && handed" class="run-status muted">
+    Handed to the terminal: Claude answers there at its next check.
+  </p>
+  <p v-else-if="waitsForRunner" class="run-status muted">
+    The runner is offline, so this fork waits for it.
+    <button
+      type="button"
+      :disabled="busy || offline || !terminalAttached"
+      :title="handOverTitle"
+      @click="handToTerminal"
+    >
+      Answer in the terminal
+    </button>
+  </p>
   <p v-else-if="run?.status === 'waiting_limit'" class="run-status muted">
     Waiting for the usage limit{{ until }}.
   </p>
@@ -90,24 +108,6 @@ async function handToTerminal() {
       @click="act(api.stopFork)"
     >
       Stop
-    </button>
-  </p>
-  <p v-else-if="waitsForRunner && coding" class="run-status muted">
-    The runner is offline, and this coding fork needs it to run its container. Restart the daemon if
-    the runner doesn't come back.
-  </p>
-  <p v-else-if="waitsForRunner && handed" class="run-status muted">
-    Handed to the terminal: Claude answers there at its next check.
-  </p>
-  <p v-else-if="waitsForRunner" class="run-status muted">
-    The runner is offline, so this fork waits for it.
-    <button
-      type="button"
-      :disabled="busy || offline || !terminalAttached"
-      :title="handOverTitle"
-      @click="handToTerminal"
-    >
-      Answer in the terminal
     </button>
   </p>
   <p v-else-if="awaitingAnswer" class="run-status muted">Claude is answering…</p>

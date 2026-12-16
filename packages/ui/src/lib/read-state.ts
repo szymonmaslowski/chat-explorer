@@ -25,6 +25,24 @@ export function awaitsAnswer(
   return last?.role === 'user' && last.id !== run?.handledUpTo;
 }
 
+// While a runner is set up but offline, the terminal session answers only the main fork, so the
+// others wait for the runner until the user hands one to the session. A run the runner was working
+// on when it went counts as waiting too: an online runner would hold a live lease on it.
+export function waitsForOfflineRunner(input: {
+  fork: Fork;
+  run: ForkRun | null;
+  awaitingAnswer: boolean;
+  runnerOffline: boolean;
+}) {
+  const { fork, run } = input;
+  return (
+    input.runnerOffline &&
+    input.awaitingAnswer &&
+    fork.parentForkId !== null &&
+    (!run || (run.status !== 'failed' && !run.heldByTerminal))
+  );
+}
+
 // A fork needs the reader when Claude answered there unseen, or asked for approval.
 export function forkAttention(input: {
   forks: Map<string, Fork>;

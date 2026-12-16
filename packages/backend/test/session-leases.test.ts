@@ -262,6 +262,20 @@ describe('an attached terminal session as the runner of its chat', () => {
     expect(hub.terminalAttached(explorationId)).toBe(false);
   });
 
+  it('hands over the fork a runner died on in the middle of its turn', async () => {
+    const { store, runs, hub, clock, feedback, explorationId, answer } = setup();
+    const side = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, side.id, 'The runner dies on this one');
+    store.deliverQueued(explorationId);
+    runs.runnerSeen();
+    runs.claim(side.id, 'runner-a');
+    clock.now += 2 * 60_000;
+    await feedback();
+
+    hub.handToTerminal(side.id);
+    expect(forkIds(await feedback())).toContain(side.id);
+  });
+
   it('keeps a hand-over for the session it was made to, not one that attaches later', async () => {
     const { store, runs, hub, explorationId, answer } = setup();
     const side = store.forkAtAnswer(answer.id);

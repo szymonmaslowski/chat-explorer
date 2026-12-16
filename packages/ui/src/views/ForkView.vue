@@ -44,7 +44,7 @@ import {
 } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
 import { keepSameList, keepSameMap, noItems } from '../lib/stable';
-import { awaitsAnswer, isUnread } from '../lib/read-state';
+import { awaitsAnswer, isUnread, waitsForOfflineRunner } from '../lib/read-state';
 import {
   applyEvent,
   attemptKey,
@@ -136,14 +136,15 @@ const terminalPaused = computed(() => {
 const awaitingAnswer = computed(
   () => !!fork.value && awaitsAnswer(fork.value, state.value.messages, forkRun.value ?? undefined),
 );
-// The terminal session answers only the main fork while a runner is set up, so the others wait for
-// the runner until the user hands one to the session.
 const waitsForRunner = computed(
   () =>
-    state.value.runnerOffline &&
-    awaitingAnswer.value &&
-    fork.value?.parentForkId !== null &&
-    (!forkRun.value || forkRun.value.status === 'idle'),
+    !!fork.value &&
+    waitsForOfflineRunner({
+      fork: fork.value,
+      run: forkRun.value,
+      awaitingAnswer: awaitingAnswer.value,
+      runnerOffline: state.value.runnerOffline,
+    }),
 );
 interface AttemptGroup {
   summary: ActivitySummary;
