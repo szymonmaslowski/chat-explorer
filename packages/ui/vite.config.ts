@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -33,10 +34,22 @@ function serviceWorker(): Plugin {
   };
 }
 
+// Shown on the settings page, so a phone shows which build it runs.
+function buildVersion() {
+  let commit = 'unknown';
+  try {
+    commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch {
+    // A source archive has no git history.
+  }
+  return `${commit}, built ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
 const daemonUrl = `http://127.0.0.1:${process.env.CHAT_EXPLORER_PORT ?? 4517}`;
 
 export default defineConfig({
   plugins: [vue(), serviceWorker()],
+  define: { __BUILD_VERSION__: JSON.stringify(buildVersion()) },
   resolve: {
     alias: {
       '@shared': fileURLToPath(new URL('../shared/src', import.meta.url)),
