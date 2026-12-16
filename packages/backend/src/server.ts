@@ -18,6 +18,7 @@ import { prefixLegacyNames } from './legacy-names.js';
 import type { Settings } from './settings.js';
 import { chatterboxEngine } from './speech/chatterbox.js';
 import { inspectSpeech, sayEngine } from './speech/macos.js';
+import { silentEngine } from './speech/silent.js';
 import { Speaker } from './speech/speaker.js';
 import { SpeechCache } from './speech/speech-cache.js';
 import { EventBus } from './store/event-bus.js';
@@ -44,12 +45,7 @@ export function startBackend(options: {
   const store = new ChatStore(database, bus);
   const runs = new RunStore(database, bus, store);
   const machineToken = ensureMachineToken(config.machineTokenPath);
-  const hub = new FeedbackHub(
-    store,
-    bus,
-    Date.now,
-    settings.runner.enabled ? runs : null,
-  );
+  const hub = new FeedbackHub(store, bus, Date.now, settings.runner.enabled ? runs : null);
   const modelPath = whisperModelPath(config.modelsPath, settings.dictation.model);
   const transcriber = new Transcriber({
     language: settings.dictation.language,
@@ -69,7 +65,12 @@ export function startBackend(options: {
   setInterval(() => runs.releaseStaleFollowUps(), leaseMs / 2).unref();
   const chatterbox = chatterboxEngine(config.speechPath);
   const speaker = new Speaker({
-    engines: settings.speech.engine === 'say' ? [sayEngine()] : [chatterbox, sayEngine()],
+    engines:
+      settings.speech.engine === 'silent'
+        ? [silentEngine()]
+        : settings.speech.engine === 'say'
+          ? [sayEngine()]
+          : [chatterbox, sayEngine()],
     inspect: inspectSpeech,
     cache: new SpeechCache(config.speechCachePath, settings.speech.cacheMegabytes * 1024 * 1024),
   });
