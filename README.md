@@ -140,15 +140,15 @@ chat-explorer dictation install|uninstall   download or delete the Whisper model
 
 `~/.chat-explorer/config.json` is read when the daemon starts. Every key is optional:
 
-| Key            | Default    |                                                             |
-| -------------- | ---------- | ----------------------------------------------------------- |
-| `publicUrl`    | `null`     | Address the phone uses, e.g. a Tailscale Serve address      |
-| `defaultModel` | `"sonnet"` | Model for new explorations (`"sonnet"` or `"opus"`)         |
-| `dictation`    | see below  | `{ "model": "large-v3-turbo-q5_0", "language": "auto" }`    |
-| `speech`       | see below  | `{ "engine": "chatterbox", "cacheMegabytes": 1024 }`        |
-| `runner`       | see below  | `{ "enabled": false, "maxParallel": 5, "idleMinutes": 10 }` |
+| Key            | Default    |                                                            |
+| -------------- | ---------- | ---------------------------------------------------------- |
+| `publicUrl`    | `null`     | Address the phone uses, e.g. a Tailscale Serve address     |
+| `defaultModel` | `"sonnet"` | Model for new explorations (`"sonnet"` or `"opus"`)        |
+| `dictation`    | see below  | `{ "model": "large-v3-turbo-q5_0", "language": "auto" }`   |
+| `speech`       | see below  | `{ "engine": "chatterbox", "cacheMegabytes": 1024 }`       |
+| `runner`       | see below  | `{ "enabled": false, "maxParallel": 5, "idleMinutes": 5 }` |
 
-`runner.maxParallel` is how many forks the runner answers at once, each in its own container. A fork keeps its container, and its place in that count, for `runner.idleMinutes` after its last answer, so its next message starts at once. See [Running many forks](#running-many-forks).
+`runner.maxParallel` is how many forks the runner answers at once, each in its own container. A fork keeps its container for `runner.idleMinutes` after its last answer, so its next message starts at once. When every slot is taken, a fork that needs an answer takes the place of the fork idle longest. See [Running many forks](#running-many-forks).
 
 ### Coding forks
 
@@ -245,7 +245,7 @@ Docker needs about **1.5 GB for the proxy and chat forks, plus 2 GB for each cod
 
 **The runner checks.** When the runner starts with coding on, and Docker's memory fits fewer forks building at once than `runner.maxParallel`, `runner.log` says so, with the memory Docker needs for all of them.
 
-**Free slots sooner.** An idle fork keeps its slot for `runner.idleMinutes`. When every slot is taken, a new message waits until one frees, so with many busy forks a shorter time, such as 3 minutes, helps. The cost is small: a fork that gets a message after its container went starts a new one and resumes the same conversation, but loses what ran in the old container, such as a dev server.
+**Idle forks give way.** An idle fork keeps its container for `runner.idleMinutes`, 5 by default. When every slot is taken and another fork needs an answer, the runner closes the fork idle longest and starts the other in its place, so a new message waits only while every fork is answering. A fork whose container went starts a new one with its next message and resumes the same conversation, but loses what ran in the old container, such as a dev server.
 
 **CPU.** Containers share Docker's CPUs, all of them by default. Ten forks running tests together on 12 cores each run slower, and tests that measure time can fail by timing out. `coding.cpus` caps each container, but doesn't lower how many test workers a tool starts, so it mostly slows each run further. Leave it out unless one fork's build starves the others.
 

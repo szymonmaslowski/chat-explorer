@@ -25,7 +25,7 @@ describe('settings', () => {
     expect(loadSettings(loadConfig())).toEqual({
       publicUrl: null,
       defaultModel: 'sonnet',
-      runner: { enabled: false, maxParallel: 5, idleMinutes: 10 },
+      runner: { enabled: false, maxParallel: 5, idleMinutes: 5 },
       dictation: { model: 'large-v3-turbo-q5_0', language: 'auto' },
       speech: { engine: 'chatterbox', cacheMegabytes: 1024 },
     });
