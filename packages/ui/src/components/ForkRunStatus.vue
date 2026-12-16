@@ -54,15 +54,18 @@ async function handToTerminal() {
 
 <template>
   <div v-if="run?.status === 'failed'" class="run-failed" role="alert">
-    <span>Claude could not answer: {{ run.statusDetail }}</span>
-    <button
-      type="button"
-      :disabled="busy || offline"
-      :title="offline ? notOffline : undefined"
-      @click="act(api.retryFork)"
-    >
-      Retry
-    </button>
+    <p class="run-failed-heading">
+      Claude could not answer.
+      <button
+        type="button"
+        :disabled="busy || offline"
+        :title="offline ? notOffline : undefined"
+        @click="act(api.retryFork)"
+      >
+        Retry
+      </button>
+    </p>
+    <pre v-if="run.statusDetail"><code>{{ run.statusDetail }}</code></pre>
   </div>
   <p v-else-if="waitsForRunner && coding" class="run-status muted">
     The runner is offline, and this coding fork needs it to run its container. Restart the daemon if
@@ -121,15 +124,25 @@ async function handToTerminal() {
 }
 
 .run-failed {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
   margin: 0.75rem 0;
   padding: 0.6rem 0.75rem;
   border: 1px solid var(--danger);
   border-radius: var(--radius);
+}
+
+.run-failed-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0;
   color: var(--danger);
-  white-space: pre-wrap;
+}
+
+/* The details are an engine's error output, such as a crash report, so they keep their lines and
+   scroll sideways inside the box. */
+.run-failed pre {
+  margin: 0.6rem 0 0;
 }
 </style>
