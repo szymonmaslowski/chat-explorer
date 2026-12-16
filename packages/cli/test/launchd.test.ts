@@ -37,7 +37,7 @@ describe('launch agent', () => {
   });
 
   it.runIf(process.platform === 'darwin')(
-    'starts the daemon through the service only for the home and port it runs',
+    'starts the daemon through the service only for the home and port it runs (needs macOS, the only system with this service)',
     () => {
       const config = { ...loadConfig(), home: '/Users/me/.chat-explorer', port: 4517 };
       const plistPath = join(mkdtempSync(join(tmpdir(), 'chat-explorer-launchd-')), 'agent.plist');
