@@ -8,16 +8,22 @@ interface Area {
 }
 
 // The free space between the sticky header and the dock, or down to the bottom of the screen for
-// the dock itself. A phone keyboard shrinks the visual viewport, so the area stays above it.
+// the dock itself, inside the column that holds the conversation: the columns beside it have their
+// own headers and stay visible. A phone keyboard shrinks the visual viewport, so the area stays
+// above it.
 export function useExpandedArea(
   expanded: Ref<boolean>,
   options: { coverDock: boolean; marginPx: number },
 ) {
   const area = ref<Area | null>(null);
 
+  const mainColumn = () => document.querySelector('.main-column') ?? document;
+
   function measure() {
-    const header = document.querySelector('[data-sticky-header]')?.getBoundingClientRect();
-    const dock = document.querySelector('[data-dock]')?.getBoundingClientRect();
+    const column = mainColumn();
+    const columnRect = column instanceof Element ? column.getBoundingClientRect() : undefined;
+    const header = column.querySelector('[data-sticky-header]')?.getBoundingClientRect();
+    const dock = column.querySelector('[data-dock]')?.getBoundingClientRect();
     const viewport = window.visualViewport;
     const visibleTop = viewport?.offsetTop ?? 0;
     const visibleBottom = visibleTop + (viewport?.height ?? window.innerHeight);
@@ -25,8 +31,8 @@ export function useExpandedArea(
     area.value = {
       top: Math.max(header?.bottom ?? 0, visibleTop),
       bottom: Math.min(bottom, visibleBottom),
-      left: dock?.left ?? 0,
-      width: dock?.width ?? document.documentElement.clientWidth,
+      left: dock?.left ?? columnRect?.left ?? 0,
+      width: dock?.width ?? columnRect?.width ?? document.documentElement.clientWidth,
     };
   }
 
@@ -35,10 +41,12 @@ export function useExpandedArea(
 
   function start() {
     measure();
+    const column = mainColumn();
     for (const selector of ['[data-sticky-header]', '[data-dock]']) {
-      const element = document.querySelector(selector);
+      const element = column.querySelector(selector);
       if (element) resizeObserver.observe(element);
     }
+    if (column instanceof Element) resizeObserver.observe(column);
     for (const event of viewportEvents) {
       window.addEventListener(event, measure, { passive: true });
       window.visualViewport?.addEventListener(event, measure);
