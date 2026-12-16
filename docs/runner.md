@@ -22,7 +22,7 @@ flowchart LR
    - **an IPC channel** to the daemon (see [Stopping](#stopping));
    - **environment:** `CHAT_EXPLORER_HOME`, `CHAT_EXPLORER_PORT`, `CHAT_EXPLORER_TOOLS_PORT`, `CHAT_EXPLORER_RUNNER_MAX_PARALLEL` and `CHAT_EXPLORER_RUNNER_IDLE_MINUTES` from `runner.maxParallel` (default 5) and `runner.idleMinutes` (default 10), and a fresh `CHAT_EXPLORER_RUNNER_ID` (see [One runner per daemon](#one-runner-per-daemon)). The runner refuses to start without these: start it through the daemon.
 3. The runner checks the installed Claude Code version and builds its image if needed, starts the egress proxy, and reads its own config, `~/.chat-explorer/runner/config.json`. It reads that file only here, so a change needs a daemon restart. It sizes coding containers from Docker's memory and fetches the first GitHub App tokens. Then it logs `Runner started with <image>, coding …` and starts claiming.
-4. **Restarts.** If the runner exits while the daemon is up, the supervisor starts it again after 1 s, then 5 s, then 30 s for each crash after that. A runner that ran for over a minute counts as healthy again, and its next crash restarts after 1 s. Each start gets a new runner id.
+4. **Restarts.** If the runner exits while the daemon is up, the supervisor starts it again after 5 s, then after 30 s for each quick crash after that. A runner that ran for over a minute counts as healthy again, so its next crash restarts after 1 s. Each start gets a new runner id.
 
 ## What the runner asks the backend
 
@@ -47,17 +47,28 @@ Every call goes to `/api/runner/*` on the main port, with the machine token (`~/
 
 ## Online and offline
 
-`RunStore` in `packages/backend/src/store/runs.ts` counts the runner as **online** while it called `claim` in the last 90 s. Nothing else counts. So a runner with every slot full, which stops claiming, counts as offline after 90 s.
+`runnerOnline()` in `packages/backend/src/store/runs.ts` counts the runner as **online** in either of two cases:
 
-That decides two things:
+- it called `claim` in the last 90 s;
+- it holds a lease that hasn't run out. Terminal sessions' leases don't count.
 
-- **The chat's status.** With no fork working, the status is `listening` while the runner is online, and `detached` otherwise. The capacity and capabilities reports also count only while they are under 90 s old.
-- **Which forks a terminal session may take** (`answerable()` in `runs.ts`). The session is a Claude Code session in a terminal, attached to a chat with `/explore-chat`. While one is attached:
-  - it always answers the chat's main fork, and the runner never does;
-  - it answers the chat's other forks only while the runner is offline;
-  - the runner answers every other fork.
+So a runner with every slot full stays online while its heartbeats keep its leases. A runner that died goes offline once its last lease runs out, within 60 s, or 90 s after its last claim, whichever is later. A runner refused with `runner_replaced` can't keep the runner online either: the check comes before `claim` counts it, and its heartbeats get 409, so its leases run out.
 
-  Without an attached session, the runner answers every fork.
+That decides three things:
+
+- **The chat's status.** With no fork working, the status is `listening` while the runner is online, and `detached` otherwise. The capacity and capabilities reports have their own rule: they count only while they are under 90 s old.
+- **Which forks a terminal session answers** (`answerable()` in `runs.ts`). The session is a Claude Code session in a terminal, attached to a chat with `/explore-chat`. The README's "Who answers" section has the rules from the user's side. With `runner.enabled`:
+  - the session answers the chat's main fork, and the runner never does;
+  - the runner answers every other fork, also while it is offline: those forks wait for it;
+  - the only exception is a fork the user hands to the session (see the next point).
+
+  With `runner.enabled: false`, the session answers every fork.
+- **"Answer in the terminal."** The page gets `runnerOffline` and `terminalAttached` in the chat snapshot, next to the session status. While the runner is offline and a session is attached, a waiting fork offers **Answer in the terminal**. That calls `POST /api/forks/:id/hand-to-terminal`, which hands that one fork to the session until its next claim. The backend refuses it:
+  - for the main fork;
+  - for a coding fork, which needs its container;
+  - while the runner is online;
+  - when no session is attached;
+  - when the fork has nothing to answer.
 
 ## One runner per daemon
 
@@ -65,11 +76,11 @@ The backend accepts runner calls only from the runner the daemon started last.
 
 - Each time the supervisor starts a runner, it makes a new id (`runner-<12 hex digits>`). It passes the id to the runner in `CHAT_EXPLORER_RUNNER_ID`, and tells the backend through `RunStore.expectRunner`.
 - The runner sends the id in `x-runner-id` on every call, and as `runnerId` in `claim`.
-- The middleware on `/api/runner/*` answers any other id, or no id, with **`409 runner_replaced`**. That includes a runner from before this check existed.
+- The middleware on `/api/runner/*` answers any other id, or no id, with **`409 runner_replaced`**. That includes a runner from before this check existed. But such a runner doesn't know `runner_replaced`: it takes the 409 as a plain error, logs it and tries again every 5 s, so it never stops by itself. After deploying this check, find a runner like that with the `ps` line under [Logs and checks](#logs-and-checks), and kill it.
 - A runner told `runner_replaced` stops. It takes no new fork, ends the engines it holds without reporting, and exits (see below).
 - A daemon with `runner.enabled: false` expects no runner, and accepts calls from any.
 
-So a runner left over from an earlier daemon can't claim forks next to the new one, or overwrite its capacity reports, even if it never exits.
+So a runner left over from an earlier daemon can't claim forks next to the new one, overwrite its capacity reports, or keep the runner looking online, even if it never exits.
 
 ## Stopping
 
@@ -142,6 +153,6 @@ Today the backend and the runner run on one Mac, and the daemon starts the runne
 - **The IPC channel** exists only because the runner is the daemon's child. A runner started on its own has no channel, and `onDaemonGone` then watches nothing. Such a runner would need its own service manager entry, which restarts it and stops it.
 - **The expected runner id** is set by the daemon, in the backend's own process, through `RunStore.expectRunner`. A backend elsewhere has no daemon next to it, so it expects no id and accepts any runner. A backend serving several machines needs a registration call instead, per enrolled device: a runner that registers replaces the previous one of the same device, which then gets `runner_replaced`. The header, the 409 and the runner stopping on it stay as they are.
 
-- **Online** is one timestamp for the whole backend: any runner's last claim. With several runners, it has to be kept per runner, and per chat for the terminal session's rule.
+- **Online** is one answer for the whole backend: any runner's last claim, or any runner's lease. With several runners, it has to be kept per runner, and per chat for the hand-over to the terminal.
 
 The bounded stop, the leases, and the cut-off resume don't depend on where the backend runs.
