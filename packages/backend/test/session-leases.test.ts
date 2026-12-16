@@ -134,8 +134,8 @@ describe('an attached terminal session as the runner of its chat', () => {
     expect(runs.claimable()).toEqual([{ forkId: side.id, explorationId }]);
   });
 
-  it('leaves the others to a full runner that holds leases and stopped claiming', async () => {
-    const { store, runs, clock, feedback, explorationId, answer } = setup();
+  it('counts a full runner that holds leases and stopped claiming as online', async () => {
+    const { store, runs, hub, clock, feedback, explorationId, answer } = setup();
     const busy = store.forkAtAnswer(answer.id);
     const waiting = store.forkAtAnswer(answer.id);
     store.submit(explorationId, busy.id, 'Keeps the runner busy');
@@ -148,8 +148,12 @@ describe('an attached terminal session as the runner of its chat', () => {
       runs.heartbeat(busy.id, lease.leaseId);
     }
 
+    expect(hub.runnerOffline()).toBe(false);
     expect(forkIds(await feedback())).toEqual([]);
     expect(runs.claimable().map((fork) => fork.forkId)).toContain(waiting.id);
+
+    clock.now += leaseMs;
+    expect(hub.runnerOffline()).toBe(true);
   });
 
   it('takes every fork of its chat when no runner is set up', async () => {
