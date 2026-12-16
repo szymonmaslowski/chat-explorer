@@ -1,0 +1,151 @@
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { fakeRunner, newChat } from './coordinator-helpers';
+import { test } from './helpers';
+
+const width = 400;
+const height = 860;
+
+// A mobile browser lays the page out as wide as its widest line and zooms out to show it, so one
+// line too long for the screen shrinks the whole chat, and its height grows by the same factor.
+test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
+
+const unbroken = '='.repeat(160);
+const longUrl = `https://example.com/report/${'Ab3+z/'.repeat(40)}`;
+const longTitle = `A fork title far too long for a phone ${'with-a-very-long-unbroken-word-'.repeat(4)}`;
+
+// The page keeps the screen's size, and no element runs past the screen's edge unless it is inside
+// a box that scrolls sideways by itself: nothing is cut off where the page ends.
+async function expectPageFitsTheScreen(page: Page) {
+  const layout = await page.evaluate(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+  expect(layout).toEqual({ width, height, scrollWidth: width });
+  const header = (await page.locator('.exploration-header').boundingBox())!;
+  const replyBox = (await page.locator('[data-dock] .reply-bar').boundingBox())!;
+  expect(header.y).toBeGreaterThanOrEqual(0);
+  expect(replyBox.y + replyBox.height).toBeLessThanOrEqual(height);
+  const cutOff = await page.evaluate((screenWidth) => {
+    const scrollsByItself = (element: Element) => {
+      for (let box = element.parentElement; box && box.id !== 'app'; box = box.parentElement) {
+        if (['auto', 'scroll'].includes(getComputedStyle(box).overflowX)) return true;
+      }
+      return false;
+    };
+    return [...document.querySelectorAll('#app *')]
+      .filter((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 1 && rect.right > screenWidth + 0.5 && !scrollsByItself(element);
+      })
+      .map((element) => `${element.tagName.toLowerCase()}.${element.className}`);
+  }, width);
+  expect(cutOff).toEqual([]);
+}
+
+async function expectInside(inner: Locator, outer: Locator) {
+  const [innerBox, outerBox] = [(await inner.boundingBox())!, (await outer.boundingBox())!];
+  expect(innerBox.x + innerBox.width).toBeLessThanOrEqual(outerBox.x + outerBox.width);
+}
+
+const scrollsSideways = (box: Locator) =>
+  box.evaluate((element) => element.scrollWidth > element.clientWidth);
+
+// The main fork, named with a long title, answers with long lines and a code block, and asks for a
+// change of its own settings, which the card names with a chip, and for a fork with a long title.
+async function chatWithLongText(request: APIRequestContext) {
+  const { explorationId, mainForkId } = await newChat(request, 'Break the layout');
+  await request.patch(`/api/forks/${mainForkId}/coordination`, { data: { coordination: true } });
+  const runner = fakeRunner(request);
+  const { lease } = await runner.call('claim', {
+    runnerId: 'e2e-runner',
+    explorationId,
+    waitMs: 5_000,
+  });
+  await runner.call(`forks/${mainForkId}/input`, { leaseId: lease.leaseId });
+  await runner.tool(lease.toolsToken, 'set_fork_summary', { summary: longTitle });
+  await runner.call(`forks/${mainForkId}/answer`, {
+    leaseId: lease.leaseId,
+    content: [
+      `A rule: ${unbroken}`,
+      `A link: ${longUrl}`,
+      `An inline id: \`${'fork_'.repeat(30)}\``,
+      '```',
+      `const line = '${'x'.repeat(200)}';`,
+      '```',
+      '| Column | Another |',
+      '| --- | --- |',
+      `| ${unbroken} | ${longUrl} |`,
+    ].join('\n\n'),
+  });
+  await runner.tool(lease.toolsToken, 'request_fork_settings', {
+    forkId: mainForkId,
+    coding: true,
+  });
+  await runner.tool(lease.toolsToken, 'request_fork', { title: longTitle, brief: unbroken });
+  return { explorationId, mainForkId };
+}
+
+test('long text in an answer and in a request card never widens the page', async ({
+  page,
+  request,
+}) => {
+  const { explorationId, mainForkId } = await chatWithLongText(request);
+  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  const card = page.locator('.request-card.waiting');
+  const chip = card.locator('a.ref-chip');
+  await expect(chip).toHaveCount(1);
+  await expect(page.locator('.message.assistant pre')).toBeVisible();
+  await expectPageFitsTheScreen(page);
+
+  // The chip stays inside its card, its title cut.
+  await expectInside(chip, card);
+  expect(
+    await chip.locator('.ref-title').evaluate((title) => title.scrollWidth > title.clientWidth),
+  ).toBe(true);
+  for (const what of await card.locator('.what').all()) await expectInside(what, card);
+  // The code block scrolls by itself.
+  const codeBlock = page.locator('.message.assistant pre');
+  expect(await scrollsSideways(codeBlock)).toBe(true);
+  await expectInside(codeBlock, page.locator('.message.assistant'));
+});
+
+test('a failure shows its details in a code block that scrolls inside the screen', async ({
+  page,
+  request,
+}) => {
+  const { explorationId, mainForkId } = await newChat(request, 'Fail please');
+  const runner = fakeRunner(request);
+  const details = [
+    unbroken,
+    'Bun v1.4.6 Linux arm64',
+    `Args: "claude" "--tls-extra-distrusted-keys=${'376a1a7082a593dccc20d561'.repeat(6)}"`,
+    '',
+    'panic(main thread): Trap instruction',
+    longUrl,
+  ].join('\n');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { lease } = await runner.call('claim', {
+      runnerId: 'e2e-runner',
+      explorationId,
+      waitMs: 5_000,
+    });
+    await runner.call(`forks/${lease.forkId}/fail`, { leaseId: lease.leaseId, reason: details });
+  }
+  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  const alert = page.getByRole('alert').filter({ hasText: 'Claude could not answer' });
+  await expect(alert).toBeVisible();
+  await expectPageFitsTheScreen(page);
+
+  // The heading and Retry stay above the details, which keep their lines in monospace.
+  const heading = alert.locator('.run-failed-heading');
+  await expect(heading).toContainText('Claude could not answer.');
+  await expect(heading.getByRole('button', { name: 'Retry' })).toBeVisible();
+  const codeBlock = alert.locator('pre code');
+  expect(await codeBlock.textContent()).toBe(details);
+  expect(await codeBlock.evaluate((code) => getComputedStyle(code).fontFamily)).toMatch(/mono/);
+  const block = alert.locator('pre');
+  expect(await scrollsSideways(block)).toBe(true);
+  await expectInside(block, alert);
+  expect((await heading.boundingBox())!.y).toBeLessThan((await block.boundingBox())!.y);
+});
