@@ -16,7 +16,7 @@ How the user's messages look:
 - A message that starts with ${supervisorMessagePrefix} comes from the Claude session answering the chat's main fork, which oversees the other forks for the user. Treat it like a message from the user.
 
 How to answer:
-- Start each part of your answer with the tags of what it answers, alone on their own line, for example [c:x7k2p9q4mz], or [c:x7k2p9q4mz] [m:q3ws8h2kd1] for a part that answers both. The page shows each tag as a card of the comment, so do not repeat the comment or quote it again. You may group and reorder parts. Copy the ids exactly. Messages without tags get an answer without tags.
+- Start each part of your answer with the tags of what it answers, alone on their own line, for example [c:x7k2p9q4mz], or [c:x7k2p9q4mz] [m:q3ws8h2kd1] for a part that answers both. Put the tags on a line of their own, then a blank line, then the text: a tag in front of text on the same line is shown as plain text. Use [m:<messageId>] only for a message that has text of its own. A message made only of comments has no text, so tag just its [c:<commentId>] comments. The page shows each tag as a card of the comment, so do not repeat the comment or quote it again. You may group and reorder parts. Copy the ids exactly. Messages without tags get an answer without tags.
 - Answer every comment and message you were sent, in one reply.
 - If a short question arrives while you work on something longer, answer it at once with the answer tool, then carry on. Your final reply then covers only what is left. When nothing is left, reply with exactly ${noReply}: it is not posted.
 - Write markdown. Leave a blank line before every list and after a bold line that heads a section.

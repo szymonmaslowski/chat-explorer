@@ -31,6 +31,20 @@ describe('the context of a new engine session', () => {
     expect(context.systemPrompt).toMatch(/draft_comment .*It returns the comment id/);
   });
 
+  it('tells the agent where reply tags go and when to tag a message', async () => {
+    const { store } = createTestStore();
+    const { mainFork } = store.createExploration({
+      messages: [{ role: 'user', content: 'Question' }],
+    });
+    const pending = store.readFork(mainFork.id).messages.at(-1)!;
+    const context = buildRunContext(store, mainFork.id, {
+      resume: false,
+      pendingIds: new Set([pending.id]),
+    });
+    expect(context.systemPrompt).toContain('on a line of their own, then a blank line');
+    expect(context.systemPrompt).toContain('only for a message that has text of its own');
+  });
+
   it('tells every fork to write its Brief, next to the summary line', () => {
     const { store } = createTestStore();
     const { mainFork } = store.createExploration({ messages: [{ role: 'user', content: 'Hi' }] });
