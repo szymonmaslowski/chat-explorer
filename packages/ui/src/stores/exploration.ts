@@ -77,6 +77,8 @@ export interface ExplorationState {
   // Claude's requested actions, each a card waiting for the user or decided.
   requests: Map<string, ActionRequest>;
   sessionStatus: SessionStatus;
+  runnerOffline: boolean;
+  terminalAttached: boolean;
   connected: boolean;
 }
 
@@ -298,6 +300,8 @@ export function applyEvent(state: ExplorationState, event: ExplorationEvent) {
       break;
     case 'session.status':
       state.sessionStatus = event.status;
+      state.runnerOffline = event.runnerOffline;
+      state.terminalAttached = event.terminalAttached;
       break;
     case 'request.created':
     case 'request.updated':
@@ -792,6 +796,8 @@ export function applySnapshot(
   // Steps opened earlier stay loaded; the light load sends only those of running attempts.
   for (const activity of snapshot.activities) put(state.activities, activity.id, activity);
   state.sessionStatus = snapshot.sessionStatus;
+  state.runnerOffline = snapshot.runnerOffline;
+  state.terminalAttached = snapshot.terminalAttached;
   state.status = 'ready';
   if (options.withPending) applyPending(state);
 }
@@ -870,6 +876,8 @@ export function applyChangeSet(
   for (const request of changes.requests ?? []) put(state.requests, request.id, request);
   for (const { kind, id } of changes.deleted) removeChanged(state, kind, id);
   state.sessionStatus = changes.sessionStatus;
+  state.runnerOffline = changes.runnerOffline;
+  state.terminalAttached = changes.terminalAttached;
   state.seq = changes.seq;
   state.status = state.exploration ? 'ready' : state.status;
   if (options.withPending) applyPending(state);
@@ -914,6 +922,8 @@ export const emptyState = (explorationId: string): ExplorationState => ({
   activitySummaries: new Map(),
   requests: new Map(),
   sessionStatus: 'detached',
+  runnerOffline: false,
+  terminalAttached: false,
   connected: false,
 });
 

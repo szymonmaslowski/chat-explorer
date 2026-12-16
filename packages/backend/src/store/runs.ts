@@ -26,7 +26,7 @@ interface RunnerReports {
   capacity: CodingCapacity | null;
   capabilities: RunnerCapabilities;
 }
-// A runner that asked for work within this time counts as online.
+// A runner that asked for work within this time, or holds a lease, counts as online.
 const runnerOnlineMs = 90_000;
 // After this many attempts that died before answering, the fork waits for Retry.
 export const maxFailedAttempts = 3;
@@ -71,6 +71,11 @@ export class RunStore {
   // feedback again, so its steps show under the answer: the answer's id and the last step's time.
   private readonly followUps = new Map<string, { answerId: string; lastStepAt: number }>();
 
+  // Forks the user handed to the attached terminal session while the runner was offline, with that
+  // session's id. The fork's next claim, by anyone, uses the hand-over up, and a session that
+  // attaches later doesn't inherit it.
+  private readonly handedToTerminal = new Map<string, string>();
+
   // Per runner fork, where its steps are stored: under the message the runner reports, or, once
   // the run posted an answer mid-turn or the reader forked at that message, under that answer or
   // fork, so the steps that follow show below it. `from` is the message the runner reports steps
@@ -90,7 +95,7 @@ export class RunStore {
   ) {}
 
   // In a chat with a live terminal session attached, the session answers the main fork and the
-  // runner the others. With no runner online the session, as `attachedShimId`, takes them all.
+  // runner the others. A fork the user handed to the session, as `attachedShimId`, is its too.
   claimable(attachedShimId?: string) {
     return this.db
       .all<{ fork_id: string; exploration_id: string }>(
@@ -159,8 +164,16 @@ export class RunStore {
     return this.now() - at < runnerOnlineMs;
   }
 
-  private runnerOnline() {
-    return this.now() - this.lastRunnerSeenAt < runnerOnlineMs;
+  // A full runner stops asking for work, but its heartbeats keep its leases, so it still counts.
+  runnerOnline() {
+    if (this.now() - this.lastRunnerSeenAt < runnerOnlineMs) return true;
+    return (
+      this.db.get<{ found: number }>(
+        `SELECT 1 AS found FROM fork_runs
+         WHERE lease_id IS NOT NULL AND runner_id NOT LIKE 'shim:%' AND lease_expires_at > ?`,
+        this.now(),
+      ) !== undefined
+    );
   }
 
   // A lease that expired without being released belonged to a run that died: that attempt failed.
@@ -169,6 +182,7 @@ export class RunStore {
     const claimed = this.db.transaction(() => {
       const fork = this.claimable(attachedShimId).find((candidate) => candidate.forkId === forkId);
       if (!fork) return null;
+      this.handedToTerminal.delete(forkId);
       const row = this.ensureRow(forkId, fork.explorationId);
       let failedAttempts = row.failed_attempts;
       const died = row.lease_id !== null;
@@ -476,6 +490,30 @@ export class RunStore {
     this.publishRun(forkId);
   }
 
+  // A coding fork works in its own container with its own credentials, which a terminal session
+  // on the host has neither of, so it stays with the runner.
+  handToTerminal(forkId: string) {
+    const fork = this.chats.requireWritableFork(forkId);
+    if (fork.parent_fork_id === null) {
+      throw new StoreError('invalid', 'The terminal session answers the main fork already.');
+    }
+    if (fork.coding === 1) {
+      throw new StoreError('invalid', 'A coding fork needs the runner, which runs its container.');
+    }
+    const attachment = this.chats.attachment(fork.exploration_id);
+    if (!attachment?.live) {
+      throw new StoreError('detached', 'No terminal session is attached to this chat.');
+    }
+    if (this.runnerOnline()) {
+      throw new StoreError('invalid', 'The runner is online, so it answers this fork.');
+    }
+    if (!this.awaitsAnswer(forkId)) {
+      throw new StoreError('invalid', 'This fork has nothing to answer.');
+    }
+    this.handedToTerminal.set(forkId, attachment.shimId);
+    return fork.exploration_id;
+  }
+
   retry(forkId: string) {
     const fork = this.chats.requireWritableFork(forkId);
     this.ensureRow(forkId, fork.exploration_id);
@@ -515,9 +553,8 @@ export class RunStore {
       : null;
   }
 
-  // An attached terminal session is a runner for its chat's main fork, or for all its forks while
-  // no runner is online: it claims them, holds them while it heartbeats, and lets one go once it
-  // answered.
+  // An attached terminal session is a runner for its chat's main fork and the forks the user
+  // handed to it: it claims them, holds them while it heartbeats, and lets one go once it answered.
   claimForShim(explorationId: string, shimId: string) {
     for (const fork of this.claimable(shimId)) {
       if (fork.explorationId === explorationId)
@@ -643,12 +680,29 @@ export class RunStore {
     try {
       const fork = this.chats.requireWritableFork(forkId);
       if (!attachment?.live) return true;
-      const isMain = fork.parent_fork_id === null;
-      return attachment.shimId === attachedShimId ? isMain || !this.runnerOnline() : !isMain;
+      const forSession =
+        fork.parent_fork_id === null || this.handedToTerminal.get(forkId) === attachment.shimId;
+      return attachment.shimId === attachedShimId ? forSession : !forSession;
     } catch (error) {
       if (error instanceof StoreError) return false;
       throw error;
     }
+  }
+
+  // A held fork is being answered already.
+  private awaitsAnswer(forkId: string) {
+    const free = this.db.get<{ found: number }>(
+      `SELECT 1 AS found FROM forks LEFT JOIN fork_runs ON fork_runs.fork_id = forks.id
+       WHERE forks.id = ? AND (fork_runs.lease_id IS NULL OR fork_runs.lease_expires_at <= ?)`,
+      forkId,
+      this.now(),
+    );
+    if (!free) return false;
+    const queued = this.db.get<{ found: number }>(
+      "SELECT 1 AS found FROM submissions WHERE fork_id = ? AND status = 'queued'",
+      forkId,
+    );
+    return queued !== undefined || this.hasUnanswered(forkId);
   }
 
   private hasUnanswered(forkId: string) {

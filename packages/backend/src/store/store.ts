@@ -316,7 +316,9 @@ export class ChatStore {
       }));
   }
 
-  snapshot(explorationId: string): Omit<Snapshot, 'sessionStatus'> {
+  snapshot(
+    explorationId: string,
+  ): Omit<Snapshot, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'> {
     const exploration = toExploration(this.requireExplorationRow(explorationId));
     return {
       exploration,
@@ -386,7 +388,9 @@ export class ChatStore {
 
   // The chat with its messages as heads, without their texts, and with only the runner steps of
   // attempts still running; the rest is counted.
-  lightSnapshot(explorationId: string): Omit<LightSnapshot, 'sessionStatus'> {
+  lightSnapshot(
+    explorationId: string,
+  ): Omit<LightSnapshot, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'> {
     const seq = this.latestChangeSeq();
     const { messages, activities: _activities, ...rest } = this.snapshot(explorationId);
     return {
@@ -442,11 +446,14 @@ export class ChatStore {
     );
   }
 
-  changesSince(explorationId: string, after: number): Omit<ChangeSet, 'sessionStatus'> {
+  changesSince(
+    explorationId: string,
+    after: number,
+  ): Omit<ChangeSet, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'> {
     this.requireExplorationRow(explorationId);
     const seq = this.latestChangeSeq();
     const { floor } = this.db.get<{ floor: number }>('SELECT floor FROM change_log')!;
-    const empty: Omit<ChangeSet, 'sessionStatus'> = {
+    const empty: Omit<ChangeSet, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'> = {
       seq,
       reset: after < floor,
       exploration: null,
@@ -481,7 +488,7 @@ export class ChatStore {
 
   // Adds what a change log row names, as it is now; false when it is gone from the chat.
   private addCurrent(
-    set: Omit<ChangeSet, 'sessionStatus'>,
+    set: Omit<ChangeSet, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'>,
     explorationId: string,
     kind: ChangeKind,
     id: string,

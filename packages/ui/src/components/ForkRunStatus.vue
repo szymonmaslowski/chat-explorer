@@ -1,14 +1,33 @@
 <script setup lang="ts">
 import type { ForkRun } from '@shared/types';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { api } from '../api';
 import { notOffline, offline } from '../lib/online';
 
 // What Claude is doing in this fork, from the runner: working, waiting for the usage limit or for
 // memory, or failed with a way to try again.
-const props = defineProps<{ forkId: string; run: ForkRun | null; awaitingAnswer: boolean }>();
+const props = defineProps<{
+  forkId: string;
+  run: ForkRun | null;
+  awaitingAnswer: boolean;
+  // The runner is set up but offline, and this fork, not the main one, waits for it.
+  waitsForRunner?: boolean;
+  coding?: boolean;
+  terminalAttached?: boolean;
+}>();
 
 const busy = ref(false);
+// Until the terminal session claims the fork, which shows as its run. Once the session goes, or the
+// fork stops waiting for the runner, this tab no longer knows, so it shows the daemon's state again.
+const handed = ref(false);
+watch(
+  () => [props.forkId, props.waitsForRunner, props.terminalAttached],
+  () => (handed.value = false),
+);
+const handOverTitle = computed(() => {
+  if (offline.value) return notOffline;
+  return props.terminalAttached ? undefined : 'No terminal session is attached to this chat.';
+});
 const until = computed(() => {
   const detail = props.run?.statusDetail;
   if (!detail) return '';
@@ -26,6 +45,11 @@ async function act(action: (forkId: string) => Promise<unknown>) {
     busy.value = false;
   }
 }
+
+async function handToTerminal() {
+  await act(api.handForkToTerminal);
+  handed.value = true;
+}
 </script>
 
 <template>
@@ -40,6 +64,24 @@ async function act(action: (forkId: string) => Promise<unknown>) {
       Retry
     </button>
   </div>
+  <p v-else-if="waitsForRunner && coding" class="run-status muted">
+    The runner is offline, and this coding fork needs it to run its container. Restart the daemon if
+    the runner doesn't come back.
+  </p>
+  <p v-else-if="waitsForRunner && handed" class="run-status muted">
+    Handed to the terminal: Claude answers there at its next check.
+  </p>
+  <p v-else-if="waitsForRunner" class="run-status muted">
+    The runner is offline, so this fork waits for it.
+    <button
+      type="button"
+      :disabled="busy || offline || !terminalAttached"
+      :title="handOverTitle"
+      @click="handToTerminal"
+    >
+      Answer in the terminal
+    </button>
+  </p>
   <p v-else-if="run?.status === 'waiting_limit'" class="run-status muted">
     Waiting for the usage limit{{ until }}.
   </p>

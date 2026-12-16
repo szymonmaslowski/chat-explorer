@@ -182,6 +182,8 @@ export const api = {
   runnerCapabilities: () => call<{ report: CapabilitiesReport | null }>('/api/runner-capabilities'),
   restartContainer: (forkId: string) =>
     call<{ restarting: boolean }>(`/api/forks/${forkId}/restart-container`, { json: {} }),
+  handForkToTerminal: (forkId: string) =>
+    call<{ ok: true }>(`/api/forks/${forkId}/hand-to-terminal`, { json: {} }),
   retryFork: (forkId: string) => call<{ ok: true }>(`/api/forks/${forkId}/retry`, { json: {} }),
   splitFork: (messageId: string, forkId: string) =>
     call<ForkSplit>(`/api/messages/${messageId}/split`, { json: { forkId } }),

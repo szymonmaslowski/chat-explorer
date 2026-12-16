@@ -44,7 +44,7 @@ import {
 } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
 import { keepSameList, keepSameMap, noItems } from '../lib/stable';
-import { awaitsAnswer, isUnread } from '../lib/read-state';
+import { awaitsAnswer, isUnread, waitsForOfflineRunner } from '../lib/read-state';
 import {
   applyEvent,
   attemptKey,
@@ -129,11 +129,22 @@ const terminalPaused = computed(() => {
     state.value.connected &&
     (!run || run.heldByTerminal) &&
     state.value.sessionStatus === 'paused' &&
-    state.value.queuedSubmissions.size > 0
+    state.value.queuedSubmissions.size > 0 &&
+    !waitsForRunner.value
   );
 });
 const awaitingAnswer = computed(
   () => !!fork.value && awaitsAnswer(fork.value, state.value.messages, forkRun.value ?? undefined),
+);
+const waitsForRunner = computed(
+  () =>
+    !!fork.value &&
+    waitsForOfflineRunner({
+      fork: fork.value,
+      run: forkRun.value,
+      awaitingAnswer: awaitingAnswer.value,
+      runnerOffline: state.value.runnerOffline,
+    }),
 );
 interface AttemptGroup {
   summary: ActivitySummary;
@@ -664,7 +675,14 @@ watch(
           :credential-names="credentialNames"
           @decided="onDecided"
         />
-        <ForkRunStatus :fork-id="fork.id" :run="forkRun" :awaiting-answer="awaitingAnswer" />
+        <ForkRunStatus
+          :fork-id="fork.id"
+          :run="forkRun"
+          :awaiting-answer="awaitingAnswer"
+          :waits-for-runner="waitsForRunner"
+          :coding="fork.coding"
+          :terminal-attached="state.terminalAttached"
+        />
         <p v-if="terminalPaused" class="terminal-paused" role="status">
           Messages wait: tell Claude in its terminal to continue.
         </p>
