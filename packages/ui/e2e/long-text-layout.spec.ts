@@ -149,3 +149,38 @@ test('a failure shows its details in a code block that scrolls inside the screen
   await expectInside(block, alert);
   expect((await heading.boundingBox())!.y).toBeLessThan((await block.boundingBox())!.y);
 });
+
+// Stands in for a component written later without care for long text: the page itself keeps such
+// text from widening it.
+test('a new component with too long a line cannot widen the page', async ({ page, request }) => {
+  const { explorationId, mainForkId } = await newChat(request, 'A plain chat');
+  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  await expect(page.locator('.exploration-header')).toBeVisible();
+  // Styled through the DOM, since the page's content policy blocks style attributes.
+  const addToConversation = (style: Record<string, string>, inFlexRow: boolean) =>
+    page.locator('.main-column').evaluate(
+      (column, { style, inFlexRow, text }) => {
+        const line = document.createElement('span');
+        line.textContent = text;
+        Object.assign(line.style, style);
+        const box = document.createElement('div');
+        if (inFlexRow) box.style.display = 'flex';
+        box.append(line);
+        column.prepend(box);
+      },
+      { style, inFlexRow, text: unbroken },
+    );
+
+  // Text in a flex row wraps inside the screen.
+  await addToConversation({}, true);
+  await expectPageFitsTheScreen(page);
+
+  // A line that may not wrap is cut at the screen's edge, and the page keeps its size.
+  await addToConversation({ whiteSpace: 'nowrap' }, false);
+  const layout = await page.evaluate(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+  expect(layout).toEqual({ width, height, scrollWidth: width });
+});
