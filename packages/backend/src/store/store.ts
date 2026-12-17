@@ -669,11 +669,14 @@ export class ChatStore {
         'A message in this fork is still queued. Cancel it or wait for the answer first.',
       );
     }
-    const working = this.db.get<{ fork_id: string }>(
-      "SELECT fork_id FROM fork_runs WHERE fork_id = ? AND status = 'working'",
+    // A run waiting for the usage limit or for memory goes on by itself, so it counts as answering.
+    // A failed run doesn't, so a failed fork can still be archived.
+    const answering = this.db.get<{ fork_id: string }>(
+      `SELECT fork_id FROM fork_runs
+        WHERE fork_id = ? AND status IN ('working', 'waiting_limit', 'waiting_memory')`,
       forkId,
     );
-    if (working) {
+    if (answering) {
       throw new StoreError(
         'invalid',
         'Claude is answering in this fork. Wait for the answer, then archive it.',
