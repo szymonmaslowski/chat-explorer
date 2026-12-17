@@ -1,4 +1,4 @@
-import type { ActionRequest, RequestItem } from '@shared/requests';
+import type { ActionRequest, RequestAction, RequestItem } from '@shared/requests';
 import type { MessageHead } from '@shared/types';
 
 // Where each of a fork's request cards shows: after the message Claude asked under and the
@@ -82,4 +82,84 @@ export function outcomeLabel(item: RequestItem) {
     default:
       return '';
   }
+}
+
+// A card with nothing left for the user to decide.
+export const isHandled = (request: ActionRequest) => request.status !== 'waiting';
+
+// The cards at one spot of the conversation, in order: each run of handled cards next to each
+// other is one group, and a card still waiting, or one kept open, stands alone between them.
+export type RequestSegment =
+  { kind: 'card'; request: ActionRequest } | { kind: 'group'; requests: ActionRequest[] };
+
+export function requestSegments(requests: readonly ActionRequest[], keptOpen: ReadonlySet<string>) {
+  const segments: RequestSegment[] = [];
+  for (const request of requests) {
+    const last = segments.at(-1);
+    if (!isHandled(request) || keptOpen.has(request.id)) {
+      segments.push({ kind: 'card', request });
+    } else if (last?.kind === 'group') {
+      last.requests.push(request);
+    } else {
+      segments.push({ kind: 'group', requests: [request] });
+    }
+  }
+  return segments;
+}
+
+const kindNames: Record<RequestAction['kind'], [one: string, many: string]> = {
+  fork: ['new fork', 'new forks'],
+  message: ['message to a fork', 'messages to forks'],
+  fork_settings: ['fork settings change', 'fork settings changes'],
+  note_group: ['new note group', 'new note groups'],
+  notes: ['new note', 'new notes'],
+  note_update: ['note update', 'note updates'],
+  note_group_change: ['note move', 'note moves'],
+  note_category: ['category change', 'category changes'],
+  note_deletion: ['note deletion', 'note deletions'],
+  board: ['board change', 'board changes'],
+};
+
+// What a group of cards asked for, by kind, in the order the kinds first come: "3 note moves,
+// 1 new note".
+export function kindsSummary(requests: ActionRequest[]) {
+  const counts = new Map<RequestAction['kind'], number>();
+  for (const item of requests.flatMap((request) => request.items)) {
+    const action = item.final ?? item.original;
+    const count = action.kind === 'notes' ? action.notes.length : 1;
+    counts.set(action.kind, (counts.get(action.kind) ?? 0) + count);
+  }
+  return [...counts]
+    .map(([kind, count]) => `${count} ${kindNames[kind][count === 1 ? 0 : 1]}`)
+    .join(', ');
+}
+
+// Who decided a group, and when: "By Autonomous · 18:13", or with a range over minutes.
+export function deciderSummary(requests: ActionRequest[]) {
+  const deciders = new Set(requests.map((request) => request.decidedBy));
+  const by =
+    deciders.has('user') && deciders.has('autonomous')
+      ? 'By you and Autonomous'
+      : deciders.has('autonomous')
+        ? 'By Autonomous'
+        : 'By you';
+  const times = requests
+    .map((request) => request.decidedAt)
+    .filter((at): at is number => at !== null);
+  if (times.length === 0) return by;
+  const first = time(Math.min(...times));
+  const last = time(Math.max(...times));
+  return `${by} · ${first === last ? first : `${first}–${last}`}`;
+}
+
+// The outcomes worth seeing without opening a group, with how many requests had each.
+export function problemCounts(requests: ActionRequest[]) {
+  const items = requests.flatMap((request) => request.items);
+  const count = (outcome: RequestItem['outcome']) =>
+    items.filter((item) => item.outcome === outcome).length;
+  return [
+    { outcome: 'failed', label: 'failed', count: count('failed') },
+    { outcome: 'rejected', label: 'rejected', count: count('rejected') },
+    { outcome: 'skipped', label: 'not run', count: count('skipped') },
+  ].filter((problem) => problem.count > 0);
 }
