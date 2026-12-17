@@ -131,10 +131,11 @@ export class Runner {
       try {
         const lease = await client.claim(this.timings.claimWaitMs, this.abort.signal);
         if (!lease || this.stopped) continue;
-        if (this.workers.size >= maxParallel && !(await this.freeIdleSlot())) {
-          // The idle fork got a message meanwhile: the claimed one goes back, unanswered, for the
-          // next free slot.
-          await client.release(lease);
+        const room = this.workers.size < maxParallel || (await this.freeIdleSlot());
+        // Without room, the idle fork got a message meanwhile; and a runner that stopped while an
+        // idle fork closed starts nothing more. Either way the claimed fork goes back unanswered.
+        if (!room || this.stopped) {
+          await client.release(lease).catch((error: unknown) => this.options.onError?.(error));
           continue;
         }
         this.startWorker(lease);
