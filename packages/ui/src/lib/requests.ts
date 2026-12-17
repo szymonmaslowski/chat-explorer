@@ -37,7 +37,14 @@ export function forksWithWaitingRequests(requests: Iterable<ActionRequest>) {
 export function branchPointLabel(message: MessageHead, bodies: Map<string, string>) {
   const who = message.role === 'assistant' ? "Claude's answer" : 'Your message';
   const words = bodies.get(message.id)?.replace(/\s+/g, ' ').trim().slice(0, 60);
-  return `${who} · ${time(message.createdAt)}${words ? ` · ${words}` : ''}`;
+  return `${who} · ${when(message.createdAt)}${words ? ` · ${words}` : ''}`;
+}
+
+// The time of day, with the date when it isn't today, so messages of a long fork stay apart.
+function when(at: number, now = new Date()) {
+  const date = new Date(at);
+  if (date.toDateString() === now.toDateString()) return time(at);
+  return `${date.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time(at)}`;
 }
 
 const time = (at: number) =>

@@ -5,7 +5,12 @@ import type { ActionRequest, RequestAction, RequestItem } from '@shared/requests
 import type { Fork, MessageHead } from '@shared/types';
 import RequestCard from '../src/components/RequestCard.vue';
 import { outbox } from '../src/stores/outbox';
-import { decisionSummary, requestPlacement, waitingRequests } from '../src/lib/requests';
+import {
+  branchPointLabel,
+  decisionSummary,
+  requestPlacement,
+  waitingRequests,
+} from '../src/lib/requests';
 
 // The one fork the page knows, for the chips: the card's other forks do not exist (yet).
 const knownFork = 'fork_kmnpqrstvw';
@@ -180,7 +185,7 @@ describe('request card', () => {
       },
       global: { stubs: { RouterLink: RouterLinkStub }, provide: { [routerKey as symbol]: {} } },
     });
-    expect(wrapper.find('.branch-point').text()).toContain('its newest message when you approve');
+    expect(wrapper.find('.branch-point').text()).toContain('the answer to this request');
     await wrapper.find('[aria-label="Show and edit the details"]').trigger('click');
     const [forkSelect] = wrapper.findAll('select');
     expect(forkSelect!.findAll('option').map((option) => option.text())).toEqual([
@@ -205,6 +210,54 @@ describe('request card', () => {
       parentForkId: 'fork_side',
       baseMessageId: 's1',
     });
+  });
+
+  it('names the base message of a fork the card made', () => {
+    const made = {
+      id: 'fork_new0000000',
+      explorationId: 'chat_x',
+      parentForkId: 'fork_main',
+      baseMessageId: 'a1',
+      tipMessageId: 'b1',
+      summary: 'Settings page',
+      archivedAt: null,
+    } as unknown as Fork;
+    const answer = {
+      id: 'a1',
+      parentId: null,
+      role: 'assistant',
+      forkId: 'fork_main',
+      createdAt: Date.now(),
+      answers: [],
+    } as unknown as MessageHead;
+    const wrapper = mount(RequestCard, {
+      props: {
+        request: request({
+          status: 'approved',
+          decidedBy: 'user',
+          decidedAt: 1,
+          items: [
+            {
+              ...request().items[0]!,
+              original: { ...forkAction, parentForkId: 'fork_main', baseMessageId: null },
+              outcome: 'done',
+              resultId: 'fork_new0000000',
+            },
+          ],
+        }),
+        explorationId: 'chat_x',
+        forks: new Map([['fork_new0000000', made]]),
+        noteGroups: new Map(),
+        notes: new Map(),
+        credentialNames: [],
+        messages: new Map([['a1', answer]]),
+        bodies: new Map([['a1', 'Here is the plan']]),
+      },
+      global: { stubs: { RouterLink: RouterLinkStub }, provide: { [routerKey as symbol]: {} } },
+    });
+    const text = wrapper.find('.branch-point').text();
+    expect(text).toContain("Claude's answer");
+    expect(text).toContain('Here is the plan');
   });
 
   it('asks "Sure?" for Reject too, and lets the arming lapse', async () => {
@@ -360,6 +413,16 @@ describe('request placement', () => {
     expect(waiting.map((each) => each.id)).toEqual(['a', 'b']);
     expect(decisionSummary(request())).toBe('2 requests · waiting for you');
     expect(decisionSummary(request({ status: 'rejected', decidedAt: null }))).toBe('Rejected');
+  });
+
+  it('dates a branch point that is not from today', () => {
+    const message = (createdAt: number) =>
+      ({ id: 'm', parentId: null, role: 'user', createdAt }) as unknown as MessageHead;
+    expect(branchPointLabel(message(Date.now()), new Map())).not.toMatch(/\d{1,2} \w{3} /);
+    const lastYear = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000);
+    lastYear.setHours(9, 30);
+    const label = branchPointLabel(message(lastYear.getTime()), new Map());
+    expect(label).toContain(lastYear.toLocaleDateString([], { day: 'numeric', month: 'short' }));
   });
 
   it("never sums up an autonomous run as approved, and names its item's outcome", () => {

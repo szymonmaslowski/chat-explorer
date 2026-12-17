@@ -178,22 +178,26 @@ const liveForks = computed(() =>
   [...props.forks.values()].filter((fork) => fork.archivedAt === null),
 );
 
-// Where a requested fork branches, in words: the fork, and the message it starts after.
-function branchPoint(action: RequestAction) {
+// Where each requested fork branches, in words: the fork, and the message it starts after. Once
+// the fork is made, its own base message says it exactly.
+function branchPoint(item: RequestItem) {
+  const action = shown(item);
   if (action.kind !== 'fork') return null;
   const parentForkId = action.parentForkId ?? props.request.forkId;
-  const base = action.baseMessageId ? props.messages.get(action.baseMessageId) : undefined;
-  return {
-    parentForkId,
-    after: base
-      ? branchPointLabel(base, props.bodies)
-      : action.baseMessageId
-        ? action.baseMessageId
-        : waiting.value
-          ? 'its newest message when you approve'
-          : 'its newest message',
-  };
+  const created = item.outcome === 'done' ? props.forks.get(action.forkId) : undefined;
+  const baseMessageId = created?.baseMessageId ?? action.baseMessageId ?? null;
+  const base = baseMessageId ? props.messages.get(baseMessageId) : undefined;
+  const after = base
+    ? branchPointLabel(base, props.bodies)
+    : (baseMessageId ??
+      (parentForkId === props.request.forkId
+        ? 'the answer to this request'
+        : 'its newest message when you approve'));
+  return { parentForkId, after };
 }
+const branchPoints = computed(
+  () => new Map(props.request.items.map((item) => [item.id, branchPoint(item)])),
+);
 
 const otherForks = computed(() =>
   [...props.forks.values()].filter(
@@ -336,12 +340,12 @@ async function decide(decision: 'approve' | 'reject') {
             {{ open.has(item.id) ? '▾' : '▸' }}
           </button>
         </div>
-        <p v-if="branchPoint(shown(item))" class="branch-point">
+        <p v-if="branchPoints.get(item.id)" class="branch-point">
           Branches from
           <LinkedText
-            :text="branchPoint(shown(item))!.parentForkId"
+            :text="branchPoints.get(item.id)!.parentForkId"
             :exploration-id="explorationId"
-          />, after {{ branchPoint(shown(item))!.after }}
+          />, after {{ branchPoints.get(item.id)!.after }}
         </p>
         <p v-if="attachesCredential(shown(item))" class="warning">
           Attaches a credential: the fork can read it and use it on the hosts it may reach.

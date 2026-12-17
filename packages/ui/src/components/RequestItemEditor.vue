@@ -98,7 +98,13 @@ const credentialChoices = (chosen: string[]) => [...new Set([...props.credential
             :value="action.baseMessageId ?? ''"
             @change="update({ baseMessageId: ($event.target as HTMLSelectElement).value || null })"
           >
-            <option value="">Its newest message when you approve</option>
+            <option value="">
+              {{
+                branchParentId === requesterForkId
+                  ? 'The answer to this request'
+                  : 'Its newest message when you approve'
+              }}
+            </option>
             <option v-for="message in branchPoints" :key="message.id" :value="message.id">
               {{ branchPointLabel(message, bodies) }}
             </option>
