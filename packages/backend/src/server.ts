@@ -17,6 +17,7 @@ import { FileStorage } from './files/file-storage.js';
 import { prefixLegacyNames } from './legacy-names.js';
 import type { Settings } from './settings.js';
 import { chatterboxEngine } from './speech/chatterbox.js';
+import type { SpeechEngine, SpeechEngineName } from './speech/engines.js';
 import { inspectSpeech, sayEngine } from './speech/macos.js';
 import { silentEngine } from './speech/silent.js';
 import { Speaker } from './speech/speaker.js';
@@ -29,6 +30,22 @@ import { ChatStore } from './store/store.js';
 export const portInUseExitCode = 3;
 // The tools port is taken; the main port may be free.
 export const toolsPortInUseExitCode = 4;
+
+// In order of preference, as the speaker tries them.
+function speechEnginesFor(name: SpeechEngineName, chatterbox: SpeechEngine) {
+  switch (name) {
+    case 'chatterbox':
+      return [chatterbox, sayEngine()];
+    case 'say':
+      return [sayEngine()];
+    case 'silent':
+      return [silentEngine()];
+    default: {
+      const unknownName: never = name;
+      throw new Error(`Unknown speech engine: ${String(unknownName)}`);
+    }
+  }
+}
 
 // The backend in this process: the store, the API and the web UI on the configured port. The
 // daemon around it adds the processes it supervises, such as the runner, through the two hooks.
@@ -65,12 +82,7 @@ export function startBackend(options: {
   setInterval(() => runs.releaseStaleFollowUps(), leaseMs / 2).unref();
   const chatterbox = chatterboxEngine(config.speechPath);
   const speaker = new Speaker({
-    engines:
-      settings.speech.engine === 'silent'
-        ? [silentEngine()]
-        : settings.speech.engine === 'say'
-          ? [sayEngine()]
-          : [chatterbox, sayEngine()],
+    engines: speechEnginesFor(settings.speech.engine, chatterbox),
     inspect: inspectSpeech,
     cache: new SpeechCache(config.speechCachePath, settings.speech.cacheMegabytes * 1024 * 1024),
   });
