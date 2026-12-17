@@ -17,11 +17,11 @@ export function useExpandedArea(
 ) {
   const area = ref<Area | null>(null);
 
-  const mainColumn = () => document.querySelector('.main-column') ?? document;
+  const mainColumn = () => document.querySelector('.main-column') ?? document.documentElement;
 
   function measure() {
     const column = mainColumn();
-    const columnRect = column instanceof Element ? column.getBoundingClientRect() : undefined;
+    const columnRect = column.getBoundingClientRect();
     const header = column.querySelector('[data-sticky-header]')?.getBoundingClientRect();
     const dock = column.querySelector('[data-dock]')?.getBoundingClientRect();
     const viewport = window.visualViewport;
@@ -31,8 +31,8 @@ export function useExpandedArea(
     area.value = {
       top: Math.max(header?.bottom ?? 0, visibleTop),
       bottom: Math.min(bottom, visibleBottom),
-      left: dock?.left ?? columnRect?.left ?? 0,
-      width: dock?.width ?? columnRect?.width ?? document.documentElement.clientWidth,
+      left: dock?.left ?? columnRect.left,
+      width: dock?.width ?? columnRect.width,
     };
   }
 
@@ -46,7 +46,7 @@ export function useExpandedArea(
       const element = column.querySelector(selector);
       if (element) resizeObserver.observe(element);
     }
-    if (column instanceof Element) resizeObserver.observe(column);
+    resizeObserver.observe(column);
     for (const event of viewportEvents) {
       window.addEventListener(event, measure, { passive: true });
       window.visualViewport?.addEventListener(event, measure);
