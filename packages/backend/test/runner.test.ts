@@ -42,7 +42,15 @@ function fakeEngine() {
       const run: FakeRun = {
         spec,
         sent: [],
-        emit: (event) => listeners.forEach((listener) => listener(event)),
+        // Like an agent following its instructions, every answer ends with what it says of the
+        // Brief, so these tests' turns get no reminder.
+        emit: (event) => {
+          const said =
+            event.type === 'turn-finished' && !event.failed && event.answer !== '[no reply]'
+              ? { ...event, answer: `${event.answer}\n\n<brief-unchanged/>` }
+              : event;
+          listeners.forEach((listener) => listener(said));
+        },
         exit: (code, error) => exitListeners.forEach((listener) => listener({ code, error })),
         stopped: false,
         allowedHosts: [],
@@ -93,6 +101,13 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
   const { diskGuard, memoryGate, credentials = [] } = extras;
   const context = createTestApp();
   const conversation = seedConversation(context.store);
+  // A fork with a fresh Brief, so no request for one is added to the turns these tests read.
+  context.database.run(
+    'INSERT INTO fork_briefs (fork_id, text, updated_at, covers_message_id) VALUES (?, ?, 0, ?)',
+    conversation.mainForkId,
+    'The seeded conversation.',
+    conversation.answer.id,
+  );
   const client = new RunnerClient('http://127.0.0.1:4999', testMachineToken, async (url, init) =>
     context.app.request(url, {
       ...init,

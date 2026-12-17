@@ -39,10 +39,13 @@ describe('the context of a new engine session', () => {
       pendingIds: new Set(),
     });
     const lines = systemPrompt.split('\n');
-    const brief = lines.findIndex((line) => line.startsWith('- set_brief:'));
+    const brief = lines.findIndex((line) => line.startsWith("- The fork's Brief:"));
     expect(brief).toBeGreaterThan(-1);
     expect(lines[brief - 1]).toMatch(/^- set_fork_summary:/);
-    expect(lines[brief]).toMatch(/first turn.*when the goal or the state changes/);
+    expect(lines[brief]).toMatch(
+      /end every final reply with one of these.*<brief>.*<brief-unchanged\/>/,
+    );
+    expect(systemPrompt).not.toContain('set_brief');
   });
 
   it("runs a fork on its own model, or on the chat's when it picks none", () => {

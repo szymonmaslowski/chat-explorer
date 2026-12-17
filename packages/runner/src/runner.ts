@@ -440,6 +440,7 @@ class ForkWorker {
           return;
         }
         const answer = event.answer.trim();
+        // A "[no reply]" that carries a Brief still goes to the daemon, which keeps only the Brief.
         if (answer && answer !== noReply) await client.answer(this.lease, event.answer);
         await this.endTurn();
     }

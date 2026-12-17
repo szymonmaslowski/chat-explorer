@@ -75,7 +75,12 @@ import {
   type GroupableComment,
 } from '@chat-explorer/shared/fork-groups.js';
 import { defaultGroupName, noteForkMessage, reorderedIds } from '@chat-explorer/shared/notes.js';
-import { briefMaxLength, type ForkBrief } from '@chat-explorer/shared/brief.js';
+import {
+  briefUnchangedMarker,
+  takeBrief,
+  type BriefUpdate,
+  type ForkBrief,
+} from '@chat-explorer/shared/brief.js';
 import { StoreError } from './errors.js';
 import { idAlphabet, idLength, withPrefix } from '@chat-explorer/shared/ids.js';
 import type { EventBus } from './event-bus.js';
@@ -90,6 +95,7 @@ import {
   type NotesList,
   type NotesRead,
   type PendingFork,
+  noReply,
 } from '@chat-explorer/shared/protocol.js';
 
 export const attachmentLivenessMs = 45_000;
@@ -725,17 +731,50 @@ export class ChatStore {
     return fork;
   }
 
-  // The Brief covers the fork up to its newest message at the time of writing; the caller passes
-  // only the text, so that mark is always the daemon's own.
-  setForkBrief(input: { forkId: string; text: string }) {
-    const fork = this.requireForkRow(input.forkId);
-    const text = input.text.trim();
-    if (text === '') throw new StoreError('invalid', 'A Brief needs some text.');
-    if (text.length > briefMaxLength) {
-      throw new StoreError(
-        'invalid',
-        `This Brief is ${text.length} characters, over the limit of ${briefMaxLength}. Cut at least ${text.length - briefMaxLength} characters and write it again.`,
+  forkBrief(forkId: string): ForkBrief | null {
+    const fork = this.requireForkRow(forkId);
+    const row = this.db.get<{
+      text: string;
+      updated_at: number;
+      covers_message_id: string | null;
+    }>('SELECT text, updated_at, covers_message_id FROM fork_briefs WHERE fork_id = ?', fork.id);
+    if (!row) return null;
+    return { text: row.text, updatedAt: row.updated_at, coversMessageId: row.covers_message_id };
+  }
+
+  // A line for the fork's next turn when its newest answer ended with neither a Brief nor the
+  // unchanged marker; either would have moved the Brief's cover to that answer. A fork that hasn't
+  // answered yet has only the standing instruction.
+  briefReminder(forkId: string) {
+    const fork = this.requireForkRow(forkId);
+    const newestAnswer = this.pathTo(fork.tip_message_id).findLast(
+      (row) => row.fork_id === fork.id && row.role === 'assistant',
+    );
+    if (!newestAnswer || this.forkBrief(fork.id)?.coversMessageId === newestAnswer.id) return null;
+    return `Your last reply had no Brief: end this one with a <brief> block, or ${briefUnchangedMarker} if nothing changed.`;
+  }
+
+  // A reply's text without its Brief, which becomes the fork's Brief once the reply is stored.
+  private appendReply(fork: ForkRow, reply: string) {
+    const { content, update } = takeBrief(reply);
+    const appended = this.appendMessage(fork, 'assistant', repairMarkdown(content), 'live');
+    this.keepFilesShownIn(appended.message);
+    if (update !== null) this.keepBrief(fork.id, appended.message.id, update);
+    return appended;
+  }
+
+  // One Brief per fork: each new one replaces the last and covers the fork up to its reply. A reply
+  // that says the Brief still holds moves only that cover, and does nothing for a fork with no Brief,
+  // so the reminder still asks for one.
+  private keepBrief(forkId: string, messageId: string, update: BriefUpdate) {
+    if (update.kind === 'unchanged') {
+      this.db.run(
+        'UPDATE fork_briefs SET covers_message_id = ?, updated_at = ? WHERE fork_id = ?',
+        messageId,
+        this.now(),
+        forkId,
       );
+      return;
     }
     this.db.run(
       `INSERT INTO fork_briefs (fork_id, text, updated_at, covers_message_id) VALUES (?, ?, ?, ?)
@@ -743,23 +782,11 @@ export class ChatStore {
          text = excluded.text,
          updated_at = excluded.updated_at,
          covers_message_id = excluded.covers_message_id`,
-      fork.id,
-      text,
+      forkId,
+      update.text,
       this.now(),
-      fork.tip_message_id,
+      messageId,
     );
-    return { forkId: fork.id, length: text.length };
-  }
-
-  forkBrief(forkId: string): ForkBrief | null {
-    this.requireForkRow(forkId);
-    const row = this.db.get<{
-      text: string;
-      updated_at: number;
-      covers_message_id: string | null;
-    }>('SELECT text, updated_at, covers_message_id FROM fork_briefs WHERE fork_id = ?', forkId);
-    if (!row) return null;
-    return { text: row.text, updatedAt: row.updated_at, coversMessageId: row.covers_message_id };
   }
 
   forkMap(explorationId: string): ForkMapEntry[] {
@@ -1057,11 +1084,9 @@ export class ChatStore {
     if (tip.role !== 'user') {
       throw new StoreError('invalid', `Fork ${fork.id} is not awaiting an answer.`);
     }
-    const { message, fork: updatedFork } = this.db.transaction(() => {
-      const appended = this.appendMessage(fork, 'assistant', repairMarkdown(input.content), 'live');
-      this.keepFilesShownIn(appended.message);
-      return appended;
-    });
+    const { message, fork: updatedFork } = this.db.transaction(() =>
+      this.appendReply(fork, input.content),
+    );
     this.publish([
       [
         fork.exploration_id,
@@ -1073,13 +1098,35 @@ export class ChatStore {
 
   // An answer from a runner's turn. It goes after the fork's newest message, which may be one the
   // reader sent while Claude was working; its tags say which messages it answers.
+  // A final reply that posts nothing, because everything went out mid-turn, may still bring a Brief:
+  // it goes with the newest of those answers. An answer from before the user's newest message
+  // belongs to an earlier turn, so with none since, the Brief is dropped and the staleness line asks
+  // again next turn. False for a reply that has text to post.
+  keepBriefOfNoReply(forkId: string, content: string) {
+    const fork = this.requireWritableFork(forkId);
+    const { content: text, update } = takeBrief(content);
+    if (text.trim() !== noReply) return false;
+    if (update === null) return true;
+    const path = this.pathTo(fork.tip_message_id);
+    const lastUser = path.findLastIndex((row) => row.role === 'user');
+    const thisTurn = path
+      .slice(lastUser + 1)
+      .findLast((row) => row.fork_id === fork.id && row.role === 'assistant');
+    if (thisTurn) {
+      this.keepBrief(fork.id, thisTurn.id, update);
+    } else {
+      console.warn(
+        `Dropped the Brief of fork ${fork.id}: its turn ended with no answer to keep it.`,
+      );
+    }
+    return true;
+  }
+
   addRunnerAnswer(forkId: string, content: string) {
     const fork = this.requireWritableFork(forkId);
-    const { message, fork: updatedFork } = this.db.transaction(() => {
-      const appended = this.appendMessage(fork, 'assistant', repairMarkdown(content), 'live');
-      this.keepFilesShownIn(appended.message);
-      return appended;
-    });
+    const { message, fork: updatedFork } = this.db.transaction(() =>
+      this.appendReply(fork, content),
+    );
     this.publish([
       [
         fork.exploration_id,
@@ -1990,6 +2037,7 @@ export class ChatStore {
           repliesTo: answered
             ? { messageId: answered.id, excerpt: excerptOf(this.messageText(answered)) }
             : null,
+          briefReminder: this.briefReminder(fork.id),
         };
       });
   }
