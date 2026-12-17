@@ -1,5 +1,5 @@
 // A fork's Brief: a short paragraph on what the fork handles, its current goal and where it stands.
-// The agent returns it at the end of a reply, and the daemon keeps it with that reply.
+// The agent returns it at the end of a reply; the daemon keeps one per fork, replaced each time.
 export const briefMaxLength = 2_000;
 
 // A fork this many of its own messages past its newest Brief is asked for a new one.
@@ -8,8 +8,9 @@ export const briefStaleAfter = 6;
 export interface ForkBrief {
   text: string;
   updatedAt: number;
-  // The message the Brief came with; it describes the fork up to there.
-  coversMessageId: string;
+  // The reply the Brief came with; it describes the fork up to there. Null only for a Brief written
+  // with the old tool on a fork that had no message yet.
+  coversMessageId: string | null;
 }
 
 const openTag = '<brief>';

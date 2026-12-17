@@ -728,21 +728,19 @@ export class ChatStore {
 
   forkBrief(forkId: string): ForkBrief | null {
     const fork = this.requireForkRow(forkId);
-    return this.newestBrief(fork.id, fork.tip_message_id);
-  }
-
-  // The fork's Brief as it was at one of the messages it shows: the newest one written among its own
-  // messages up to there. A parent's Brief describes the parent, so it never counts for a child.
-  briefAsOf(forkId: string, messageId: string): ForkBrief | null {
-    const fork = this.requireForkRow(forkId);
-    this.requireShownIn(fork, messageId);
-    return this.newestBrief(fork.id, messageId);
+    const row = this.db.get<{
+      text: string;
+      updated_at: number;
+      covers_message_id: string | null;
+    }>('SELECT text, updated_at, covers_message_id FROM fork_briefs WHERE fork_id = ?', fork.id);
+    if (!row) return null;
+    return { text: row.text, updatedAt: row.updated_at, coversMessageId: row.covers_message_id };
   }
 
   // A line for the fork's next turn when its Brief is missing or the fork has moved on past it.
   briefRequest(forkId: string) {
     const fork = this.requireForkRow(forkId);
-    const brief = this.newestBrief(fork.id, fork.tip_message_id);
+    const brief = this.forkBrief(fork.id);
     const path = this.pathTo(fork.tip_message_id);
     const start = brief ? path.findIndex((row) => row.id === brief.coversMessageId) + 1 : 0;
     const since = path.slice(start).filter((row) => row.fork_id === fork.id).length;
@@ -753,46 +751,27 @@ export class ChatStore {
     return `${state}: end your final reply with an updated one in a <brief> block.`;
   }
 
-  private newestBrief(forkId: string, messageId: string | null): ForkBrief | null {
-    if (messageId === null) return null;
-    const row = this.db.get<{ message_id: string; text: string; created_at: number }>(
-      `WITH RECURSIVE path (id, depth) AS (
-         SELECT ?, 0
-         UNION ALL
-         SELECT messages.parent_id, path.depth + 1
-         FROM messages JOIN path ON messages.id = path.id
-         WHERE messages.parent_id IS NOT NULL
-       )
-       SELECT message_briefs.message_id, message_briefs.text, message_briefs.created_at
-       FROM path
-       JOIN messages ON messages.id = path.id
-       JOIN message_briefs ON message_briefs.message_id = path.id
-       WHERE messages.fork_id = ?
-       ORDER BY path.depth
-       LIMIT 1`,
-      messageId,
-      forkId,
-    );
-    if (!row) return null;
-    return { text: row.text, updatedAt: row.created_at, coversMessageId: row.message_id };
-  }
-
-  // A reply's text without its Brief, which is kept with the reply once it is stored.
+  // A reply's text without its Brief, which becomes the fork's Brief once the reply is stored.
   private appendReply(fork: ForkRow, reply: string) {
     const { content, brief } = takeBrief(reply);
     const appended = this.appendMessage(fork, 'assistant', repairMarkdown(content), 'live');
     this.keepFilesShownIn(appended.message);
-    if (brief !== null) this.keepBrief(appended.message.id, brief);
+    if (brief !== null) this.keepBrief(fork.id, appended.message.id, brief);
     return appended;
   }
 
-  private keepBrief(messageId: string, text: string) {
+  // One Brief per fork: each new one replaces the last and covers the fork up to its reply.
+  private keepBrief(forkId: string, messageId: string, text: string) {
     this.db.run(
-      `INSERT INTO message_briefs (message_id, text, created_at) VALUES (?, ?, ?)
-       ON CONFLICT (message_id) DO UPDATE SET text = excluded.text, created_at = excluded.created_at`,
-      messageId,
+      `INSERT INTO fork_briefs (fork_id, text, updated_at, covers_message_id) VALUES (?, ?, ?, ?)
+       ON CONFLICT (fork_id) DO UPDATE SET
+         text = excluded.text,
+         updated_at = excluded.updated_at,
+         covers_message_id = excluded.covers_message_id`,
+      forkId,
       text,
       this.now(),
+      messageId,
     );
   }
 
@@ -1120,7 +1099,7 @@ export class ChatStore {
       .slice(lastUser + 1)
       .findLast((row) => row.fork_id === fork.id && row.role === 'assistant');
     if (thisTurn) {
-      this.keepBrief(thisTurn.id, brief);
+      this.keepBrief(fork.id, thisTurn.id, brief);
     } else {
       console.warn(
         `Dropped the Brief of fork ${fork.id}: its turn ended with no answer to keep it.`,

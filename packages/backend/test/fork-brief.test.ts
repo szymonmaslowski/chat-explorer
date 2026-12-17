@@ -1,11 +1,5 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { briefStaleAfter } from '@chat-explorer/shared/brief.js';
-import { Database } from '../src/db/database.js';
-import { migrations } from '../src/db/schema.js';
 import { StoreError } from '../src/store/errors.js';
 import { createTestApp, createTestStore, seedConversation } from './helpers.js';
 
@@ -31,7 +25,7 @@ describe('fork briefs', () => {
     expect(store.forkBrief(mainForkId)).toBeNull();
   });
 
-  it("takes the Brief out of a runner's reply and keeps it with that reply", () => {
+  it("takes the Brief out of a runner's reply and keeps it for the fork", () => {
     const { store, clock } = createTestStore();
     const { mainForkId } = seedConversation(store);
     clock.now = 2_000_000;
@@ -63,24 +57,20 @@ describe('fork briefs', () => {
     });
   });
 
-  it('keeps every Brief, so a fork has the one of any earlier message', () => {
-    const { store } = createTestStore();
-    const { explorationId, mainForkId, answer } = seedConversation(store);
-    const first = store.addRunnerAnswer(mainForkId, withBrief('One.', 'First'));
-    const between = ask(store, explorationId, mainForkId, 'Go on');
+  it('keeps one Brief per fork, replaced by each new one and covering its reply', () => {
+    const { store, clock, database } = createTestStore();
+    const { explorationId, mainForkId } = seedConversation(store);
+    store.addRunnerAnswer(mainForkId, withBrief('One.', 'First'));
+    ask(store, explorationId, mainForkId, 'Go on');
+    clock.now = 3_000_000;
     const second = store.addRunnerAnswer(mainForkId, withBrief('Two.', 'Second'));
-    expect(store.forkBrief(mainForkId)).toMatchObject({
+    expect(store.forkBrief(mainForkId)).toEqual({
       text: 'Second',
+      updatedAt: 3_000_000,
       coversMessageId: second.id,
     });
-    expect(store.briefAsOf(mainForkId, between.id)).toMatchObject({
-      text: 'First',
-      coversMessageId: first.id,
-    });
-    expect(store.briefAsOf(mainForkId, first.id)).toMatchObject({ text: 'First' });
-    expect(store.briefAsOf(mainForkId, answer.id)).toBeNull();
+    expect(database.get('SELECT count(*) AS count FROM fork_briefs')).toEqual({ count: 1 });
   });
-
   it("never counts a parent's Brief as a child's", () => {
     const { store } = createTestStore();
     const { explorationId, mainForkId } = seedConversation(store);
@@ -91,28 +81,12 @@ describe('fork briefs', () => {
     store.addRunnerAnswer(child.id, withBrief('Child answer.', 'The child'));
     expect(store.forkBrief(child.id)).toMatchObject({ text: 'The child' });
     expect(store.forkBrief(mainForkId)).toMatchObject({ text: 'The parent' });
-    expect(store.briefAsOf(mainForkId, parentReply.id)).toMatchObject({ text: 'The parent' });
   });
 
-  it('moves the Briefs of split-off messages to the new fork', () => {
+  it('refuses an unknown fork', () => {
     const { store } = createTestStore();
-    const { explorationId, mainForkId } = seedConversation(store);
-    store.addRunnerAnswer(mainForkId, withBrief('One.', 'Before the split'));
-    const moved = ask(store, explorationId, mainForkId, 'A new topic');
-    store.addRunnerAnswer(mainForkId, withBrief('Two.', 'The new topic'));
-    const { fork } = store.splitFork(moved.id);
-    expect(store.forkBrief(mainForkId)).toMatchObject({ text: 'Before the split' });
-    expect(store.forkBrief(fork.id)).toMatchObject({ text: 'The new topic' });
-  });
-
-  it('refuses a message the fork does not show, and an unknown fork', () => {
-    const { store } = createTestStore();
-    const { mainForkId } = seedConversation(store);
-    const other = seedConversation(store);
-    expect(() => store.briefAsOf(mainForkId, other.answer.id)).toThrow(StoreError);
     expect(() => store.forkBrief('fork_missing')).toThrow(StoreError);
   });
-
   it('asks for a Brief when the fork has none, or has moved on past it', () => {
     const { store } = createTestStore();
     const { explorationId, mainForkId } = seedConversation(store);
@@ -137,34 +111,7 @@ describe('fork briefs', () => {
     const { explorationId, mainForkId } = seedConversation(store);
     store.addRunnerAnswer(mainForkId, withBrief('One.', 'Gone soon'));
     store.purgeExploration(explorationId);
-    expect(database.get('SELECT count(*) AS count FROM message_briefs')).toEqual({ count: 0 });
-  });
-
-  it('moves Briefs written with the old tool to the message they covered', () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'chat-explorer-briefs-')), 'test.db');
-    const old = new DatabaseSync(path);
-    const before = migrations.findIndex((migration) =>
-      migration.includes('CREATE TABLE message_briefs'),
-    );
-    for (const migration of migrations.slice(0, before)) old.exec(migration);
-    old.exec(`PRAGMA user_version = ${before};
-      INSERT INTO explorations (id, created_at, updated_at) VALUES ('chat_a', 1, 1);
-      INSERT INTO forks (id, exploration_id, created_at, updated_at) VALUES ('fork_a', 'chat_a', 1, 1);
-      INSERT INTO forks (id, exploration_id, created_at, updated_at) VALUES ('fork_b', 'chat_a', 1, 1);
-      INSERT INTO messages (id, exploration_id, fork_id, role, content, source, created_at)
-        VALUES ('m1', 'chat_a', 'fork_a', 'user', 'Hi', 'live', 1);
-      INSERT INTO fork_briefs (fork_id, text, updated_at, covers_message_id)
-        VALUES ('fork_a', 'Kept', 5, 'm1'), ('fork_b', 'No message', 6, NULL);`);
-    old.close();
-
-    const database = new Database(path);
-    expect(database.all('SELECT * FROM message_briefs')).toEqual([
-      { message_id: 'm1', text: 'Kept', created_at: 5 },
-    ]);
-    expect(
-      database.get("SELECT count(*) AS count FROM sqlite_master WHERE name = 'fork_briefs'"),
-    ).toEqual({ count: 0 });
-    database.close();
+    expect(database.get('SELECT count(*) AS count FROM fork_briefs')).toEqual({ count: 0 });
   });
 
   it("puts the request in the runner's next turn, and stops once a reply brings a Brief", async () => {

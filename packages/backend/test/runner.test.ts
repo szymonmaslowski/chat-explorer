@@ -95,9 +95,10 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
   const conversation = seedConversation(context.store);
   // A fork with a fresh Brief, so no request for one is added to the turns these tests read.
   context.database.run(
-    'INSERT INTO message_briefs (message_id, text, created_at) VALUES (?, ?, 0)',
-    conversation.answer.id,
+    'INSERT INTO fork_briefs (fork_id, text, updated_at, covers_message_id) VALUES (?, ?, 0, ?)',
+    conversation.mainForkId,
     'The seeded conversation.',
+    conversation.answer.id,
   );
   const client = new RunnerClient('http://127.0.0.1:4999', testMachineToken, async (url, init) =>
     context.app.request(url, {
