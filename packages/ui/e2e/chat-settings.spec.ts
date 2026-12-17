@@ -89,13 +89,13 @@ test('opens a chat on the page its settings name, and shows the fork model there
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })),
   );
   await expect(forkSettings.getByRole('list')).toHaveCount(0);
-  // On a very narrow phone the list stays on the screen.
+  // On a very narrow screen the list stays on the screen.
   const originalViewport = page.viewportSize()!;
-  await page.setViewportSize({ width: 280, height: 780 });
+  await page.setViewportSize({ width: 200, height: 780 });
   await forkSettings.getByRole('button', { name: 'Hosts for rust' }).click();
   const box = await forkSettings.getByRole('list').boundingBox();
   expect(box!.x).toBeGreaterThanOrEqual(0);
-  expect(box!.x + box!.width).toBeLessThanOrEqual(280);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(200);
   await page.keyboard.press('Escape');
   await page.setViewportSize(originalViewport);
   const hosts = forkSettings.getByLabel(/Other allowed hosts/);
