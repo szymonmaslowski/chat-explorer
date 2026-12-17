@@ -68,8 +68,9 @@ const runnerFork = computed(() => {
 // In a narrow column, a fork's own actions sit in one menu, so its name gets the whole width and
 // the header stays short; a wide one has room for them beside the name, with the ID under it. The
 // `actions` slot gets `inMenu` to draw its items for either place, and `close`, for items that
-// should shut the menu once picked. Focus goes to the first item on opening and back to the button
-// on closing, so the menu works from the keyboard.
+// should shut the menu once picked. The `pinned-actions` slot stays outside the menu, to its left,
+// for an action used too often to sit a tap deeper. Focus goes to the first item on opening and
+// back to the button on closing, so the menu works from the keyboard.
 const {
   open: actionsOpen,
   close: closeActions,
@@ -169,50 +170,53 @@ const forksBetween = computed(() =>
           <CopyableId v-if="fork && !actionsInMenu" class="fork-id" label="ID" :id="fork.id" />
         </div>
         <div v-if="fork && !actionsInMenu" class="title-actions">
+          <slot name="pinned-actions" />
           <slot name="actions" :close="() => {}" :in-menu="false" />
         </div>
-        <div
-          v-else-if="fork"
-          ref="actionsRoot"
-          class="fork-actions"
-          @keydown.escape="closeActionsOnEscape"
-          @focusout="closeActionsOnFocusOut"
-        >
-          <button
-            ref="actionsButton"
-            type="button"
-            class="icon-button"
-            aria-haspopup="menu"
-            :aria-expanded="actionsOpen"
-            aria-label="Fork actions"
-            title="Fork actions"
-            @click="actionsOpen = !actionsOpen"
-          >
-            <MediaIcon name="more" />
-          </button>
+        <div v-else-if="fork" class="title-actions">
+          <slot name="pinned-actions" />
           <div
-            v-if="actionsOpen"
-            ref="actionsMenu"
-            class="drop-down-menu"
-            role="menu"
-            aria-label="Fork actions"
-            @keydown.down.prevent="moveFocus(1)"
-            @keydown.up.prevent="moveFocus(-1)"
+            ref="actionsRoot"
+            class="fork-actions"
+            @keydown.escape="closeActionsOnEscape"
+            @focusout="closeActionsOnFocusOut"
           >
             <button
+              ref="actionsButton"
               type="button"
-              role="menuitem"
-              class="fork-id"
-              :title="copied ? 'Copied' : 'Copy the fork ID'"
-              @click="copy({ plain: fork.id })"
+              class="icon-button"
+              aria-haspopup="menu"
+              :aria-expanded="actionsOpen"
+              aria-label="Fork actions"
+              title="Fork actions"
+              @click="actionsOpen = !actionsOpen"
             >
-              <MediaIcon :name="copied ? 'check' : 'copy'" />
-              <span>
-                {{ copied ? 'Copied' : 'Copy ID' }}
-                <code>{{ fork.id }}</code>
-              </span>
+              <MediaIcon name="more" />
             </button>
-            <slot name="actions" :close="closeActions" :in-menu="true" />
+            <div
+              v-if="actionsOpen"
+              ref="actionsMenu"
+              class="drop-down-menu"
+              role="menu"
+              aria-label="Fork actions"
+              @keydown.down.prevent="moveFocus(1)"
+              @keydown.up.prevent="moveFocus(-1)"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                class="fork-id"
+                :title="copied ? 'Copied' : 'Copy the fork ID'"
+                @click="copy({ plain: fork.id })"
+              >
+                <MediaIcon :name="copied ? 'check' : 'copy'" />
+                <span>
+                  {{ copied ? 'Copied' : 'Copy ID' }}
+                  <code>{{ fork.id }}</code>
+                </span>
+              </button>
+              <slot name="actions" :close="closeActions" :in-menu="true" />
+            </div>
           </div>
         </div>
       </div>

@@ -4,7 +4,6 @@ import {
   attachFakeSession,
   deliverAndAnswer,
   detachFakeSession,
-  forkMenu,
   selectAnswer,
   test,
 } from './helpers';
@@ -13,7 +12,10 @@ test('bookmarks a selection, lists it in the header and removes it', async ({ pa
   const explorationId = await answeredChat(request);
   await page.goto(`/e/${explorationId}`);
   await expect(page.locator('.message.assistant')).toBeVisible();
-  const headerButton = page.getByRole('button', { name: /^Bookmarks/ });
+  // The badge by the fork's name is the way to its bookmarks.
+  const headerButton = page
+    .locator('.exploration-header .title-group')
+    .getByRole('button', { name: /^Bookmarks/ });
   await expect(headerButton).toHaveCount(0);
 
   await selectAnswer(page);
@@ -21,9 +23,13 @@ test('bookmarks a selection, lists it in the header and removes it', async ({ pa
   await expect(headerButton).toHaveAccessibleName('Bookmarks (1)');
   await expect.poll(() => page.evaluate(() => CSS.highlights.get('bookmark')?.size ?? 0)).toBe(1);
 
+  await expect(headerButton).toHaveAttribute('aria-expanded', 'false');
   await headerButton.click();
+  await expect(headerButton).toHaveAttribute('aria-expanded', 'true');
   const list = page.getByRole('list', { name: 'Bookmarks' });
   await expect(list.getByRole('link')).toHaveText(['Caching']);
+  await headerButton.click();
+  await expect(list).toHaveCount(0);
 
   await page.reload();
   await expect(headerButton).toHaveAccessibleName('Bookmarks (1)');
@@ -113,7 +119,10 @@ test.describe('on a phone', () => {
     await page.goto(`/e/${explorationId}`);
     await expect(page.getByText('The bookmarked words are here.')).toBeAttached();
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await (await forkMenu(page)).getByRole('menuitem', { name: /^Bookmarks/ }).click();
+    await page
+      .locator('.exploration-header .title-group')
+      .getByRole('button', { name: 'Bookmarks (1)' })
+      .click();
     await page.getByRole('list', { name: 'Bookmarks' }).getByRole('link').click();
     await expect(page.getByText('The bookmarked words are here.')).toBeInViewport();
   });
