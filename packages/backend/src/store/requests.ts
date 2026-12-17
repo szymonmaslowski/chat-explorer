@@ -32,6 +32,9 @@ const cut = (text: string) =>
 
 const notFound = (what: string) => new StoreError('not_found', `${what} not found.`);
 
+const describeTarget = (target: { kind: 'fork' | 'group'; id: string }) =>
+  `${target.kind === 'fork' ? 'Fork' : 'Note group'} ${target.id}`;
+
 export interface RequestResult {
   requestId: string;
   itemId: string;
@@ -89,7 +92,7 @@ export class RequestStore {
     // An action on a fork or group a waiting card will create can't run before that card: it
     // joins it, so it runs after it on approval and goes with it on rejection. A card of another
     // fork's conversation keeps its own items, and this one waits on a card of its own.
-    const promiser = this.waitingPromiser(fork.explorationId, action);
+    const promiser = this.waitingPromiser(fork.explorationId, targetOf(action));
     this.validate(fork.explorationId, forkId, action, promiser);
     if (!promiser && this.isAutonomous(fork, action)) {
       return this.runAutonomously(fork, requestedBy, action);
@@ -163,8 +166,8 @@ export class RequestStore {
   }
 
   // A new fork branches from the fork that asked unless Claude names another. The branch point in
-  // another fork is fixed now. In the fork that asked it stays that fork's newest message when the
-  // card is approved, since the answer of the turn that asks isn't written yet.
+  // another fork is fixed now. In the fork that asked it is the answer of the turn that asks, which
+  // isn't written yet, so it is found when the fork starts.
   private withBranchPoint(requester: Fork, action: RequestAction): RequestAction {
     if (action.kind !== 'fork') return action;
     const parentForkId = action.parentForkId ?? requester.id;
@@ -182,6 +185,13 @@ export class RequestStore {
     action: Extract<RequestAction, { kind: 'fork' }>,
   ) {
     if (action.parentForkId === undefined) return;
+    const pending = this.waitingPromiser(explorationId, { kind: 'fork', id: action.parentForkId });
+    if (pending) {
+      throw new StoreError(
+        'invalid',
+        `Fork ${action.parentForkId} waits for request ${pending.id}. Ask to branch from it once that request is approved.`,
+      );
+    }
     const parent = this.requireFork(explorationId, action.parentForkId);
     if (parent.archivedAt !== null) {
       throw new StoreError(
@@ -194,8 +204,10 @@ export class RequestStore {
 
   // The waiting request that will create the fork or group an action works on, while it doesn't
   // exist yet.
-  private waitingPromiser(explorationId: string, action: RequestAction) {
-    const target = targetOf(action);
+  private waitingPromiser(
+    explorationId: string,
+    target: { kind: 'fork' | 'group'; id: string } | null,
+  ) {
     if (!target || this.exists(explorationId, target)) return null;
     return (
       this.db.get<ActionRequestRow>(
@@ -207,6 +219,12 @@ export class RequestStore {
         explorationId,
       ) ?? null
     );
+  }
+
+  // A fork or group a request promised and that doesn't exist, while no waiting card will create
+  // it any more.
+  private neverCreated(explorationId: string, target: { kind: 'fork' | 'group'; id: string }) {
+    return !this.exists(explorationId, target) && this.isReserved(explorationId, target.id);
   }
 
   // The fork's Autonomous setting covers the action's area, and new forks are under the hourly cap.
@@ -286,7 +304,7 @@ export class RequestStore {
     for (const entry of draft.items) {
       const item = items.find((each) => each.id === entry.id);
       if (!item) throw new StoreError('invalid', `Request ${requestId} has no item ${entry.id}.`);
-      this.checkEdit(row.exploration_id, item.original, entry.action);
+      this.checkEdit(row.exploration_id, item.original, entry.action, entry.selected);
     }
     const now = this.now();
     this.db.run(
@@ -316,6 +334,14 @@ export class RequestStore {
         throw new StoreError('invalid', `Request ${requestId} has no item ${id}.`);
       }
     }
+    // An item can join a waiting card later, when it acts on what the card creates. An approval
+    // sent from a page that hadn't shown it yet must not approve it unseen.
+    if (decision.decision === 'approve' && decision.items) {
+      const missing = items.filter((item) => !choices.has(item.id));
+      if (missing.length > 0) {
+        throw new StoreError('invalid', 'The card changed: look at it again before approving.');
+      }
+    }
     const now = this.now();
     if (decision.decision === 'reject') {
       const rejected = items.map((item) => ({ ...item, outcome: 'rejected' as const }));
@@ -331,8 +357,9 @@ export class RequestStore {
     const planned = items.map((item) => {
       const choice = choices.get(item.id);
       const final = choice?.action ?? item.original;
-      this.checkEdit(row.exploration_id, item.original, final);
-      return { item, final, selected: choice?.selected ?? true };
+      const selected = choice?.selected ?? true;
+      this.checkEdit(row.exploration_id, item.original, final, selected);
+      return { item, final, selected };
     });
     if (!planned.some((entry) => entry.selected)) {
       throw new StoreError('invalid', 'Tick at least one item to approve, or reject the request.');
@@ -340,11 +367,19 @@ export class RequestStore {
     // An item on a fork or group another waiting card creates has to wait for that card.
     for (const entry of planned) {
       if (!entry.selected) continue;
-      const promiser = this.waitingPromiser(row.exploration_id, entry.final);
+      const target = targetOf(entry.final);
+      if (!target) continue;
+      const promiser = this.waitingPromiser(row.exploration_id, target);
       if (promiser && promiser.id !== row.id) {
         throw new StoreError(
           'invalid',
-          `Decide request ${promiser.id} first: it creates ${targetOf(entry.final)!.id}, which this card works on.`,
+          `Decide request ${promiser.id} first: it creates ${target.id}, which this card works on.`,
+        );
+      }
+      if (!promiser && this.neverCreated(row.exploration_id, target)) {
+        throw new StoreError(
+          'invalid',
+          `${describeTarget(target)} was never created: the request for it was rejected or didn't run. Untick the item that works on it.`,
         );
       }
     }
@@ -465,10 +500,15 @@ export class RequestStore {
     switch (action.kind) {
       case 'fork': {
         this.checkCeilings(action);
+        const parentForkId = action.parentForkId ?? row.fork_id;
         const fork = chats.startFork({
           forkId: action.forkId,
-          parentForkId: action.parentForkId ?? row.fork_id,
-          baseMessageId: action.baseMessageId ?? null,
+          parentForkId,
+          baseMessageId:
+            action.baseMessageId ??
+            (parentForkId === row.fork_id
+              ? chats.turnAnswer(row.fork_id, row.after_message_id)
+              : null),
           title: action.title,
           brief: action.brief,
           awareness: action.awareness,
@@ -574,14 +614,13 @@ export class RequestStore {
   ) {
     const target = targetOf(action);
     if (target && !promiser && !this.exists(explorationId, target)) {
-      const what = `${target.kind === 'fork' ? 'Fork' : 'Note group'} ${target.id}`;
-      if (this.isReserved(explorationId, target.id)) {
+      if (this.neverCreated(explorationId, target)) {
         throw new StoreError(
           'invalid',
-          `${what} was never created: the request for it was rejected or didn't run.`,
+          `${describeTarget(target)} was never created: the request for it was rejected or didn't run.`,
         );
       }
-      throw notFound(what);
+      throw notFound(describeTarget(target));
     }
     switch (action.kind) {
       case 'fork':
@@ -634,7 +673,14 @@ export class RequestStore {
   }
 
   // The user may change values, not what the item is or the ids picked for what it creates.
-  private checkEdit(explorationId: string, original: RequestAction, final: RequestAction) {
+  // The branch point of an unticked item isn't checked: it won't run, and its parent may have been
+  // archived since Claude asked.
+  private checkEdit(
+    explorationId: string,
+    original: RequestAction,
+    final: RequestAction,
+    selected: boolean,
+  ) {
     if (final.kind !== original.kind) {
       throw new StoreError('invalid', 'An edit cannot change what kind of action an item is.');
     }
@@ -644,7 +690,7 @@ export class RequestStore {
     }
     if (final.kind === 'fork') {
       if (!final.brief.trim()) throw new StoreError('invalid', 'The new fork needs a brief.');
-      this.checkBranchPoint(explorationId, final);
+      if (selected) this.checkBranchPoint(explorationId, final);
     }
   }
 
