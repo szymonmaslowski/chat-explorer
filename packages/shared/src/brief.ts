@@ -13,22 +13,35 @@ export interface ForkBrief {
   coversMessageId: string | null;
 }
 
+// What a reply says about the fork's Brief: a new one, or that the current one still holds.
+export type BriefUpdate = { kind: 'new'; text: string } | { kind: 'unchanged' };
+
+export const briefUnchangedMarker = '<brief-unchanged/>';
+
 const openTag = '<brief>';
 const closingAtEnd = /<\/brief>\s*$/;
+const unchangedAtEnd = /(?:^|\n)<brief-unchanged\/>\s*$/;
 
-// Splits a reply into the text to show and its Brief. Only a block that ends the reply, starting on
-// a line of its own, counts, so a reply that merely mentions the tag keeps its text. A block that is
-// empty, over the limit or the whole reply stays in the text too, so nothing is lost silently.
-export function takeBrief(content: string): { content: string; brief: string | null } {
+// Splits a reply into the text to show and what it says about the Brief. Only a block or marker that
+// ends the reply, starting on a line of its own, counts, so a reply that merely mentions one keeps its
+// text. One that is empty, over the limit or the whole reply stays in the text too, so nothing is lost
+// silently.
+export function takeBrief(content: string): { content: string; update: BriefUpdate | null } {
+  const unchanged = unchangedAtEnd.exec(content);
+  if (unchanged) {
+    const rest = content.slice(0, unchanged.index).trimEnd();
+    if (rest.trim() === '') return { content, update: null };
+    return { content: rest, update: { kind: 'unchanged' } };
+  }
   const closing = closingAtEnd.exec(content);
-  if (!closing) return { content, brief: null };
+  if (!closing) return { content, update: null };
   const lineStart = content.lastIndexOf(`\n${openTag}`, closing.index);
   const start = lineStart === -1 ? (content.startsWith(openTag) ? 0 : -1) : lineStart + 1;
-  if (start === -1) return { content, brief: null };
-  const brief = content.slice(start + openTag.length, closing.index).trim();
+  if (start === -1) return { content, update: null };
+  const text = content.slice(start + openTag.length, closing.index).trim();
   const rest = content.slice(0, start).trimEnd();
-  if (brief === '' || brief.length > briefMaxLength || rest.trim() === '') {
-    return { content, brief: null };
+  if (text === '' || text.length > briefMaxLength || rest.trim() === '') {
+    return { content, update: null };
   }
-  return { content: rest, brief };
+  return { content: rest, update: { kind: 'new', text } };
 }

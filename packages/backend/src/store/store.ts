@@ -75,7 +75,12 @@ import {
   type GroupableComment,
 } from '@chat-explorer/shared/fork-groups.js';
 import { defaultGroupName, noteForkMessage, reorderedIds } from '@chat-explorer/shared/notes.js';
-import { briefStaleAfter, takeBrief, type ForkBrief } from '@chat-explorer/shared/brief.js';
+import {
+  briefStaleAfter,
+  takeBrief,
+  type BriefUpdate,
+  type ForkBrief,
+} from '@chat-explorer/shared/brief.js';
 import { StoreError } from './errors.js';
 import { idAlphabet, idLength, withPrefix } from '@chat-explorer/shared/ids.js';
 import type { EventBus } from './event-bus.js';
@@ -753,15 +758,26 @@ export class ChatStore {
 
   // A reply's text without its Brief, which becomes the fork's Brief once the reply is stored.
   private appendReply(fork: ForkRow, reply: string) {
-    const { content, brief } = takeBrief(reply);
+    const { content, update } = takeBrief(reply);
     const appended = this.appendMessage(fork, 'assistant', repairMarkdown(content), 'live');
     this.keepFilesShownIn(appended.message);
-    if (brief !== null) this.keepBrief(fork.id, appended.message.id, brief);
+    if (update !== null) this.keepBrief(fork.id, appended.message.id, update);
     return appended;
   }
 
-  // One Brief per fork: each new one replaces the last and covers the fork up to its reply.
-  private keepBrief(forkId: string, messageId: string, text: string) {
+  // One Brief per fork: each new one replaces the last and covers the fork up to its reply. A reply
+  // that says the Brief still holds moves only that cover, and does nothing for a fork with no Brief,
+  // so the reminder still asks for one.
+  private keepBrief(forkId: string, messageId: string, update: BriefUpdate) {
+    if (update.kind === 'unchanged') {
+      this.db.run(
+        'UPDATE fork_briefs SET covers_message_id = ?, updated_at = ? WHERE fork_id = ?',
+        messageId,
+        this.now(),
+        forkId,
+      );
+      return;
+    }
     this.db.run(
       `INSERT INTO fork_briefs (fork_id, text, updated_at, covers_message_id) VALUES (?, ?, ?, ?)
        ON CONFLICT (fork_id) DO UPDATE SET
@@ -769,7 +785,7 @@ export class ChatStore {
          updated_at = excluded.updated_at,
          covers_message_id = excluded.covers_message_id`,
       forkId,
-      text,
+      update.text,
       this.now(),
       messageId,
     );
@@ -1090,16 +1106,16 @@ export class ChatStore {
   // again next turn. False for a reply that has text to post.
   keepBriefOfSilentReply(forkId: string, content: string) {
     const fork = this.requireWritableFork(forkId);
-    const { content: text, brief } = takeBrief(content);
+    const { content: text, update } = takeBrief(content);
     if (text.trim() !== noReply) return false;
-    if (brief === null) return true;
+    if (update === null) return true;
     const path = this.pathTo(fork.tip_message_id);
     const lastUser = path.findLastIndex((row) => row.role === 'user');
     const thisTurn = path
       .slice(lastUser + 1)
       .findLast((row) => row.fork_id === fork.id && row.role === 'assistant');
     if (thisTurn) {
-      this.keepBrief(fork.id, thisTurn.id, brief);
+      this.keepBrief(fork.id, thisTurn.id, update);
     } else {
       console.warn(
         `Dropped the Brief of fork ${fork.id}: its turn ended with no answer to keep it.`,

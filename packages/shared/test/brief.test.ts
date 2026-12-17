@@ -5,11 +5,11 @@ describe('taking the Brief out of a reply', () => {
   it('takes a block that ends the reply, and leaves the rest', () => {
     expect(takeBrief('The answer.\n\n<brief>\nWhat the fork does.\n</brief>\n')).toEqual({
       content: 'The answer.',
-      brief: 'What the fork does.',
+      update: { kind: 'new', text: 'What the fork does.' },
     });
     expect(takeBrief('The answer.\n<brief>On one line.</brief>')).toEqual({
       content: 'The answer.',
-      brief: 'On one line.',
+      update: { kind: 'new', text: 'On one line.' },
     });
   });
 
@@ -20,7 +20,7 @@ describe('taking the Brief out of a reply', () => {
       '<brief>\nIn the middle\n</brief>\n\nMore text after it.',
       'Text <brief>not on its own line</brief>',
     ]) {
-      expect(takeBrief(reply)).toEqual({ content: reply, brief: null });
+      expect(takeBrief(reply)).toEqual({ content: reply, update: null });
     }
   });
 
@@ -31,16 +31,36 @@ describe('taking the Brief out of a reply', () => {
       tooLong,
       '<brief>\nOnly this\n</brief>',
     ]) {
-      expect(takeBrief(reply)).toEqual({ content: reply, brief: null });
+      expect(takeBrief(reply)).toEqual({ content: reply, update: null });
     }
     const atLimit = `The answer.\n<brief>${'x'.repeat(briefMaxLength)}</brief>`;
-    expect(takeBrief(atLimit).brief).toHaveLength(briefMaxLength);
+    expect(takeBrief(atLimit).update).toEqual({ kind: 'new', text: 'x'.repeat(briefMaxLength) });
   });
 
   it('takes only the last of two blocks', () => {
     expect(takeBrief('A\n<brief>\nOne\n</brief>\nB\n<brief>\nTwo\n</brief>')).toEqual({
       content: 'A\n<brief>\nOne\n</brief>\nB',
-      brief: 'Two',
+      update: { kind: 'new', text: 'Two' },
     });
+  });
+});
+
+describe('taking the unchanged marker out of a reply', () => {
+  it('takes the marker that ends the reply on its own line', () => {
+    expect(takeBrief('The answer.\n\n<brief-unchanged/>\n')).toEqual({
+      content: 'The answer.',
+      update: { kind: 'unchanged' },
+    });
+  });
+
+  it('leaves the marker in the text when it is not at the end, not on its own line, or alone', () => {
+    for (const reply of [
+      'The answer.\n<brief-unchanged/>\nMore text after it.',
+      'Say <brief-unchanged/> when nothing changed.',
+      'The answer. <brief-unchanged/>',
+      '<brief-unchanged/>',
+    ]) {
+      expect(takeBrief(reply)).toEqual({ content: reply, update: null });
+    }
   });
 });

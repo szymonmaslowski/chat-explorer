@@ -71,6 +71,30 @@ describe('fork briefs', () => {
     });
     expect(database.get('SELECT count(*) AS count FROM fork_briefs')).toEqual({ count: 1 });
   });
+  it('moves the cover to a reply that says the Brief still holds, and keeps the text', () => {
+    const { store, clock } = createTestStore();
+    const { explorationId, mainForkId } = seedConversation(store);
+    store.addRunnerAnswer(mainForkId, withBrief('One.', 'Still true'));
+    ask(store, explorationId, mainForkId, 'A small question');
+    clock.now = 4_000_000;
+    const reply = store.addRunnerAnswer(mainForkId, 'A small answer.\n\n<brief-unchanged/>');
+    expect(reply.content).toBe('A small answer.');
+    expect(store.forkBrief(mainForkId)).toEqual({
+      text: 'Still true',
+      updatedAt: 4_000_000,
+      coversMessageId: reply.id,
+    });
+  });
+
+  it('ignores the unchanged marker on a fork that has no Brief', () => {
+    const { store, database } = createTestStore();
+    const { mainForkId } = seedConversation(store);
+    const reply = store.addRunnerAnswer(mainForkId, 'An answer.\n<brief-unchanged/>');
+    expect(reply.content).toBe('An answer.');
+    expect(store.forkBrief(mainForkId)).toBeNull();
+    expect(database.get('SELECT count(*) AS count FROM fork_briefs')).toEqual({ count: 0 });
+  });
+
   it("never counts a parent's Brief as a child's", () => {
     const { store } = createTestStore();
     const { explorationId, mainForkId } = seedConversation(store);
@@ -142,6 +166,22 @@ describe('fork briefs', () => {
     const { explorationId, mainForkId } = seedConversation(store);
     ask(store, explorationId, mainForkId, 'A question');
     expect(store.pendingForks(explorationId)[0]!.briefRequest).toContain('no Brief yet');
+  });
+
+  it('moves the cover with a final "[no reply]" marker to the answer posted mid-turn', () => {
+    const { store, runs } = createTestStore();
+    const { explorationId, mainForkId } = seedConversation(store);
+    store.addRunnerAnswer(mainForkId, withBrief('One.', 'Still true'));
+    store.submit(explorationId, mainForkId, 'Quick');
+    const lease = runs.claim(mainForkId, 'runner-a')!;
+    const quick = runs.answer(mainForkId, lease.leaseId, 'The quick part.');
+    expect(
+      runs.finalAnswer(mainForkId, lease.leaseId, '[no reply]\n<brief-unchanged/>'),
+    ).toBeNull();
+    expect(store.forkBrief(mainForkId)).toMatchObject({
+      text: 'Still true',
+      coversMessageId: quick.id,
+    });
   });
 
   it('keeps the Brief of a final "[no reply]" with the answer posted mid-turn', () => {
