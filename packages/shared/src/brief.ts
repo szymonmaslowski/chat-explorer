@@ -1,5 +1,5 @@
 // A fork's Brief: a short paragraph on what the fork handles, its current goal and where it stands.
-// Claude returns it at the end of a reply, and the daemon keeps it with that reply.
+// The agent returns it at the end of a reply, and the daemon keeps it with that reply.
 export const briefMaxLength = 2_000;
 
 // A fork this many of its own messages past its newest Brief is asked for a new one.
