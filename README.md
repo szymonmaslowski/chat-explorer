@@ -70,7 +70,7 @@ On the phone, open the address. Start a new exploration from the explorations pa
 
 ### Who answers
 
-The runner, which the daemon starts when `runner.enabled` is set, answers forks in containers. The model picker in the status bar (Sonnet or Opus) sets the model. Running `/explore-chat <id>` in a terminal attaches that session to the chat. With the runner set up, the session answers the main fork, and the runner the others. When the runner is offline, a waiting fork offers **Answer in the terminal**, which hands that one fork to the session until it answers. Coding forks wait for the runner, since they need their container. Without the runner, the session answers every fork. [docs/runner.md](docs/runner.md) explains how the daemon and the runner work together: starting, leases, online and offline, stopping, and the logs.
+The runner, which the daemon starts when `runner.enabled` is set, answers forks in containers. The model picker in the status bar (Sonnet or Opus) sets the model. Running `/explore-chat <id>` in a terminal attaches that session to the chat. With the runner set up, the session answers the main fork, and the runner the others. When the runner is offline, a waiting fork offers **Answer in the terminal**, which hands that one fork to the session until it answers. Coding forks wait for the runner, since they need their container. Without the runner, the session answers every fork. [docs/runner.md](docs/runner.md) explains how the daemon and the runner work together: starting, leases, slots, memory, online and offline, stopping, and the logs.
 
 ### Dictation
 
@@ -245,7 +245,7 @@ Docker needs about **1.5 GB for the proxy and chat forks, plus 2 GB for each cod
 
 **The runner checks.** When the runner starts with coding on, and Docker's memory fits fewer forks building at once than `runner.maxParallel`, `runner.log` says so, with the memory Docker needs for all of them.
 
-**Idle forks give way.** An idle fork keeps its container for `runner.idleMinutes`, 5 by default. When every slot is taken and another fork needs an answer, the runner closes the fork idle longest and starts the other in its place, so a new message waits only while no fork is idle: every fork is answering or still starting. A coding fork may then still wait for memory. A fork whose container went starts a new one with its next message and resumes the same conversation, but loses what ran in the old container, such as a dev server.
+**Idle forks give way.** An idle fork keeps its container for `runner.idleMinutes`, 5 by default. When every slot is taken and another fork needs an answer, the runner closes the fork idle longest and starts the other in its place, so a new message waits only while no fork is idle: every fork is answering or still starting. A coding fork may then still wait for memory. A fork whose container went starts a new one with its next message and resumes the same conversation, but loses what ran in the old container, such as a dev server. [docs/runner.md](docs/runner.md#slots) has the details.
 
 **CPU.** Containers share Docker's CPUs, all of them by default. Ten forks running tests together on 12 cores each run slower, and tests that measure time can fail by timing out. `coding.cpus` caps each container, but doesn't lower how many test workers a tool starts, so it mostly slows each run further. Leave it out unless one fork's build starves the others.
 
