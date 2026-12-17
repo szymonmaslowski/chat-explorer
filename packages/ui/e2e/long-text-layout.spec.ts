@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { fakeRunner, newChat } from './coordinator-helpers';
-import { test } from './helpers';
+import { attachFakeSession, deliverAndAnswer, detachFakeSession, forkMenu, test } from './helpers';
 
 const width = 400;
 const height = 860;
@@ -25,9 +25,13 @@ async function expectPageFitsTheScreen(page: Page) {
   }));
   expect(layout).toEqual({ width, height, scrollWidth: width });
   const header = (await page.locator('.exploration-header').boundingBox())!;
-  const replyBox = (await page.locator('[data-dock] .reply-bar').boundingBox())!;
   expect(header.y).toBeGreaterThanOrEqual(0);
-  expect(replyBox.y + replyBox.height).toBeLessThanOrEqual(height);
+  // The reply box gives way to a comment being written.
+  const replyBox = page.locator('[data-dock] .reply-bar');
+  if (await replyBox.isVisible()) {
+    const box = (await replyBox.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+  }
   const cutOff = await page.evaluate((screenWidth) => {
     const scrollsByItself = (element: Element) => {
       for (let box = element.parentElement; box && box.id !== 'app'; box = box.parentElement) {
@@ -198,4 +202,47 @@ test('a new component with too long a line cannot widen the page', async ({ page
     scrollWidth: document.documentElement.scrollWidth,
   }));
   expect(layout).toEqual({ width, height, scrollWidth: width });
+});
+
+// The page clips what runs past the screen's edge, so every popup must open inside the screen.
+test('comment cards, the fork menu and the bookmarks open inside the screen', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Start' } })
+  ).json();
+  await attachFakeSession(request, explorationId);
+  await deliverAndAnswer(request, explorationId, 'Use Redis.\n\nKeep the cache keys short.');
+  await detachFakeSession(request);
+  const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
+  const answer = snapshot.messages.find(
+    (message: { role: string }) => message.role === 'assistant',
+  );
+  await request.post(`/api/explorations/${explorationId}/bookmarks`, {
+    data: {
+      forkId: answer.forkId,
+      messageId: answer.id,
+      quote: 'Redis',
+      startOffset: 4,
+      endOffset: 9,
+    },
+  });
+  await page.goto(`/e/${explorationId}`);
+
+  await page.getByText('Keep the cache keys short.').tap();
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  const editor = page.locator('.opened-comments .comment-editor');
+  await expect(editor).toBeVisible();
+  await expectPageFitsTheScreen(page);
+  await editor.locator('textarea').fill(`Why short? ${longUrl}`);
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.opened-comments .comment-card')).toContainText('Why short?');
+  await expectPageFitsTheScreen(page);
+
+  const menu = await forkMenu(page);
+  await expectPageFitsTheScreen(page);
+  await menu.getByRole('menuitem', { name: /^Bookmarks/ }).click();
+  await expect(page.getByRole('list', { name: 'Bookmarks' })).toBeVisible();
+  await expectPageFitsTheScreen(page);
 });
