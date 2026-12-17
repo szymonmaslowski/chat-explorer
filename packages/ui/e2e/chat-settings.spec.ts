@@ -72,10 +72,32 @@ test('opens a chat on the page its settings name, and shows the fork model there
   await expect.poll(network).toMatchObject({ registries: ['npm'] });
   // The hosts a box allows are listed on a tap, without ticking the box.
   await forkSettings.getByRole('button', { name: 'Hosts for github' }).click();
-  await expect(forkSettings.getByRole('note')).toHaveText(/github\.com:443\s*api\.github\.com:443/);
+  await expect(forkSettings.getByRole('list')).toHaveText(/github\.com:443\s*api\.github\.com:443/);
   await expect(forkSettings.getByLabel('GitHub', { exact: true })).not.toBeChecked();
   await page.keyboard.press('Escape');
-  await expect(forkSettings.getByRole('note')).toHaveCount(0);
+  await expect(forkSettings.getByRole('list')).toHaveCount(0);
+  // A second tap closes it, and a tap elsewhere does too, where a tapped button takes no focus.
+  const githubInfo = forkSettings.getByRole('button', { name: 'Hosts for github' });
+  await githubInfo.click();
+  await githubInfo.click();
+  await expect(forkSettings.getByRole('list')).toHaveCount(0);
+  await githubInfo.click();
+  await forkSettings.getByRole('button', { name: 'Hosts for npm' }).click();
+  await expect(forkSettings.getByRole('list')).toHaveCount(1);
+  // A press that moves no focus, as on iOS Safari, where a tapped button takes none.
+  await page.evaluate(() =>
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })),
+  );
+  await expect(forkSettings.getByRole('list')).toHaveCount(0);
+  // On a very narrow phone the list stays on the screen.
+  const originalViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 280, height: 780 });
+  await forkSettings.getByRole('button', { name: 'Hosts for rust' }).click();
+  const box = await forkSettings.getByRole('list').boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(280);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize(originalViewport);
   const hosts = forkSettings.getByLabel(/Other allowed hosts/);
   await hosts.fill('GitHub.com:443\n192.168.1.1:22');
   await expect(forkSettings.getByRole('alert')).toHaveText('Not a host and port: 192.168.1.1:22');
