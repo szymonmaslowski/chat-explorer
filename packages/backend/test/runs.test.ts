@@ -103,6 +103,18 @@ describe('leases', () => {
       expect(runs.claim(mainForkId, 'runner-b')!.cutOff).toBe(false);
     });
 
+    it('still does after a runner let the fork go before starting its turn', () => {
+      const { runs, ask, clock, mainForkId } = setup();
+      ask('A question');
+      const lease = runs.claim(mainForkId, 'runner-a')!;
+      runs.startTurn(mainForkId, lease.leaseId);
+      clock.now += leaseMs + 1;
+      const unstarted = runs.claim(mainForkId, 'runner-b')!;
+      expect(unstarted.cutOff).toBe(true);
+      runs.release(mainForkId, unstarted.leaseId);
+      expect(runs.claim(mainForkId, 'runner-b')!.cutOff).toBe(true);
+    });
+
     it('does not for a fork a terminal session answered after a runner was cut off', () => {
       const { runs, ask, mainForkId } = setup();
       const question = ask('A question');
