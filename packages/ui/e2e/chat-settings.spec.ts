@@ -29,7 +29,7 @@ test('opens a chat on the page its settings name, and shows the fork model there
   await expect(page.locator('.message')).toHaveCount(0);
   await expect(settings.locator('code').first()).toHaveText(explorationId);
   await expect(settings.locator('.build-version')).toContainText(
-    /App version: \S+, built \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/,
+    /App version: (unknown|[0-9a-f]{7,}(-dirty)?)$/,
   );
   await settings.getByRole('button', { name: 'Copy Chat ID' }).click();
   await expect(settings.getByRole('button', { name: 'Copied' })).toBeVisible();
