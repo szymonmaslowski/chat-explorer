@@ -363,7 +363,7 @@ export class RunStore {
   // The reply that ends a turn. A "[no reply]" posts nothing, though a Brief it carries is kept.
   finalAnswer(forkId: string, leaseId: string, content: string) {
     this.requireLease(forkId, leaseId);
-    if (this.chats.keepBriefOfSilentReply(forkId, content)) return null;
+    if (this.chats.keepBriefOfNoReply(forkId, content)) return null;
     return this.answer(forkId, leaseId, content);
   }
 

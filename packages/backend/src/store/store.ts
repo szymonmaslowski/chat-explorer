@@ -1102,7 +1102,7 @@ export class ChatStore {
   // it goes with the newest of those answers. An answer from before the user's newest message
   // belongs to an earlier turn, so with none since, the Brief is dropped and the staleness line asks
   // again next turn. False for a reply that has text to post.
-  keepBriefOfSilentReply(forkId: string, content: string) {
+  keepBriefOfNoReply(forkId: string, content: string) {
     const fork = this.requireWritableFork(forkId);
     const { content: text, update } = takeBrief(content);
     if (text.trim() !== noReply) return false;

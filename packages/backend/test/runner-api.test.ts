@@ -78,11 +78,11 @@ describe('runner API', () => {
     expect(quick.status).toBe(201);
     const count = store.readFork(mainForkId).messages.length;
 
-    const silent = await runner(`forks/${mainForkId}/answer`, {
+    const noReply = await runner(`forks/${mainForkId}/answer`, {
       leaseId,
       content: '[no reply]\n\n<brief>\nAll answered.\n</brief>',
     });
-    expect(silent).toEqual({ status: 200, body: { posted: false } });
+    expect(noReply).toEqual({ status: 200, body: { posted: false } });
     expect(store.readFork(mainForkId).messages).toHaveLength(count);
     expect(store.forkBrief(mainForkId)).toMatchObject({
       text: 'All answered.',
@@ -118,11 +118,11 @@ describe('runner API', () => {
     await runner(`forks/${mainForkId}/input`, { leaseId });
     const count = store.readFork(mainForkId).messages.length;
 
-    const silent = await runner(`forks/${mainForkId}/answer`, {
+    const noReply = await runner(`forks/${mainForkId}/answer`, {
       leaseId,
       content: '[no reply]\n\n<brief>\nNo answer to go with.\n</brief>',
     });
-    expect(silent).toEqual({ status: 200, body: { posted: false } });
+    expect(noReply).toEqual({ status: 200, body: { posted: false } });
     expect(store.readFork(mainForkId).messages).toHaveLength(count);
     expect(store.forkBrief(mainForkId)).toMatchObject({
       text: 'The earlier Brief.',
