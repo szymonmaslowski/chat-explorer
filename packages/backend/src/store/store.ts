@@ -76,7 +76,7 @@ import {
 } from '@chat-explorer/shared/fork-groups.js';
 import { defaultGroupName, noteForkMessage, reorderedIds } from '@chat-explorer/shared/notes.js';
 import {
-  briefStaleAfter,
+  briefUnchangedMarker,
   takeBrief,
   type BriefUpdate,
   type ForkBrief,
@@ -742,18 +742,16 @@ export class ChatStore {
     return { text: row.text, updatedAt: row.updated_at, coversMessageId: row.covers_message_id };
   }
 
-  // A line for the fork's next turn when its Brief is missing or the fork has moved on past it.
-  briefRequest(forkId: string) {
+  // A line for the fork's next turn when its newest answer ended with neither a Brief nor the
+  // unchanged marker; either would have moved the Brief's cover to that answer. A fork that hasn't
+  // answered yet has only the standing instruction.
+  briefReminder(forkId: string) {
     const fork = this.requireForkRow(forkId);
-    const brief = this.forkBrief(fork.id);
-    const path = this.pathTo(fork.tip_message_id);
-    const start = brief ? path.findIndex((row) => row.id === brief.coversMessageId) + 1 : 0;
-    const since = path.slice(start).filter((row) => row.fork_id === fork.id).length;
-    if (brief && since < briefStaleAfter) return null;
-    const state = brief
-      ? `This fork's Brief is ${since} messages old`
-      : 'This fork has no Brief yet';
-    return `${state}: end your final reply with an updated one in a <brief> block.`;
+    const newestAnswer = this.pathTo(fork.tip_message_id).findLast(
+      (row) => row.fork_id === fork.id && row.role === 'assistant',
+    );
+    if (!newestAnswer || this.forkBrief(fork.id)?.coversMessageId === newestAnswer.id) return null;
+    return `Your last reply had no Brief: end this one with a <brief> block, or ${briefUnchangedMarker} if nothing changed.`;
   }
 
   // A reply's text without its Brief, which becomes the fork's Brief once the reply is stored.
@@ -2039,7 +2037,7 @@ export class ChatStore {
           repliesTo: answered
             ? { messageId: answered.id, excerpt: excerptOf(this.messageText(answered)) }
             : null,
-          briefRequest: this.briefRequest(fork.id),
+          briefReminder: this.briefReminder(fork.id),
         };
       });
   }

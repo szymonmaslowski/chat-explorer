@@ -2,9 +2,6 @@
 // The agent returns it at the end of a reply; the daemon keeps one per fork, replaced each time.
 export const briefMaxLength = 2_000;
 
-// A fork this many of its own messages past its newest Brief is asked for a new one.
-export const briefStaleAfter = 6;
-
 export interface ForkBrief {
   text: string;
   updatedAt: number;

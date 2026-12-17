@@ -188,7 +188,7 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
         ? [
             runs.othersUpdate(forkId, leaseId),
             options.requests.takeOutcomes(forkId),
-            store.briefRequest(forkId),
+            store.briefReminder(forkId),
           ]
         : [];
     const others = news.filter((part) => part !== null).join('\n\n') || null;

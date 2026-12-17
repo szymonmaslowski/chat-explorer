@@ -42,7 +42,9 @@ describe('the context of a new engine session', () => {
     const brief = lines.findIndex((line) => line.startsWith("- The fork's Brief:"));
     expect(brief).toBeGreaterThan(-1);
     expect(lines[brief - 1]).toMatch(/^- set_fork_summary:/);
-    expect(lines[brief]).toMatch(/missing or old.*end your final reply with a block.*<brief>/);
+    expect(lines[brief]).toMatch(
+      /end every final reply with one of these.*<brief>.*<brief-unchanged\/>/,
+    );
     expect(systemPrompt).not.toContain('set_brief');
   });
 

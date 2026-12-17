@@ -42,7 +42,15 @@ function fakeEngine() {
       const run: FakeRun = {
         spec,
         sent: [],
-        emit: (event) => listeners.forEach((listener) => listener(event)),
+        // Like an agent following its instructions, every answer ends with what it says of the
+        // Brief, so these tests' turns get no reminder.
+        emit: (event) => {
+          const said =
+            event.type === 'turn-finished' && !event.failed && event.answer !== '[no reply]'
+              ? { ...event, answer: `${event.answer}\n\n<brief-unchanged/>` }
+              : event;
+          listeners.forEach((listener) => listener(said));
+        },
         exit: (code, error) => exitListeners.forEach((listener) => listener({ code, error })),
         stopped: false,
         allowedHosts: [],

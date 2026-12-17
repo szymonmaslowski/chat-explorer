@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { briefStaleAfter } from '@chat-explorer/shared/brief.js';
 import { StoreError } from '../src/store/errors.js';
 import { createTestApp, createTestStore, seedConversation } from './helpers.js';
 
@@ -111,23 +110,24 @@ describe('fork briefs', () => {
     const { store } = createTestStore();
     expect(() => store.forkBrief('fork_missing')).toThrow(StoreError);
   });
-  it('asks for a Brief when the fork has none, or has moved on past it', () => {
+
+  it('reminds a fork only when its newest answer had neither a Brief nor the marker', () => {
     const { store } = createTestStore();
-    const { explorationId, mainForkId } = seedConversation(store);
-    expect(store.briefRequest(mainForkId)).toBe(
-      'This fork has no Brief yet: end your final reply with an updated one in a <brief> block.',
+    const { explorationId, mainForkId, answer } = seedConversation(store);
+    expect(store.briefReminder(mainForkId)).toBe(
+      'Your last reply had no Brief: end this one with a <brief> block, or <brief-unchanged/> if nothing changed.',
     );
+    const child = store.forkAtAnswer(answer.id);
+    expect(store.briefReminder(child.id)).toBeNull();
+
     store.addRunnerAnswer(mainForkId, withBrief('One.', 'Fresh'));
-    expect(store.briefRequest(mainForkId)).toBeNull();
-    for (let index = 0; index < briefStaleAfter / 2; index++) {
-      if (index > 0) store.addRunnerAnswer(mainForkId, 'More.');
-      ask(store, explorationId, mainForkId, `Question ${index}`);
-    }
-    expect(store.briefRequest(mainForkId)).toBeNull();
-    store.addRunnerAnswer(mainForkId, 'More.');
-    expect(store.briefRequest(mainForkId)).toBe(
-      `This fork's Brief is ${briefStaleAfter} messages old: end your final reply with an updated one in a <brief> block.`,
-    );
+    expect(store.briefReminder(mainForkId)).toBeNull();
+    ask(store, explorationId, mainForkId, 'Another');
+    store.addRunnerAnswer(mainForkId, 'Two.\n<brief-unchanged/>');
+    expect(store.briefReminder(mainForkId)).toBeNull();
+    ask(store, explorationId, mainForkId, 'And another');
+    store.addRunnerAnswer(mainForkId, 'Three, with neither.');
+    expect(store.briefReminder(mainForkId)).toContain('Your last reply had no Brief');
   });
 
   it('goes with its chat when the chat is purged', () => {
@@ -138,7 +138,7 @@ describe('fork briefs', () => {
     expect(database.get('SELECT count(*) AS count FROM fork_briefs')).toEqual({ count: 0 });
   });
 
-  it("puts the request in the runner's next turn, and stops once a reply brings a Brief", async () => {
+  it("puts the reminder in the runner's next turn, and stops once a reply brings a Brief", async () => {
     const { store, runs, request } = createTestApp();
     const { explorationId, mainForkId } = seedConversation(store);
     store.submit(explorationId, mainForkId, 'Plan it');
@@ -152,7 +152,7 @@ describe('fork briefs', () => {
         })
       ).json();
     const first = await input();
-    expect(first.others).toContain('This fork has no Brief yet');
+    expect(first.others).toContain('Your last reply had no Brief');
     runs.answer(mainForkId, lease.leaseId, withBrief('Planned.', 'Plans it.'));
     runs.finishTurn(mainForkId, lease.leaseId, first.messages.at(-1).id);
     store.submit(explorationId, mainForkId, 'Next');
@@ -161,11 +161,13 @@ describe('fork briefs', () => {
     expect(next.others ?? '').not.toContain('Brief');
   });
 
-  it('tells the terminal which pending forks need a Brief', () => {
+  it('gives the terminal the reminder on a pending fork', () => {
     const { store } = createTestStore();
     const { explorationId, mainForkId } = seedConversation(store);
     ask(store, explorationId, mainForkId, 'A question');
-    expect(store.pendingForks(explorationId)[0]!.briefRequest).toContain('no Brief yet');
+    expect(store.pendingForks(explorationId)[0]!.briefReminder).toContain(
+      'Your last reply had no Brief',
+    );
   });
 
   it('moves the cover with a final "[no reply]" marker to the answer posted mid-turn', () => {
