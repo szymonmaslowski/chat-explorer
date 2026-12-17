@@ -104,6 +104,7 @@ onBeforeUnmount(() => {
   border-radius: 0.4rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.85em;
+  width: max-content;
   max-width: calc(100vw - 1rem);
   overflow-wrap: anywhere;
 }
