@@ -1,9 +1,12 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
-import { connect, type AddressInfo } from 'node:net';
+import net, { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { isPublicAddress, startEgressProxy } from '../proxy/egress-proxy.mjs';
 
 describe('a public address', () => {
@@ -469,5 +472,48 @@ describe('the egress proxy', () => {
       expect(await ask(dummy('fork_p', '0011223344556677'), undefined, '::1')).toBe(401);
       await expect.poll(() => logOf('fork_p')).toMatch(/this pass belongs to another container/);
     });
+  });
+});
+
+describe('the start file', () => {
+  it('read the proxy options from the environment when the start file runs', async () => {
+    const freePort = () =>
+      new Promise<number>((resolve) => {
+        const probe = net.createServer().listen(0, () => {
+          const { port } = probe.address() as net.AddressInfo;
+          probe.close(() => resolve(port));
+        });
+      });
+    const port = await freePort();
+    const folder = mkdtempSync(join(tmpdir(), 'chat-explorer-proxy-'));
+    const options = {
+      port,
+      modelPort: await freePort(),
+      policiesPath: folder,
+      secretsPath: folder,
+      logsPath: folder,
+      toolsHost: 'host.docker.internal:4518',
+    };
+    const startFile = fileURLToPath(new URL('../proxy/start-egress-proxy.mjs', import.meta.url));
+    const child = spawn('node', [startFile], {
+      env: { ...process.env, EGRESS_OPTIONS: JSON.stringify(options) },
+    });
+    try {
+      const listening = await vi.waitFor(
+        () =>
+          new Promise<boolean>((resolve, reject) => {
+            const socket = net.connect(port, '127.0.0.1', () => {
+              socket.destroy();
+              resolve(true);
+            });
+            socket.on('error', reject);
+          }),
+        { timeout: 4_000, interval: 100 },
+      );
+      expect(listening).toBe(true);
+    } finally {
+      child.kill();
+      await once(child, 'exit');
+    }
   });
 });
