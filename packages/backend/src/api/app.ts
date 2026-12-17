@@ -42,6 +42,7 @@ import {
   defaultListRequestsLimit,
   listRequestsLimit,
   readRequestsLimit,
+  requestStatuses,
 } from '@chat-explorer/shared/requests.js';
 import { requestDecisionSchema, requestDraftSchema } from './request-schemas.js';
 import { actionFromTool } from './request-tools.js';
@@ -88,7 +89,7 @@ const explorationSettingsBody = z
   .object({ model: model.optional(), defaultPage: z.enum(chatDefaultPages).optional() })
   .refine((settings) => settings.model || settings.defaultPage, 'Nothing to change');
 const listRequestsQuery = z.object({
-  status: z.enum(['waiting', 'approved', 'rejected']).optional(),
+  status: z.enum(requestStatuses).optional(),
   forkId: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(listRequestsLimit).default(defaultListRequestsLimit),
   ids: z
@@ -880,7 +881,16 @@ export function createApp(options: AppOptions) {
 
   // The attached session's own chat, checked on every read, as the runner's tools check a fork's.
   const readChat = (context: Context, explorationId: string, what: string) => {
-    store.requireAttachedRead(explorationId, context.req.query('shimId') ?? '', what);
+    const shimId = context.req.query('shimId');
+    // Only a shim from before reads named their session: telling it "not attached" would send
+    // Claude round attach_exploration, which works, and back to the same failure.
+    if (!shimId) {
+      throw new StoreError(
+        'invalid',
+        "This read names no session: the chat-explorer tools are older than the daemon. Run /reload-plugins in the terminal, or start a new session. Don't attach again: it won't help.",
+      );
+    }
+    store.requireAttachedRead(explorationId, shimId, what);
     return explorationId;
   };
   const readExploration = (context: Context) => {
@@ -895,7 +905,8 @@ export function createApp(options: AppOptions) {
   internal.get('/explorations/:id/requests', (context) => {
     const explorationId = readExploration(context);
     const { status, forkId, limit, ids } = listRequestsQuery.parse(context.req.query());
-    if (ids) return context.json({ requests: requests.readMany(explorationId, ids) });
+    if (forkId) readChat(context, store.forkExplorationId(forkId), `Fork ${forkId}`);
+    if (ids) return context.json({ requests: requests.readMany(explorationId, ids, forkId) });
     return context.json(requests.summaries(explorationId, { status, forkId, limit }));
   });
 
