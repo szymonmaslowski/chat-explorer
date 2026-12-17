@@ -1,6 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import { credentialNamePattern, credentialTypes } from '@chat-explorer/shared/network.js';
-import type { RunInput } from '@chat-explorer/shared/protocol.js';
+import {
+  runnerIdHeader,
+  runnerReplacedError,
+  type RunInput,
+} from '@chat-explorer/shared/protocol.js';
 import type { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { z } from 'zod';
@@ -102,6 +106,12 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
       const token = context.req.header('authorization')?.replace(/^Bearer /, '') ?? '';
       if (!sameSecret(token, machineToken)) {
         return context.json({ error: 'unauthorized', message: 'Wrong runner token.' }, 401);
+      }
+      if (runs.isReplacedRunner(context.req.header(runnerIdHeader))) {
+        return context.json(
+          { error: runnerReplacedError, message: 'Another runner works for this daemon now.' },
+          409,
+        );
       }
       await next();
     }),

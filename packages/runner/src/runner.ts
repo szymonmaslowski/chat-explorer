@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ClaudeModel } from '@chat-explorer/shared/models.js';
-import { RunnerClient, StaleLeaseError } from './client.js';
+import { RunnerClient, RunnerReplacedError, StaleLeaseError } from './client.js';
 import type { Engine, EngineEvent, EngineRun, EngineRunSpec } from './engine.js';
 import {
   noReply,
@@ -33,7 +33,6 @@ export interface RunnerOptions {
   client: RunnerClient;
   engine: Engine;
   config: RunnerConfig;
-  runnerId: string;
   // Where the engine reaches the job tools.
   toolsUrl: string;
   maxParallel: number;
@@ -43,6 +42,8 @@ export interface RunnerOptions {
   memoryGate?: MemoryGate;
   timings?: Partial<RunnerTimings>;
   onError?: (error: unknown) => void;
+  // The backend refused this runner because another one works for it now.
+  onReplaced?: (reason: string) => void;
 }
 
 const defaultTimings: RunnerTimings = {
@@ -107,22 +108,30 @@ export class Runner {
     await Promise.all([...this.workers.values()].map((worker) => worker.close()));
   }
 
+  // For a stop that took too long: every engine ends at once, without waiting for reports.
+  forceStop() {
+    this.stopped = true;
+    this.abort.abort();
+    for (const worker of this.workers.values()) worker.kill();
+  }
+
   get activeForks() {
     return [...this.workers.keys()];
   }
 
   private async claimLoop() {
-    const { client, runnerId, maxParallel } = this.options;
+    const { client, maxParallel } = this.options;
     while (!this.stopped) {
       if (this.workers.size >= maxParallel) {
         await new Promise<void>((resolve) => (this.slotFreed = resolve));
         continue;
       }
       try {
-        const lease = await client.claim(runnerId, this.timings.claimWaitMs, this.abort.signal);
+        const lease = await client.claim(this.timings.claimWaitMs, this.abort.signal);
         if (lease && !this.stopped) this.startWorker(lease);
       } catch (error) {
         if (this.stopped) return;
+        if (error instanceof RunnerReplacedError) return this.options.onReplaced?.(error.message);
         this.options.onError?.(error);
         await sleep(this.timings.retryMs);
       }
@@ -151,6 +160,7 @@ export class Runner {
         }
       } catch (error) {
         if (this.stopped) return;
+        if (error instanceof RunnerReplacedError) return this.options.onReplaced?.(error.message);
         this.options.onError?.(error);
         await sleep(this.timings.retryMs);
       }
@@ -265,8 +275,9 @@ class ForkWorker {
       engineRun.onEvent((event) => this.report(() => this.onEvent(event)));
       await this.inputLoop();
     } catch (error) {
-      if (error instanceof StaleLeaseError) this.onReportError(error);
-      else if (!this.engineRun && (this.stopping || this.closing)) await this.letGoUnstarted();
+      if (error instanceof StaleLeaseError || error instanceof RunnerReplacedError) {
+        this.onReportError(error);
+      } else if (!this.engineRun && (this.stopping || this.closing)) await this.letGoUnstarted();
       else await this.failAndStop(error instanceof Error ? error.message : String(error));
     } finally {
       if (this.heartbeat) clearInterval(this.heartbeat);
@@ -276,6 +287,11 @@ class ForkWorker {
       this.releaseMemory?.();
       await this.reports;
     }
+  }
+
+  kill() {
+    this.abort.abort();
+    this.engineRun?.stop({ immediately: true });
   }
 
   async close() {
@@ -553,9 +569,11 @@ class ForkWorker {
     this.reports = this.reports.then(work).catch((error: unknown) => this.onReportError(error));
   }
 
-  // Another runner holds the fork now: stop at once and report nothing more.
+  // Another runner holds the fork, or works for the backend, now: stop at once and report nothing
+  // more.
   private onReportError(error: unknown) {
-    if (error instanceof StaleLeaseError) {
+    if (error instanceof RunnerReplacedError) this.options.onReplaced?.(error.message);
+    if (error instanceof StaleLeaseError || error instanceof RunnerReplacedError) {
       this.finished = true;
       this.abort.abort();
       this.engineRun?.stop({ immediately: true });

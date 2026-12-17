@@ -93,14 +93,19 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
   const { diskGuard, memoryGate, credentials = [] } = extras;
   const context = createTestApp();
   const conversation = seedConversation(context.store);
-  const client = new RunnerClient('http://127.0.0.1:4999', testMachineToken, async (url, init) =>
-    context.app.request(url, {
-      ...init,
-      headers: { ...Object.fromEntries(new Headers(init.headers)), host: '127.0.0.1:4999' },
-    }),
+  const client = new RunnerClient(
+    'http://127.0.0.1:4999',
+    testMachineToken,
+    'runner-test',
+    async (url, init) =>
+      context.app.request(url, {
+        ...init,
+        headers: { ...Object.fromEntries(new Headers(init.headers)), host: '127.0.0.1:4999' },
+      }),
   );
   const { engine, runs: engineRuns, prompts, calls: engineCalls } = fakeEngine();
   const errors: unknown[] = [];
+  const replaced: string[] = [];
   const makeRunner = () =>
     new Runner({
       client,
@@ -113,11 +118,11 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
       },
       diskGuard,
       memoryGate,
-      runnerId: 'runner-test',
       toolsUrl: 'http://host.docker.internal:4999/api/tools/mcp',
       maxParallel: 2,
       timings: { claimWaitMs: 50, inputWaitMs: 20, heartbeatMs: 1_000, ...timings },
       onError: (error) => errors.push(error),
+      onReplaced: (reason) => replaced.push(reason),
     });
   const runner = makeRunner();
   const messages = () => context.store.readFork(conversation.mainForkId).messages;
@@ -131,6 +136,7 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
     engineCalls,
     prompts,
     errors,
+    replaced,
     messages,
   };
 }
@@ -138,6 +144,43 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
 const sessionId = '11111111-2222-3333-4444-555555555555';
 
 describe('the runner', () => {
+  it('works for the daemon that started it', async () => {
+    const { runner, runs, engineRuns, store, explorationId, mainForkId, replaced } = setup();
+    runs.expectRunner('runner-test');
+    runner.start();
+    store.submit(explorationId, mainForkId, 'What about Redis?');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    expect(replaced).toEqual([]);
+    await runner.stop();
+  });
+
+  it('claims nothing once the daemon started another runner, and is told to stop', async () => {
+    const { runner, runs, engineRuns, store, explorationId, mainForkId, replaced, errors } =
+      setup();
+    runs.expectRunner('runner-newer');
+    runner.start();
+    store.submit(explorationId, mainForkId, 'What about Redis?');
+    await until(() => replaced.length > 0);
+    expect(replaced[0]).toBe('Another runner works for this daemon now.');
+    expect(engineRuns).toEqual([]);
+    expect(runs.claimable().map((fork) => fork.forkId)).toEqual([mainForkId]);
+    expect(errors).toEqual([]);
+    await runner.stop();
+  });
+
+  it('ends its engine when another runner replaces it mid-turn', async () => {
+    const { runner, runs, engineRuns, store, explorationId, mainForkId, replaced } = setup({
+      heartbeatMs: 20,
+    });
+    runner.start();
+    store.submit(explorationId, mainForkId, 'What about Redis?');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    runs.expectRunner('runner-newer');
+    await until(() => engineRuns[0]!.stopped);
+    expect(replaced.length).toBeGreaterThan(0);
+    await runner.stop();
+  });
+
   it('starts an engine with the fork history, posts its answer and its activity', async () => {
     const { runner, engineRuns, store, explorationId, mainForkId, messages, errors } = setup();
     runner.start();

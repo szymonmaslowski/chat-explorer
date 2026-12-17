@@ -5,6 +5,8 @@ import type {
   RunnerCapabilities,
 } from '@chat-explorer/shared/types.js';
 import {
+  runnerIdHeader,
+  runnerReplacedError,
   type Lease,
   type RunContext,
   type RunInput,
@@ -14,6 +16,9 @@ import {
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export class StaleLeaseError extends Error {}
+
+// The backend works with another runner now, so this one has to stop.
+export class RunnerReplacedError extends Error {}
 
 export class RunnerApiError extends Error {
   constructor(
@@ -29,13 +34,14 @@ export class RunnerClient {
   constructor(
     private readonly baseUrl: string,
     private readonly machineToken: string,
+    private readonly runnerId: string,
     private readonly fetch: Fetch = globalThis.fetch,
   ) {}
 
-  async claim(runnerId: string, waitMs: number, signal?: AbortSignal) {
+  async claim(waitMs: number, signal?: AbortSignal) {
     const { lease } = await this.post<{ lease: Lease | null }>(
       '/api/runner/claim',
-      { runnerId, waitMs },
+      { runnerId: this.runnerId, waitMs },
       signal,
     );
     return lease;
@@ -143,6 +149,7 @@ export class RunnerClient {
       headers: {
         'content-type': 'application/json',
         authorization: `Bearer ${this.machineToken}`,
+        [runnerIdHeader]: this.runnerId,
       },
       body: JSON.stringify(body),
       signal,
@@ -150,6 +157,7 @@ export class RunnerClient {
     const payload = (await response.json()) as { error?: string; message?: string };
     if (response.ok) return payload as Result;
     if (payload.error === 'stale_lease') throw new StaleLeaseError(payload.message);
+    if (payload.error === runnerReplacedError) throw new RunnerReplacedError(payload.message);
     throw new RunnerApiError(
       response.status,
       payload.message ?? `Request failed: ${response.status}`,
