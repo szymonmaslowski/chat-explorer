@@ -152,7 +152,8 @@ export class RequestStore {
   private isAutonomous(fork: Fork, action: RequestAction) {
     const area = autonomousAreaOf(action);
     if (!area || !fork.autonomous.includes(area)) return false;
-    if (area !== 'forks') return true;
+    // Only new forks have the cap: archiving and restoring can be undone, so they have none.
+    if (action.kind !== 'fork') return true;
     const cap = this.capabilities()?.autonomousForksPerHour ?? defaultAutonomousForksPerHour;
     return this.autonomousForksSince(fork.explorationId, this.now() - hourMs) < cap;
   }

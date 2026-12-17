@@ -355,6 +355,22 @@ describe('the autonomous setting', () => {
     expect(requests.request(mainForkId, 'fork', forkAction()).status).toBe('waiting for approval');
   });
 
+  it('archives and restores past the cap, which counts new forks only', () => {
+    const { store, requests, mainForkId, answer } = setup({
+      ...capabilities,
+      autonomousForksPerHour: 1,
+    });
+    const child = store.forkAtAnswer(answer.id);
+    store.setForkAutonomous(mainForkId, ['forks']);
+    expect(requests.request(mainForkId, 'fork', forkAction()).status).toBe('done');
+    const archive = (archived: boolean) =>
+      requests.request(mainForkId, 'fork', { kind: 'fork_archive', forkId: child.id, archived })
+        .status;
+    expect([archive(true), archive(false), archive(true)]).toEqual(['done', 'done', 'done']);
+    expect(store.fork(child.id).archivedAt).not.toBeNull();
+    expect(requests.request(mainForkId, 'fork', forkAction()).status).toBe('waiting for approval');
+  });
+
   it('is only for the main fork to coordinate', () => {
     const { store, mainForkId, answer } = setup();
     const child = store.forkAtAnswer(answer.id);
