@@ -1160,6 +1160,50 @@ export class ChatStore {
     );
   }
 
+  // The fork that drafted a comment may rewrite it until the user sends it. Whoever writes last
+  // wins, as with other edits that meet: a user who saves afterwards keeps their own text.
+  editDraftedComment(
+    fromForkId: string,
+    commentId: string,
+    input: { forkId: string; messageId?: string; body: string },
+  ) {
+    const from = this.requireForkRow(fromForkId);
+    const row = this.db.get<CommentRow>(
+      'SELECT * FROM comments WHERE id = ? AND exploration_id = ?',
+      commentId,
+      from.exploration_id,
+    );
+    if (!row) throw new StoreError('not_found', `Comment ${commentId} does not exist.`);
+    if (row.drafted_by_fork_id !== fromForkId) {
+      throw new StoreError('invalid', `Comment ${commentId} was not drafted by this fork.`);
+    }
+    if (row.view_fork_id !== input.forkId) {
+      throw new StoreError('invalid', `Comment ${commentId} is in fork ${row.view_fork_id}.`);
+    }
+    if (row.status !== 'draft') {
+      throw new StoreError(
+        'already_sent',
+        `The user has already sent comment ${commentId}. Draft a new comment instead.`,
+      );
+    }
+    const body = input.body.trim();
+    if (!body) throw new StoreError('invalid', 'A comment body cannot be empty.');
+    const messageId = input.messageId ?? row.message_id;
+    if (messageId !== row.message_id) {
+      this.requireShownIn(this.requireWritableFork(input.forkId, from.exploration_id), messageId);
+    }
+    this.db.run(
+      'UPDATE comments SET body = ?, message_id = ?, updated_at = ? WHERE id = ?',
+      body,
+      messageId,
+      this.now(),
+      commentId,
+    );
+    const comment = toComment(this.requireCommentRow(commentId));
+    this.publish([[row.exploration_id, { type: 'comment.updated', comment }]]);
+    return comment;
+  }
+
   private insertComment(
     id: string,
     explorationId: string,

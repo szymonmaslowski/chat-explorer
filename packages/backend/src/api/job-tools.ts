@@ -121,7 +121,7 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
       'draft_comment',
       {
         description:
-          "Draft a comment in another fork of this chat, for the user to read, edit and send there. You can't send it: it stays a draft until the user does. Use it when something you found belongs in another fork's conversation. It returns the comment id: the page shows it on the comment, and the comment's [c:<commentId>] tag carries the same id once the user sends it.",
+          "Draft a comment in another fork of this chat, for the user to read, edit and send there. You can't send it: it stays a draft until the user does. Use it when something you found belongs in another fork's conversation. It returns the comment id: the page shows it on the comment, and the comment's [c:<commentId>] tag carries the same id once the user sends it. To correct a draft you made, pass its commentId: that replaces its text, and its message when you give messageId, rather than adding a second draft. The user may have edited it too: your text replaces theirs, so correct only what needs it. It is refused once the user has sent the comment; then draft a new one.",
         inputSchema: {
           forkId: z.string(),
           text: z.string().min(1),
@@ -129,6 +129,10 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
             .string()
             .optional()
             .describe("The message it comments on; the fork's newest one by default"),
+          commentId: z
+            .string()
+            .optional()
+            .describe('A draft you made earlier, to replace its text instead of drafting anew'),
         },
       },
       tool(
@@ -136,13 +140,18 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
           forkId,
           text,
           messageId,
+          commentId,
         }: {
           forkId: string;
           text: string;
           messageId?: string | undefined;
+          commentId?: string | undefined;
         }) => {
           sameChat(job, store.forkExplorationId(forkId), `Fork ${forkId}`);
-          const comment = store.draftComment(job.forkId, { forkId, messageId, body: text });
+          const input = { forkId, messageId, body: text };
+          const comment = commentId
+            ? store.editDraftedComment(job.forkId, commentId, input)
+            : store.draftComment(job.forkId, input);
           return { commentId: comment.id, forkId, messageId: comment.messageId };
         },
       ),

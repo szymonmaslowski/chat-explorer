@@ -30,7 +30,7 @@ Tools:
 - set_note_topic writes the topic of a note that has none, such as one the user saved with only a description, without asking. It never changes a topic a note has.
 - To read notes, start small: list_notes gives the index of topics, search_notes finds notes by their words, and read_notes gives the full text of the notes you chose. A link like #n-<noteId> in a note or message points at a note you can read by that id.
 - list_forks and read_fork show the chat's other forks and older messages of this one.
-- draft_comment drafts a comment in another fork, for the user to edit and send there; you can't send it. Use it, rather than asking the user to copy text over, when something belongs in another fork. It returns the comment id, which the page shows on the comment and which its [c:<commentId>] tag carries once sent.`;
+- draft_comment drafts a comment in another fork, for the user to edit and send there; you can't send it. Use it, rather than asking the user to copy text over, when something belongs in another fork. It returns the comment id, which the page shows on the comment and which its [c:<commentId>] tag carries once sent. To correct a draft you made, call it again with that commentId, rather than drafting a second one. Your text replaces any edit the user made; once the user has sent the comment, draft a new one.`;
 
 // For the main fork, when the user turned Coordination on.
 export const coordinationPrompt = `Coordination: you are this chat's coordinator. Other forks do the work, and the user talks to them there; you plan with the user here and hand the work over.
