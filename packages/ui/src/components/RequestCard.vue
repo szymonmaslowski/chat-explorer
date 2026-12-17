@@ -195,6 +195,10 @@ function title(action: RequestAction) {
 
 const shown = (item: RequestItem) => item.final ?? drafts.get(item.id) ?? item.original;
 
+// Kinds the editor has no fields for: their items get no details toggle.
+const notEditable: RequestAction['kind'][] = ['fork_archive', 'note_deletion', 'board'];
+const editable = (item: RequestItem) => !notEditable.includes(item.original.kind);
+
 function resultLink(item: RequestItem) {
   if (item.outcome !== 'done' || !item.resultId) return null;
   const action = shown(item);
@@ -296,7 +300,7 @@ async function decide(decision: 'approve' | 'reject') {
           </span>
           <span v-if="waiting && editedNow(item).length > 0" class="edited">edited</span>
           <button
-            v-if="waiting"
+            v-if="waiting && editable(item)"
             type="button"
             class="expand"
             :aria-expanded="open.has(item.id)"

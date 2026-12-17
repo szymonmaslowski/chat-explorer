@@ -420,6 +420,8 @@ describe("the card's allow checkboxes", () => {
     expect(archive!.text()).toMatch(/^Archive fork/);
     expect(archive!.find('.ref-title').text()).toBe('The known fork');
     expect(restore!.text()).toMatch(/^Restore fork/);
+    // Nothing to edit, so no details toggle.
+    expect(wrapper.find('[aria-label="Show and edit the details"]').exists()).toBe(false);
     expect(labels(wrapper)).toEqual([
       "Allow fork creation and archiving without asking in this fork  (new forks up to the runner's limit per hour)",
     ]);
