@@ -15,7 +15,12 @@ import { RunnerClient } from './client.js';
 import { egressContainer, ensureEgress, toolsHost } from './egress.js';
 import { refreshTokenFiles, removeLeftoverCredentials } from './credential-files.js';
 import { GitHubAppTokens } from './github-app.js';
-import { codingMemory, codingNeedsBytes, MemoryGate } from './memory-gate.js';
+import {
+  codingMemory,
+  codingNeedsBytes,
+  MemoryGate,
+  parallelMemoryWarning,
+} from './memory-gate.js';
 import { Runner } from './runner.js';
 import { runtime } from './container-runtime.js';
 import { readRunnerConfig, type RunnerConfig } from './runner-config.js';
@@ -98,7 +103,8 @@ export async function startRunner(options: StartRunnerOptions) {
     ? { ...configured, coding: { ...configured.coding, enabled: false } }
     : configured;
   // Sized once: Docker Desktop's memory changes only with a restart of its VM.
-  const sizing = codingMemory(config.coding.memory, await runtime.memoryBytes());
+  const engineMemoryBytes = await runtime.memoryBytes();
+  const sizing = codingMemory(config.coding.memory, engineMemoryBytes, options.maxParallel);
   const codingLimits = { ...config.coding, memory: sizing.memory };
   const client = new RunnerClient(options.baseUrl, options.machineToken);
   const capabilities = capabilitiesReport(configured, sizing, codingOff ?? sizing.refusal);
@@ -176,5 +182,12 @@ export async function startRunner(options: StartRunnerOptions) {
     ? `allowed, but ${sizing.refusal}`
     : `allowed (up to ${sizing.memory} memory each, started while Docker has memory free; ${config.coding.processes} processes, ${config.coding.cpus ?? 'all'} CPUs)`;
   options.log(`Runner started with ${image}, coding ${config.coding.enabled ? coding : 'off'}.`);
+  const memoryWarning = parallelMemoryWarning({
+    coding: config.coding.enabled,
+    sizing,
+    engineMemoryBytes,
+    maxParallel: options.maxParallel,
+  });
+  if (memoryWarning) options.log(memoryWarning);
   return runner;
 }

@@ -8,6 +8,14 @@ export const memoryReserveBytes = 1.5 * gibibyte;
 // What a new coding container needs free to start. A smaller cap would fail at its first install.
 export const codingStartBytes = gibibyte;
 export const codingNeedsBytes = memoryReserveBytes + codingStartBytes;
+// The least a coding container gets by default, and about twice what this repository's install,
+// build and tests took at their peak in one, measured at 1.8 GB.
+const defaultCodingCapBytes = 4 * gibibyte;
+// What one coding fork building or testing is counted as taking, from the same measurement.
+export const codingBusyBytes = 2 * gibibyte;
+// What the engine's VM keeps for its own kernel out of the memory it is set to: 24 GB shows as
+// 23.4 GB inside it.
+const engineOwnUseBytes = gibibyte;
 
 const bytesOf = (memory: string) =>
   Number(memory.slice(0, -1)) * (memory.endsWith('g') ? gibibyte : mebibyte);
@@ -20,16 +28,22 @@ export interface CodingMemory {
   refusal: string | null;
 }
 
-// Each coding container's memory cap: the one the runner's config sets, or else all Docker can
-// spare, so a single fork can still run a big build.
-export function codingMemory(configured: string | undefined, dockerBytes: number | null) {
-  if (dockerBytes === null) return { memory: configured ?? '4g', refusal: null };
-  const spare = dockerBytes - memoryReserveBytes;
+// Each coding container's memory cap: the one the runner's config sets, or else twice an even
+// share of what the engine can spare, at least 4 GB and at most all of it. With many forks, one
+// runaway build then fails in its own container before it starves the rest. Only with
+// maxParallel 1 does a fork get all the engine can spare; a bigger build needs coding.memory.
+export function codingMemory(
+  configured: string | undefined,
+  engineMemoryBytes: number | null,
+  maxParallel: number,
+) {
+  if (engineMemoryBytes === null) return { memory: configured ?? '4g', refusal: null };
+  const spare = engineMemoryBytes - memoryReserveBytes;
   const giveMore = "give Docker more memory in Docker Desktop's settings, then restart the daemon";
   if (spare < codingStartBytes) {
     return {
       memory: configured ?? '1g',
-      refusal: `Docker has ${shown(dockerBytes)} of memory, too little for a coding fork next to the chat forks. To code, ${giveMore}.`,
+      refusal: `Docker has ${shown(engineMemoryBytes)} of memory, too little for a coding fork next to the chat forks. To code, ${giveMore}.`,
     };
   }
   if (configured && bytesOf(configured) > spare) {
@@ -38,7 +52,33 @@ export function codingMemory(configured: string | undefined, dockerBytes: number
       refusal: `coding.memory in the runner's config is ${configured}, more than the ${shown(spare)} Docker can spare for coding. Lower it, or ${giveMore}.`,
     };
   }
-  return { memory: configured ?? `${Math.floor(spare / mebibyte)}m`, refusal: null };
+  const cap = Math.min(spare, Math.max(defaultCodingCapBytes, (2 * spare) / maxParallel));
+  return { memory: configured ?? `${Math.floor(cap / mebibyte)}m`, refusal: null };
+}
+
+export interface ParallelMemory {
+  // Whether this runner runs coding forks at all.
+  coding: boolean;
+  sizing: CodingMemory;
+  // All the memory containers share, as the engine reports it, or null when unknown.
+  engineMemoryBytes: number | null;
+  maxParallel: number;
+}
+
+// A warning when the engine's memory fits fewer coding forks building at once than the runner may
+// run, or null. Not a refusal: forks mostly wait for the model, and the rest wait for memory.
+export function parallelMemoryWarning(memory: ParallelMemory) {
+  const { coding, sizing, engineMemoryBytes, maxParallel } = memory;
+  if (!coding || sizing.refusal || engineMemoryBytes === null || maxParallel < 2) return null;
+  const busyForks = Math.floor((engineMemoryBytes - memoryReserveBytes) / codingBusyBytes);
+  if (busyForks >= maxParallel) return null;
+  // The engine's VM reports less than its setting, its kernel's share, so the advice adds room for
+  // that and rounds up to a whole GB, as Docker Desktop's setting takes it: following it must
+  // silence this warning.
+  const neededGigabytes = Math.ceil(
+    (memoryReserveBytes + maxParallel * codingBusyBytes + engineOwnUseBytes) / gibibyte,
+  );
+  return `Docker has ${shown(engineMemoryBytes)} of memory: about ${Math.max(busyForks, 1)} coding forks can build or test at once, fewer than maxParallel (${maxParallel}), so the others wait for memory. For ${maxParallel}, give Docker ${neededGigabytes} GB in Docker Desktop's settings, then restart the daemon.`;
 }
 
 // Why a new coding container can't start now, or null when it can.

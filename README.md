@@ -140,12 +140,15 @@ chat-explorer dictation install|uninstall   download or delete the Whisper model
 
 `~/.chat-explorer/config.json` is read when the daemon starts. Every key is optional:
 
-| Key            | Default    |                                                          |
-| -------------- | ---------- | -------------------------------------------------------- |
-| `publicUrl`    | `null`     | Address the phone uses, e.g. a Tailscale Serve address   |
-| `defaultModel` | `"sonnet"` | Model for new explorations (`"sonnet"` or `"opus"`)      |
-| `dictation`    | see below  | `{ "model": "large-v3-turbo-q5_0", "language": "auto" }` |
-| `speech`       | see below  | `{ "engine": "chatterbox", "cacheMegabytes": 1024 }`     |
+| Key            | Default    |                                                             |
+| -------------- | ---------- | ----------------------------------------------------------- |
+| `publicUrl`    | `null`     | Address the phone uses, e.g. a Tailscale Serve address      |
+| `defaultModel` | `"sonnet"` | Model for new explorations (`"sonnet"` or `"opus"`)         |
+| `dictation`    | see below  | `{ "model": "large-v3-turbo-q5_0", "language": "auto" }`    |
+| `speech`       | see below  | `{ "engine": "chatterbox", "cacheMegabytes": 1024 }`        |
+| `runner`       | see below  | `{ "enabled": false, "maxParallel": 5, "idleMinutes": 10 }` |
+
+`runner.maxParallel` is how many forks the runner answers at once, each in its own container. A fork keeps its container, and its place in that count, for `runner.idleMinutes` after its last answer, so its next message starts at once. See [Running many forks](#running-many-forks).
 
 ### Coding forks
 
@@ -171,7 +174,7 @@ Restart the daemon after changing the file, so the runner reads it again.
 
 **The daemon's ports.** Containers never reach the daemon's main port, where the page and every action live. They reach only a second listener, on the tools port (`CHAT_EXPLORER_TOOLS_PORT`, by default the main port + 1, so `4518`), which serves Claude's chat tools and nothing else. Each tool call there needs a token of the running job. The egress proxy forwards only those tool paths to it and refuses the main port, even when a fork's settings list it. Both ports listen on `127.0.0.1` only. A container already running when you update keeps the old address until it restarts.
 
-**Memory.** A coding container starts while Docker has memory free for it: the runner reads the free memory in Docker's VM (`MemAvailable`, which counts file cache the kernel can drop as free) and starts the container if 2.5 GB would be free, 1.5 GB kept for the egress proxy and chat forks plus 1 GB for the new container to start. A container started in the last minute counts as using that 1 GB, since the reading may not show it yet. The caps aren't added up: a fork writing code uses a few hundred megabytes, and only commands like installs, builds and test runs grow it. So several coding forks can run at once, each with a cap of `memory` (without it, all Docker can spare, so one fork can still run a big build). A coding fork with no room waits, shown as waiting for memory, and the runner checks again every 10 seconds and whenever a coding fork lets its container go; the page says so above the reply box before you send. If forks grow at once and Docker runs out, its kernel ends the biggest process in a coding container, usually the command that grew, never the proxy or a chat fork. To fit more, give Docker more memory in Docker Desktop's settings and restart the daemon.
+**Memory.** A coding container starts while Docker has memory free for it: the runner reads the free memory in Docker's VM (`MemAvailable`, which counts file cache the kernel can drop as free) and starts the container if 2.5 GB would be free, 1.5 GB kept for the egress proxy and chat forks plus 1 GB for the new container to start. A container started in the last minute counts as using that 1 GB, since the reading may not show it yet. The caps aren't added up: a fork writing code uses a few hundred megabytes, and only commands like installs, builds and test runs grow it. So several coding forks can run at once, each with a cap of `memory`. Without it, the cap is twice an even share of what Docker can spare among `runner.maxParallel` forks, at least 4 GB and at most all of it. Only with `runner.maxParallel` 1 does a fork get all Docker can spare; with the default of 5 and 8 GB, each gets 4 GB, even when it runs alone. For a bigger build, set `memory`, such as `"6g"`. A coding fork with no room waits, shown as waiting for memory, and the runner checks again every 10 seconds and whenever a coding fork lets its container go; the page says so above the reply box before you send. If forks grow at once and Docker runs out, its kernel ends the biggest process in a coding container, usually the command that grew, never the proxy or a chat fork. To fit more, give Docker more memory in Docker Desktop's settings and restart the daemon.
 
 **Network.** A container reaches the outside only through the egress proxy, over HTTPS, to the hosts its fork allows. Under the coding switch, tick the package registries the fork needs, each on its own (npm, PyPI, Rust's crates.io with rustup, Go modules), or list other hosts as `name:port`, one per line. A change applies to the next connection, without a new container. Addresses on your own network are refused even when a name on the list points there. Each fork's allowed and denied connections are logged in `~/.chat-explorer/runner/egress/logs/<fork>.log`.
 
@@ -223,6 +226,40 @@ To let forks push branches and open pull requests on GitHub, follow [docs/runner
 **Local backend only.** Coding forks run only when the backend is on this machine: its address must be loopback, and `localBackend` in the runner's config must not be `false`. A backend elsewhere needs enrolled devices first. The runner also refuses a config file other users could change.
 
 The plan is in the note _Coding forks: build brief_.
+
+### Running many forks
+
+The runner answers up to `runner.maxParallel` forks at once (5 by default). To run more, raise it in `~/.chat-explorer/config.json` and give Docker the memory for it.
+
+**How much memory.** What a fork uses depends on what it does, measured on this repository:
+
+| A fork that is                                                    | Uses          |
+| ----------------------------------------------------------------- | ------------- |
+| waiting, or chatting                                              | 150 to 200 MB |
+| running `pnpm install`, `pnpm build`, `pnpm typecheck` or the e2e | up to 1.2 GB  |
+| running `pnpm test` (unit tests of every package at once)         | up to 1.9 GB  |
+
+Docker needs about **1.5 GB for the proxy and chat forks, plus 2 GB for each coding fork you expect to build or test at the same time, plus 1 GB its VM keeps for itself** (24 GB set in Docker Desktop shows as 23.4 GB to the runner). They rarely all do: most of a fork's time goes to waiting for the model. For 10 forks, that's 22.5 GB: 24 GB in Docker Desktop lets all ten run their tests at once. With 8 GB, three can, and the others wait for memory (the page says so) until one finishes. Leave macOS enough for itself and your apps: on a 64 GB Mac, 24 GB for Docker is comfortable.
+
+**Cap each coding fork.** A runaway build should fail in its own container, not push Docker to its limit while the others build. Without `coding.memory` in the runner's config, the runner sizes the cap from Docker's memory and `runner.maxParallel` (see [Memory](#coding-forks)): about 4.4 GB each for 10 forks with 24 GB, and 4 GB each with the defaults, even for a fork running alone. Set `coding.memory`, such as `"4g"`, to choose it yourself.
+
+**The runner checks.** When the runner starts with coding on, and Docker's memory fits fewer forks building at once than `runner.maxParallel`, `runner.log` says so, with the memory Docker needs for all of them.
+
+**Free slots sooner.** An idle fork keeps its slot for `runner.idleMinutes`. When every slot is taken, a new message waits until one frees, so with many busy forks a shorter time, such as 3 minutes, helps. The cost is small: a fork that gets a message after its container went starts a new one and resumes the same conversation, but loses what ran in the old container, such as a dev server.
+
+**CPU.** Containers share Docker's CPUs, all of them by default. Ten forks running tests together on 12 cores each run slower, and tests that measure time can fail by timing out. `coding.cpus` caps each container, but doesn't lower how many test workers a tool starts, so it mostly slows each run further. Leave it out unless one fork's build starves the others.
+
+**What needs a restart:**
+
+| Setting                                    | Where                                 | Then                                                                              |
+| ------------------------------------------ | ------------------------------------- | --------------------------------------------------------------------------------- |
+| Docker's memory, swap and CPUs             | Docker Desktop → Settings → Resources | Apply & restart, which ends every running fork container; then restart the daemon |
+| `runner.maxParallel`, `runner.idleMinutes` | `~/.chat-explorer/config.json`        | restart the daemon                                                                |
+| `coding.memory`, `coding.cpus`             | `~/.chat-explorer/runner/config.json` | restart the daemon                                                                |
+
+The runner measures Docker's memory only when it starts, so restart the daemon after changing Docker's too. Restart it when no fork is working: a restart cuts off a running answer, which then resumes.
+
+**The usage limit.** Every fork uses the same Claude account, so ten forks reach its usage limit about twice as fast as five. That limit, more than memory, is often what caps how many forks are worth running at once. A fork that hits it waits, and says until when.
 
 The daemon listens on `127.0.0.1` only and rejects requests from other websites. Requests through `publicUrl` are accepted too, so anyone who can reach that address can start Claude sessions on your Mac. Keep it inside your tailnet (`tailscale serve`, not `tailscale funnel`).
 
