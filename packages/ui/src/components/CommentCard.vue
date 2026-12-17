@@ -9,7 +9,7 @@ import { forkableFrom, isSentMessageComment } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
 import { insertAtCursor } from '../lib/insert-text';
 import { sortedGroups } from '../lib/notes';
-import { armChipInline, chipAt } from '../lib/reference-click';
+import { armChip, chipAt } from '../lib/reference-click';
 import { referenceLookup } from '../lib/reference-lookup';
 import { transferredFiles } from '../lib/transferred-files';
 import { openExploration } from '../stores/exploration';
@@ -130,12 +130,12 @@ function goToAnswer() {
   scrollToAndFlash(card);
 }
 const bodyElement = ref<HTMLElement | null>(null);
-// A comment card has no sections: a chip in its text shows its button right after itself.
+// A comment card has no sections: a chip in its text only shows its own button.
 function armChipOf(event: MouseEvent) {
   const chip = chipAt(event);
   if (!chip) return;
   event.preventDefault();
-  armChipInline(event, chip, router);
+  armChip(event, chip, router);
 }
 const bodyHtml = computed(() =>
   renderComment(props.comment.body, referenceLookup(props.comment.explorationId)),

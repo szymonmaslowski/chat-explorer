@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { renderMarkdown } from '@shared/markdown';
 import type { Note, NoteGroup } from '@shared/types';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useCopied } from '../composables/useCopied';
 import { useMediaQuery } from '../composables/useMediaQuery';
 import { placeUnderRange } from '../lib/action-placement';
 import { blockClipboardText, noteQuote } from '../lib/clipboard';
 import { bringToReadingLine } from '../lib/reading-line';
-import { chipAt, chipTarget, clickedWithKeyboard, type ChipTarget } from '../lib/reference-click';
+import { armChip, armedChip, chipAt, touched } from '../lib/reference-click';
 import { referenceLookup } from '../lib/reference-lookup';
 import {
   blockIndexAt,
@@ -70,14 +70,8 @@ const descriptionElement = ref<HTMLElement | null>(null);
 const blocks = shallowRef<SpokenElement[]>([]);
 const pickedIndex = ref<number | null>(null);
 const pickedPlace = ref({ top: 0, left: 0 });
-// A chip clicked in the description: the buttons of the block that holds it include one that opens
-// what it names.
-const armedChip = ref<(ChipTarget & { element: HTMLAnchorElement }) | null>(null);
-const openChipButton = ref<HTMLButtonElement | null>(null);
-function disarmChip() {
-  armedChip.value?.element.classList.remove('ref-armed');
-  armedChip.value = null;
-}
+// A chip clicked while the note was closed: its block is picked once the note is open.
+const chipToReveal = ref<HTMLAnchorElement | null>(null);
 const coarsePointer = useMediaQuery('(pointer: coarse)');
 const speechSource = computed(() => ({ text: props.note.description }));
 const pickable = computed(() => props.selected && expanded.value && blocks.value.length > 0);
@@ -108,8 +102,8 @@ watch(
 
 watch(pickable, (canPick) => {
   if (!canPick) return pickBlock(null);
-  // A chip clicked while the note was closed opens it, and its block is picked once it is open.
-  const chip = armedChip.value?.element;
+  const chip = chipToReveal.value;
+  chipToReveal.value = null;
   if (chip) pickBlock(blockIndexAt(blocks.value, chip));
 });
 
@@ -126,8 +120,6 @@ watch(
 );
 
 function pickBlock(index: number | null) {
-  if (armedChip.value && blockIndexAt(blocks.value, armedChip.value.element) !== index)
-    disarmChip();
   if (pickedIndex.value !== null)
     blocks.value[pickedIndex.value]?.element.classList.remove('picked');
   pickedIndex.value = index;
@@ -139,7 +131,7 @@ function pickBlock(index: number | null) {
 
 const placeActions = (range: Range, clearHandles: boolean) =>
   placeUnderRange(range, article.value!.getBoundingClientRect(), {
-    buttonCount: (listenable.value ? 2 : 1) + (armedChip.value ? 1 : 0),
+    buttonCount: listenable.value ? 2 : 1,
     coarse: coarsePointer.value,
     clearHandles,
   });
@@ -154,38 +146,20 @@ function pickBlockAt(target: EventTarget | null) {
   return true;
 }
 
-// A click on a chip is a click on the note, and on the block that holds the chip, as any click on
-// them is. It also arms the chip, and only the button this adds opens it. A second click on the
-// armed chip lets it go, with its block.
-async function onChipClick(event: MouseEvent, chip: HTMLAnchorElement) {
+// A touch on a chip is a touch on the note, and on the block that holds the chip, as any touch on
+// them is. The chip also shows its own button, and a second touch on the chip lets go of it, and
+// of the block.
+function onChipClick(event: MouseEvent, chip: HTMLAnchorElement) {
   event.preventDefault();
-  if (window.getSelection()?.toString()) return;
-  const again = armedChip.value?.element === chip;
-  disarmChip();
-  if (again) return pickBlock(null);
-  armedChip.value = { ...chipTarget(chip), element: chip };
-  chip.classList.add('ref-armed');
+  armChip(event, chip, router);
+  // With a mouse the chip was opened, and the note stays as it is.
+  if (!touched(event) || window.getSelection()?.toString()) return;
+  if (armedChip() === null) return pickBlock(null);
   if (pickable.value) pickBlock(blockIndexAt(blocks.value, chip));
-  else emit('toggleSelected');
-  if (clickedWithKeyboard(event)) {
-    await nextTick();
-    openChipButton.value?.focus();
+  else {
+    chipToReveal.value = chip;
+    emit('toggleSelected');
   }
-}
-
-async function openChip() {
-  const target = armedChip.value;
-  if (!target) return;
-  pickBlock(null);
-  await router.push(target.href);
-}
-
-// Escape lets go of an armed chip, and hands the keyboard back to the chip.
-function onEscape(event: KeyboardEvent) {
-  const chip = armedChip.value;
-  if (event.key !== 'Escape' || !chip) return;
-  pickBlock(null);
-  chip.element.focus();
 }
 
 // Ending a text selection inside the note is not a tap on it.
@@ -266,14 +240,8 @@ function onSelectionChange() {
   };
 }
 
-onMounted(() => {
-  document.addEventListener('selectionchange', onSelectionChange);
-  document.addEventListener('keydown', onEscape);
-});
-onBeforeUnmount(() => {
-  document.removeEventListener('selectionchange', onSelectionChange);
-  document.removeEventListener('keydown', onEscape);
-});
+onMounted(() => document.addEventListener('selectionchange', onSelectionChange));
+onBeforeUnmount(() => document.removeEventListener('selectionchange', onSelectionChange));
 
 function createFork(message: string) {
   forking.value = false;
@@ -450,20 +418,6 @@ function changeGroup(groupId: string | null) {
         @click="playActions"
       >
         <MediaIcon :name="actionsPlaying ? 'pause' : 'play'" />
-      </button>
-      <button
-        v-if="armedChip && pickedIndex !== null"
-        ref="openChipButton"
-        type="button"
-        :aria-label="`Open ${armedChip.label}`"
-        :title="`Open ${armedChip.label}`"
-        @pointerdown.prevent
-        @mousedown.prevent
-        @touchstart.prevent
-        @pointerup="onTouchUp($event, openChip)"
-        @click="openChip"
-      >
-        <MediaIcon name="open" />
       </button>
     </div>
   </article>
