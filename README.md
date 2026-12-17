@@ -245,7 +245,7 @@ Docker needs about **1.5 GB for the proxy and chat forks, plus 2 GB for each cod
 
 **The runner checks.** When the runner starts with coding on, and Docker's memory fits fewer forks building at once than `runner.maxParallel`, `runner.log` says so, with the memory Docker needs for all of them.
 
-**Idle forks give way.** An idle fork keeps its container for `runner.idleMinutes`, 5 by default. When every slot is taken and another fork needs an answer, the runner closes the fork idle longest and starts the other in its place, so a new message waits only while every fork is answering. A fork whose container went starts a new one with its next message and resumes the same conversation, but loses what ran in the old container, such as a dev server.
+**Idle forks give way.** An idle fork keeps its container for `runner.idleMinutes`, 5 by default. When every slot is taken and another fork needs an answer, the runner closes the fork idle longest and starts the other in its place, so a new message waits only while no fork is idle: every fork is answering or still starting. A coding fork may then still wait for memory. A fork whose container went starts a new one with its next message and resumes the same conversation, but loses what ran in the old container, such as a dev server.
 
 **CPU.** Containers share Docker's CPUs, all of them by default. Ten forks running tests together on 12 cores each run slower, and tests that measure time can fail by timing out. `coding.cpus` caps each container, but doesn't lower how many test workers a tool starts, so it mostly slows each run further. Leave it out unless one fork's build starves the others.
 
