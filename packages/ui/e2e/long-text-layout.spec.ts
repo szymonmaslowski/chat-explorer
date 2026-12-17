@@ -11,6 +11,8 @@ test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
 
 const unbroken = '='.repeat(160);
 const longUrl = `https://example.com/report/${'Ab3+z/'.repeat(40)}`;
+const tableForkId = 'fork_5mza503wjy';
+const tableCommit = '94b8dc8648ad7eda02163c28b66b9c2c9a71103c';
 const longTitle = `A fork title far too long for a phone ${'with-a-very-long-unbroken-word-'.repeat(4)}`;
 
 // The page keeps the screen's size, and no element runs past the screen's edge unless it is inside
@@ -73,9 +75,11 @@ async function chatWithLongText(request: APIRequestContext) {
       '```',
       `const line = '${'x'.repeat(200)}';`,
       '```',
-      '| Column | Another |',
-      '| --- | --- |',
-      `| ${unbroken} | ${longUrl} |`,
+      [
+        '| Fork | Status | Commit | What |',
+        '| --- | --- | --- | --- |',
+        `| ${tableForkId} | merged | ${tableCommit} | Long text never widens the page |`,
+      ].join('\n'),
     ].join('\n\n'),
   });
   await runner.tool(lease.toolsToken, 'request_fork_settings', {
@@ -108,6 +112,17 @@ test('long text in an answer and in a request card never widens the page', async
   const codeBlock = page.locator('.message.assistant pre');
   expect(await scrollsSideways(codeBlock)).toBe(true);
   await expectInside(codeBlock, page.locator('.message.assistant'));
+  // A wide table scrolls by itself and keeps its ids and commits whole, each on one line.
+  const table = page.locator('.message.assistant table');
+  expect(await scrollsSideways(table)).toBe(true);
+  for (const id of [tableForkId, tableCommit]) {
+    const lines = await table.getByRole('cell', { name: id }).evaluate((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    });
+    expect(lines, id).toBe(1);
+  }
 });
 
 test('a failure shows its details in a code block that scrolls inside the screen', async ({

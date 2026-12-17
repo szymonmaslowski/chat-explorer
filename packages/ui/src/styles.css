@@ -143,6 +143,9 @@ table {
 
 th,
 td {
+  /* Cells hold ids and commits: a word too long for the screen makes the table scroll, rather
+     than breaking inside it. */
+  overflow-wrap: break-word;
   border: 1px solid var(--border);
   padding: 0.25rem 0.6rem;
 }
