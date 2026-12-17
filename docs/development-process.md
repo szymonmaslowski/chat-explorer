@@ -36,7 +36,7 @@ Typecheck and unit tests read the TypeScript sources, so they don't need the bui
 
 CI doesn't cover the runner's Docker security checklist (`pnpm --filter @chat-explorer/runner test:docker`). It expects Docker Desktop, so it runs on the owner's Mac before a deploy.
 
-The read-aloud e2e tests use a silent speech engine, so they run everywhere. macOS speech itself is covered by the backend's "macOS speech" tests, which run only on a Mac.
+The read-aloud e2e tests use a silent speech engine, so they run everywhere, but no e2e test plays real speech. The backend's "macOS speech" tests, which run only on a Mac, check that `say` detects the language and renders audio; nothing checks the speaker and the speech route with `say`.
 
 ## 4. Review and merge
 
