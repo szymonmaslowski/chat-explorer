@@ -17,7 +17,7 @@ import ForkArchiveControl from '../components/ForkArchiveControl.vue';
 import ForkTitleIcons from '../components/ForkTitleIcons.vue';
 import ConversationMessage from '../components/ConversationMessage.vue';
 import QueuedSubmissionCard from '../components/QueuedSubmissionCard.vue';
-import RequestCard from '../components/RequestCard.vue';
+import RequestList from '../components/RequestList.vue';
 import RequestBar from '../components/RequestBar.vue';
 import ReplyBar from '../components/ReplyBar.vue';
 import SubmitReview from '../components/SubmitReview.vue';
@@ -232,6 +232,17 @@ onMounted(() => {
 });
 const onDecided = (request: ActionRequest) =>
   applyEvent(state.value, { type: 'request.updated', request });
+// A card the reader saw waiting stays in full once decided, so the result shows, until they come
+// back to the fork. Cards that arrive decided, as Autonomous ones do, fold at once.
+const seenWaiting = ref(new Set<string>());
+watch(
+  [() => fork.value?.id, () => waitingHere.value.map((request) => request.id)],
+  ([forkId, waitingIds], previous) => {
+    const seen = forkId === previous?.[0] ? seenWaiting.value : new Set<string>();
+    seenWaiting.value = new Set([...seen, ...waitingIds]);
+  },
+  { immediate: true },
+);
 const loadSteps = (group: AttemptGroup) => void loadAttemptActivities(state.value, group.summary);
 const lastAnswer = computed(() => path.value.findLast((message) => message.role === 'assistant'));
 const lastUnread = computed(() => path.value.findLast(isUnread));
@@ -604,10 +615,9 @@ watch(
             :working="isWorking(group)"
             @load="loadSteps(group)"
           />
-          <RequestCard
-            v-for="request in requestsAt.get(message.id) ?? []"
-            :key="request.id"
-            :request="request"
+          <RequestList
+            :requests="requestsAt.get(message.id) ?? noItems"
+            :kept-open="seenWaiting"
             :exploration-id="explorationId"
             :forks="state.forks"
             :note-groups="state.noteGroups"
@@ -653,10 +663,9 @@ watch(
       </div>
 
       <template v-if="!reviewing">
-        <RequestCard
-          v-for="request in requestsAt.get(endOfFork) ?? []"
-          :key="request.id"
-          :request="request"
+        <RequestList
+          :requests="requestsAt.get(endOfFork) ?? noItems"
+          :kept-open="seenWaiting"
           :exploration-id="explorationId"
           :forks="state.forks"
           :note-groups="state.noteGroups"
