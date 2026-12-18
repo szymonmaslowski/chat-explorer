@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runtime } from './container-runtime.js';
 import type { HostPolicy } from './engine.js';
 
@@ -45,10 +46,9 @@ export function writeModelToken(egressPath: string, token: string) {
   writeWhole(join(secrets, 'model-token'), token);
 }
 
-const proxySource = readFileSync(new URL('../proxy/egress-proxy.mjs', import.meta.url), 'utf8');
-const proxyScript = `${proxySource}
-await startEgressProxy(JSON.parse(process.env.EGRESS_OPTIONS));
-`;
+const proxySourceFolder = fileURLToPath(new URL('../proxy', import.meta.url));
+const proxyFiles = ['egress-proxy.mjs', 'start-egress-proxy.mjs'];
+const proxyStartFile = '/egress/proxy/start-egress-proxy.mjs';
 
 const proxyEnvironmentNames = ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy'];
 const passEnvironmentNames = [
@@ -144,6 +144,17 @@ export async function keepEgressRunning(options: EgressOptions) {
   }
 }
 
+// A copy of the proxy's files, made for each start. The container mounts the copy, so a restart
+// of the container, which Docker does by itself, runs the code the runner started it with, not
+// whatever the install folder holds by then. It also keeps every mount under the egress folder.
+function snapshotProxy(egressPath: string) {
+  const folder = join(egressPath, 'proxy');
+  rmSync(folder, { recursive: true, force: true });
+  mkdirSync(folder, { recursive: true });
+  for (const file of proxyFiles) copyFileSync(join(proxySourceFolder, file), join(folder, file));
+  return folder;
+}
+
 async function startEgress(options: EgressOptions) {
   const { image, port, toolsPort, egressPath } = options;
   const folders = egressFolders(egressPath);
@@ -183,13 +194,13 @@ async function startEgress(options: EgressOptions) {
       `${folders.secrets}:/egress/secrets:ro`,
       '--volume',
       `${folders.logs}:/egress/logs`,
+      '--volume',
+      `${snapshotProxy(egressPath)}:/egress/proxy:ro`,
       '--env',
       `EGRESS_OPTIONS=${JSON.stringify(proxyOptions)}`,
       image,
       'node',
-      '--input-type=module',
-      '-e',
-      proxyScript,
+      proxyStartFile,
     ],
     'start the egress proxy',
   );

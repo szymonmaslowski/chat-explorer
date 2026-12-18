@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -29,5 +29,27 @@ describe("containers and the daemon's ports", () => {
     expect(options.blockedHosts).toEqual([daemonHost(4517), daemonGatewayHost(4517)]);
     expect(daemonGatewayHost(4517)).toBe('gateway.docker.internal:4517');
     expect(daemonHost(4517)).toBe('host.docker.internal:4517');
+  });
+
+  it('start the proxy from a mounted file, not a script on the command line', async () => {
+    const calls: string[][] = [];
+    vi.spyOn(runtime, 'command').mockImplementation(async (args) => {
+      calls.push(args);
+      return { code: 0, output: '' };
+    });
+    const egressPath = mkdtempSync(join(tmpdir(), 'chat-explorer-egress-'));
+    await ensureEgress({ image: 'image', port: 4517, toolsPort: 4518, egressPath });
+    const run = calls.find((args) => args[0] === 'run')!;
+    expect(run.slice(run.indexOf('image'))).toEqual([
+      'image',
+      'node',
+      '/egress/proxy/start-egress-proxy.mjs',
+    ]);
+    const mount = run.find((argument) => argument.endsWith(':/egress/proxy:ro'))!;
+    expect(mount.startsWith(join(egressPath, 'proxy'))).toBe(true);
+    expect(readdirSync(join(egressPath, 'proxy')).sort()).toEqual([
+      'egress-proxy.mjs',
+      'start-egress-proxy.mjs',
+    ]);
   });
 });
