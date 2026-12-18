@@ -19,6 +19,7 @@ import type { Fork, RunnerCapabilities } from '@chat-explorer/shared/types.js';
 import { toActionRequest, type ActionRequestRow } from '../db/rows.js';
 import { StoreError } from './errors.js';
 import { newId } from './ids.js';
+import type { EventBus } from './event-bus.js';
 import type { RunStore } from './runs.js';
 import type { ChatStore } from './store.js';
 
@@ -38,7 +39,7 @@ const describeTarget = (target: { kind: 'fork' | 'group'; id: string }) =>
 export interface RequestResult {
   requestId: string;
   itemId: string;
-  status: 'waiting for approval' | 'done' | 'failed';
+  status: 'waiting for approval' | 'done' | 'failed' | 'starts when this turn ends';
   // What a waiting request will create, so later requests can name it.
   forkId?: string;
   groupId?: string;
@@ -51,6 +52,20 @@ export interface RequestResult {
 // nothing in memory between calls, so the main port and the tools port may each have one.
 export const requestStoreFor = (chats: ChatStore, runs: RunStore) =>
   new RequestStore(chats, () => runs.lastCapabilities()?.capabilities ?? null);
+
+// Starts the deferred cards of a fork once its turn ends, on the events its run and messages
+// publish, after the change that published them is done.
+export function runDeferredOnTurnEnd(bus: EventBus, requests: RequestStore) {
+  return bus.subscribe((_explorationId, event) => {
+    const forkId =
+      event.type === 'fork-run.updated'
+        ? event.run.forkId
+        : event.type === 'message.added'
+          ? event.message.forkId
+          : null;
+    if (forkId) queueMicrotask(() => requests.runDeferred(forkId));
+  });
+}
 
 // What Claude asked to do, kept as cards for the user to approve. Approving runs the stored,
 // edited version; Claude has no part in it after asking, and learns the outcome from the card's
@@ -108,7 +123,7 @@ export class RequestStore {
     const now = this.now();
     const request = this.db.transaction(() => {
       const open =
-        promiser?.fork_id === forkId
+        promiser?.fork_id === forkId && promiser.status === 'waiting'
           ? promiser
           : this.db.get<ActionRequestRow>(
               `SELECT * FROM action_requests
@@ -214,11 +229,65 @@ export class RequestStore {
         `SELECT action_requests.* FROM request_promises
          JOIN action_requests ON action_requests.id = request_promises.request_id
          WHERE request_promises.id = ? AND request_promises.exploration_id = ?
-           AND action_requests.status = 'waiting'`,
+           AND (action_requests.status = 'waiting' OR action_requests.deferred = 1)`,
         target.id,
         explorationId,
       ) ?? null
     );
+  }
+
+  // A new fork under the asking fork, at the answer of the turn that asked, while that turn is
+  // still running and hasn't answered: starting it now would miss the answer.
+  private waitsForTurn(row: ActionRequestRow, actions: RequestAction[]) {
+    const underAskingTurn = actions.some(
+      (action) =>
+        action.kind === 'fork' &&
+        (action.parentForkId ?? row.fork_id) === row.fork_id &&
+        !action.baseMessageId,
+    );
+    return underAskingTurn && this.turnUnanswered(row);
+  }
+
+  // The asking fork is still answering, and no answer follows the message its turn answers.
+  private turnUnanswered(row: ActionRequestRow) {
+    const running = this.db.get(
+      `SELECT 1 FROM fork_runs WHERE fork_id = ? AND lease_id IS NOT NULL
+         AND status NOT IN ('idle', 'failed')`,
+      row.fork_id,
+    );
+    return running !== undefined && !this.chats.hasTurnAnswer(row.fork_id, row.after_message_id);
+  }
+
+  // Runs the approved cards whose turn has ended, of one fork or of all. Called when a fork's run
+  // or messages change, when the daemon starts, and now and then in case an event was missed.
+  runDeferred(forkId?: string) {
+    const rows = this.db.all<ActionRequestRow>(
+      `SELECT * FROM action_requests WHERE deferred = 1 AND (? IS NULL OR fork_id = ?)
+       ORDER BY decided_at, rowid`,
+      forkId ?? null,
+      forkId ?? null,
+    );
+    for (const row of rows) {
+      if (this.turnUnanswered(row)) continue;
+      const items = JSON.parse(row.items) as RequestItem[];
+      // Cleared first, so a run that publishes events can't start this card again.
+      this.db.run('UPDATE action_requests SET deferred = 0 WHERE id = ?', row.id);
+      const decided = this.run(
+        row,
+        items.map((item) => ({
+          item,
+          final: item.final ?? item.original,
+          selected: item.outcome !== 'unticked',
+        })),
+      );
+      this.db.run(
+        'UPDATE action_requests SET items = ?, updated_at = ? WHERE id = ?',
+        JSON.stringify(decided),
+        this.now(),
+        row.id,
+      );
+      this.publishUpdate(row.id);
+    }
   }
 
   // A fork or group a request promised and that doesn't exist, while no waiting card will create
@@ -246,7 +315,10 @@ export class RequestStore {
         since,
       )
       .flatMap((row) => JSON.parse(row.items) as RequestItem[])
-      .filter((item) => item.original.kind === 'fork' && item.outcome === 'done').length;
+      .filter(
+        (item) =>
+          item.original.kind === 'fork' && (item.outcome === 'done' || item.outcome === null),
+      ).length;
   }
 
   // Runs at once, logged as a request the autonomous setting decided. Claude hears the outcome in
@@ -277,8 +349,28 @@ export class RequestStore {
       now,
     );
     this.promise(fork.explorationId, id, item);
+    const row = this.requireRow(id);
+    if (this.waitsForTurn(row, [action])) {
+      const now = this.now();
+      this.db.run(
+        `UPDATE action_requests SET items = ?, status = 'approved', decided_by = 'autonomous',
+           decided_at = ?, deferred = 1, reported_at = NULL, updated_at = ? WHERE id = ?`,
+        JSON.stringify([{ ...item, final: action }]),
+        now,
+        now,
+        id,
+      );
+      const saved = this.get(id);
+      this.chats.eventBus.publish(saved.explorationId, { type: 'request.created', request: saved });
+      return {
+        requestId: id,
+        itemId: item.id,
+        status: 'starts when this turn ends' as const,
+        ...(action.kind === 'fork' && { forkId: action.forkId }),
+      };
+    }
     this.lastValue = undefined;
-    const [decided] = this.run(this.requireRow(id), [{ item, final: action, selected: true }]);
+    const [decided] = this.run(row, [{ item, final: action, selected: true }]);
     this.save(id, [decided!], { status: 'approved', decidedBy: 'autonomous', reason: null, now });
     const saved = this.get(id);
     this.chats.eventBus.publish(saved.explorationId, { type: 'request.created', request: saved });
@@ -373,7 +465,9 @@ export class RequestStore {
       if (promiser && promiser.id !== row.id) {
         throw new StoreError(
           'invalid',
-          `Decide request ${promiser.id} first: it creates ${target.id}, which this card works on.`,
+          promiser.deferred === 1
+            ? `${describeTarget(target)} starts when the turn that asked for it ends. Approve this card after that.`
+            : `Decide request ${promiser.id} first: it creates ${target.id}, which this card works on.`,
         );
       }
       if (!promiser && this.neverCreated(row.exploration_id, target)) {
@@ -399,8 +493,23 @@ export class RequestStore {
         );
       }
     }
-    const decided = this.run(row, planned);
-    this.save(row.id, decided, { status: 'approved', decidedBy: 'user', reason: null, now });
+    if (
+      this.waitsForTurn(
+        row,
+        planned.filter((entry) => entry.selected).map((entry) => entry.final),
+      )
+    ) {
+      const approved = planned.map(({ item, final, selected }) => ({
+        ...item,
+        final,
+        ...(!selected && { outcome: 'unticked' as const }),
+      }));
+      this.save(row.id, approved, { status: 'approved', decidedBy: 'user', reason: null, now });
+      this.db.run('UPDATE action_requests SET deferred = 1 WHERE id = ?', row.id);
+    } else {
+      const decided = this.run(row, planned);
+      this.save(row.id, decided, { status: 'approved', decidedBy: 'user', reason: null, now });
+    }
     if (allowed.length > 0) {
       const fork = this.chats.fork(row.fork_id);
       this.chats.setForkAutonomous(fork.id, [...new Set([...fork.autonomous, ...allowed])]);
@@ -418,7 +527,7 @@ export class RequestStore {
   takeOutcomes(forkId: string): string | null {
     const rows = this.db.all<ActionRequestRow>(
       `SELECT * FROM action_requests
-       WHERE fork_id = ? AND status != 'waiting' AND reported_at IS NULL
+       WHERE fork_id = ? AND status != 'waiting' AND deferred = 0 AND reported_at IS NULL
        ORDER BY decided_at, rowid`,
       forkId,
     );
@@ -437,7 +546,7 @@ export class RequestStore {
   markReported(forkId: string) {
     this.db.run(
       `UPDATE action_requests SET reported_at = ?
-       WHERE fork_id = ? AND status != 'waiting' AND reported_at IS NULL`,
+       WHERE fork_id = ? AND status != 'waiting' AND deferred = 0 AND reported_at IS NULL`,
       this.now(),
       forkId,
     );
@@ -841,9 +950,11 @@ export function outcomeText(request: ActionRequest): string {
   const decided =
     request.status === 'waiting'
       ? 'waiting for the user'
-      : request.decidedBy === 'autonomous'
-        ? 'run by the autonomous setting'
-        : `${request.status} by the user`;
+      : request.deferred
+        ? `${request.decidedBy === 'autonomous' ? 'allowed by the autonomous setting' : 'approved by the user'}; it runs when this turn ends, so the new fork starts after your answer`
+        : request.decidedBy === 'autonomous'
+          ? 'run by the autonomous setting'
+          : `${request.status} by the user`;
   const allowed =
     request.allowedAreas.length > 0
       ? `. The user also allowed ${request.allowedAreas.map((area) => allowAreaNames[area]).join(', ')} without asking in this fork from now on`
