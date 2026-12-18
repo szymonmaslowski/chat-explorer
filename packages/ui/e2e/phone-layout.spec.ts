@@ -87,10 +87,10 @@ test('keeps a fork header short, with every action in one menu', async ({
     .locator('.title')
     .evaluate((title) => parseFloat(getComputedStyle(title).lineHeight));
   expect(titleBox.height).toBeLessThan(lineHeight * 2.5);
-  // The chat's settings and the theme stay in the bar above.
-  await expect(header.locator('.bar').getByRole('button', { name: 'Chat settings' })).toBeVisible();
+  // The theme stays in the bar above; the chat's settings are in the menu with the actions.
+  await expect(header.getByRole('button', { name: 'Chat settings' })).toHaveCount(0);
   await expect(header.locator('.bar').getByRole('button', { name: /^Theme/ })).toBeVisible();
-  // All on one line: the links, the state, settings and theme, with no dot between the links.
+  // All on one line: the links, the state and theme, with no dot between the links.
   const homeBox = (await header.getByRole('link', { name: 'Chats' }).boundingBox())!;
   for (const part of [
     header.locator('.bar').getByRole('link', { name: 'Notes' }),
@@ -123,6 +123,7 @@ test('keeps a fork header short, with every action in one menu', async ({
     `Copy ID ${fork.id}`,
     /^Mark (un)?read\s*$/,
     /^Archive fork\s*$/,
+    /^Chat settings\s*$/,
   ]);
   const menuBox = (await menu.boundingBox())!;
   expect(menuBox.x).toBeGreaterThanOrEqual(0);
@@ -492,14 +493,14 @@ test('shows the fork actions menu over the reply box on a short screen', async (
   await page.goto(`/e/${explorationId}/f/${fork.id}`);
   await page.locator('.exploration-header').getByRole('button', { name: 'Fork actions' }).click();
   const last = page.getByRole('menu', { name: 'Fork actions' }).getByRole('menuitem').last();
-  await expect(last).toHaveText(/Archive fork/);
+  await expect(last).toHaveText(/Chat settings/);
   const box = (await last.boundingBox())!;
   const onTop = await page.evaluate(
     ([x, y]) =>
       document.elementFromPoint(x!, y!)?.closest('[role="menuitem"]')?.textContent?.trim(),
     [box.x + box.width / 2, box.y + box.height / 2],
   );
-  expect(onTop).toBe('Archive fork');
+  expect(onTop).toBe('Chat settings');
 });
 
 test('keeps the banner with the unsent count at the top of a long fork', async ({
