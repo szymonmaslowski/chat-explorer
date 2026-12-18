@@ -111,6 +111,7 @@ const kindNames: Record<RequestAction['kind'], [one: string, many: string]> = {
   fork: ['new fork', 'new forks'],
   message: ['message to a fork', 'messages to forks'],
   fork_settings: ['fork settings change', 'fork settings changes'],
+  fork_archive: ['fork archive or restore', 'fork archives or restores'],
   note_group: ['new note group', 'new note groups'],
   notes: ['new note', 'new notes'],
   note_update: ['note update', 'note updates'],
@@ -147,12 +148,13 @@ export function deciderSummary(requests: ActionRequest[]) {
     .map((request) => request.decidedAt)
     .filter((at): at is number => at !== null);
   if (times.length === 0) return by;
-  const first = time(Math.min(...times));
-  const last = time(Math.max(...times));
-  return `${by} · ${first === last ? first : `${first}–${last}`}`;
+  const [first, last] = [Math.min(...times), Math.max(...times)];
+  const sameDay = new Date(first).toDateString() === new Date(last).toDateString();
+  if (sameDay && time(first) === time(last)) return `${by} · ${when(first)}`;
+  return `${by} · ${when(first)}–${sameDay ? time(last) : when(last)}`;
 }
 
-// The outcomes worth seeing without opening a group, with how many requests had each.
+// The outcomes worth seeing without opening a group, with how many items of its cards had each.
 export function problemCounts(requests: ActionRequest[]) {
   const items = requests.flatMap((request) => request.items);
   const count = (outcome: RequestItem['outcome']) =>

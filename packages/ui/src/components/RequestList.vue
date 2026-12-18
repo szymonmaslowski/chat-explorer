@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ActionRequest } from '@shared/requests';
-import type { Fork, Note, NoteGroup } from '@shared/types';
+import type { Fork, MessageHead, Note, NoteGroup } from '@shared/types';
 import { computed } from 'vue';
 import {
   deciderSummary,
@@ -13,7 +13,7 @@ import { openRequestGroups } from '../stores/open-request-groups';
 import RequestCard from './RequestCard.vue';
 
 // The request cards at one spot of the conversation. Handled cards next to each other fold into
-// one row; a card still waiting, or one the reader just decided here, shows in full.
+// one row; a card still waiting, or one the reader saw waiting on this page, shows in full.
 const props = defineProps<{
   requests: readonly ActionRequest[];
   keptOpen: ReadonlySet<string>;
@@ -22,6 +22,8 @@ const props = defineProps<{
   noteGroups: Map<string, NoteGroup>;
   notes: Map<string, Note>;
   credentialNames: string[];
+  messages: Map<string, MessageHead>;
+  bodies: Map<string, string>;
 }>();
 const emit = defineEmits<{ decided: [request: ActionRequest] }>();
 
@@ -29,9 +31,14 @@ const segments = computed(() => requestSegments(props.requests, props.keptOpen))
 
 type Group = Extract<RequestSegment, { kind: 'group' }>;
 const keyOf = (group: Group) => group.requests[0]!.id;
-const isOpen = (group: Group) => openRequestGroups.has(keyOf(group));
-const toggle = (group: Group) =>
-  isOpen(group) ? openRequestGroups.delete(keyOf(group)) : openRequestGroups.add(keyOf(group));
+// Open while any of its cards is in the set: a group can gain a card in front of it, when a card
+// kept in full folds on the next visit, and should stay as the reader left it.
+const isOpen = (group: Group) =>
+  group.requests.some((request) => openRequestGroups.has(request.id));
+function toggle(group: Group) {
+  if (!isOpen(group)) return openRequestGroups.add(keyOf(group));
+  for (const request of group.requests) openRequestGroups.delete(request.id);
+}
 </script>
 
 <template>
@@ -47,6 +54,8 @@ const toggle = (group: Group) =>
       :note-groups="noteGroups"
       :notes="notes"
       :credential-names="credentialNames"
+      :messages="messages"
+      :bodies="bodies"
       @decided="emit('decided', $event)"
     />
     <div v-else class="request-group">
@@ -81,6 +90,8 @@ const toggle = (group: Group) =>
           :note-groups="noteGroups"
           :notes="notes"
           :credential-names="credentialNames"
+          :messages="messages"
+          :bodies="bodies"
           @decided="emit('decided', $event)"
         />
       </div>
