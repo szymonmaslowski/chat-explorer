@@ -92,15 +92,14 @@ watch(editing, (isEditing) => {
   if (!isEditing) expanded.value = false;
   else bodyExpanded.value = false;
 });
+const SCROLL_BACK_MARGIN_PX = 96;
 // Shrinking a long card can leave its top above the sticky header: bring it back into view.
 watch(bodyExpanded, async (isExpanded) => {
   if (isExpanded) return;
   await nextTick();
   if (!card.value) return;
-  const headerBottom =
-    document.querySelector('[data-sticky-header]')?.getBoundingClientRect().bottom ?? 0;
-  const overshoot = headerBottom + 8 - card.value.getBoundingClientRect().top;
-  if (overshoot > 0) window.scrollBy({ top: -overshoot });
+  // The header can be scrolled away too, so measure against the screen's top, not the header.
+  if (card.value.getBoundingClientRect().top < SCROLL_BACK_MARGIN_PX) card.value.scrollIntoView();
 });
 const isDraft = computed(() => props.comment.status === 'draft');
 const router = useRouter();
@@ -513,6 +512,7 @@ function onEditorKeydown(event: KeyboardEvent) {
 
 <style scoped>
 .comment-card {
+  scroll-margin-top: 6rem;
   margin-top: 0.4rem;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -559,14 +559,6 @@ function onEditorKeydown(event: KeyboardEvent) {
   flex: none;
 }
 
-.comment-card.expanded > .actions {
-  position: sticky;
-  bottom: 0;
-  margin-top: auto;
-  padding-top: 0.35rem;
-  background: inherit;
-}
-
 /* Grows into the card's free space, but never shrinks below its rows: a phone keyboard scrolls the
    card rather than squashing the text. */
 .comment-card.expanded > textarea {
@@ -578,13 +570,6 @@ function onEditorKeydown(event: KeyboardEvent) {
   display: block;
   -webkit-line-clamp: unset;
   overflow: visible;
-}
-
-.expanded .body {
-  display: block;
-  -webkit-line-clamp: unset;
-  flex: 1;
-  overflow-y: auto;
 }
 
 .comment-card.fork {

@@ -231,6 +231,38 @@ test('expands a long comment to read it whole, and offers nothing to expand on a
   await expect(card.getByRole('button', { name: 'Expand' })).toHaveCount(0);
 });
 
+test('brings a shrunk long comment back under the header when it was scrolled past', async ({
+  page,
+  request,
+}) => {
+  const explorationId = await answeredChat(request);
+  await page.goto(`/e/${explorationId}`);
+  const longComment = Array.from({ length: 80 }, (_, index) => `Line ${index + 1}`).join('\n');
+  await selectAnswer(page);
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await page.getByPlaceholder('Your comment').fill(longComment);
+  await page.keyboard.press('ControlOrMeta+Enter');
+
+  const card = page.locator('.comment-card.draft');
+  await card.getByRole('button', { name: 'Expand' }).click();
+  await expect(card).toHaveClass(/body-expanded/);
+  // Room below, so the page doesn't clamp the scroll position by itself when the card shrinks.
+  await card.evaluate((element) => {
+    const spacer = document.createElement('div');
+    spacer.style.height = '3000px';
+    element.closest('.main-column')?.append(spacer);
+  });
+  // Read the end of the long text, with the card's top far above the header.
+  await card.getByRole('button', { name: 'Shrink' }).evaluate((button) => {
+    window.scrollBy(0, button.getBoundingClientRect().top - 200);
+  });
+  expect((await card.boundingBox())!.y).toBeLessThan(0);
+
+  await card.getByRole('button', { name: 'Shrink' }).click();
+  await expect(card).not.toHaveClass(/body-expanded/);
+  await expect.poll(async () => (await card.boundingBox())!.y).toBeGreaterThanOrEqual(0);
+});
+
 test('saves the reply box text as a general comment, sent with the next Submit', async ({
   page,
   request,
