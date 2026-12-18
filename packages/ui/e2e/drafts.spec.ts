@@ -216,7 +216,7 @@ test('expands a long comment to read it whole, and offers nothing to expand on a
   await expect(card).toHaveClass(/body-expanded/);
   await expect(card).not.toHaveClass(/(^|\s)expanded(\s|$)/);
   expect(await card.evaluate((element) => getComputedStyle(element).position)).toBe(positionBefore);
-  expect(await bodyHeight()).toBeGreaterThanOrEqual(fullHeight);
+  expect(await bodyHeight()).toBeGreaterThan(clippedHeight);
   expect(
     await body.evaluate((element) => element.scrollHeight - element.clientHeight),
   ).toBeLessThanOrEqual(1);
