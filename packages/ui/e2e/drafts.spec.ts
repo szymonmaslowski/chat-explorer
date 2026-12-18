@@ -210,13 +210,19 @@ test('expands a long comment to read it whole, and offers nothing to expand on a
   const clippedHeight = await bodyHeight();
   expect(clippedHeight).toBeLessThan(fullHeight);
 
-  // Expanded, the card takes the free space and its body scrolls when it is still too long.
+  // Expanded, the card stays in the conversation and grows to its whole text, with no scrollbar.
+  const positionBefore = await card.evaluate((element) => getComputedStyle(element).position);
   await card.getByRole('button', { name: 'Expand' }).click();
-  await expect(card).toHaveClass(/expanded/);
-  expect(await bodyHeight()).toBeGreaterThan(clippedHeight);
-  expect(await body.evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto');
+  await expect(card).toHaveClass(/body-expanded/);
+  await expect(card).not.toHaveClass(/(^|\s)expanded(\s|$)/);
+  expect(await card.evaluate((element) => getComputedStyle(element).position)).toBe(positionBefore);
+  expect(await bodyHeight()).toBeGreaterThanOrEqual(fullHeight);
+  expect(
+    await body.evaluate((element) => element.scrollHeight - element.clientHeight),
+  ).toBeLessThanOrEqual(1);
   await card.getByRole('button', { name: 'Shrink' }).click();
-  await expect(card).not.toHaveClass(/expanded/);
+  await expect(card).not.toHaveClass(/body-expanded/);
+  expect(await bodyHeight()).toBe(clippedHeight);
 
   await card.getByRole('button', { name: 'Edit' }).click();
   await card.locator('textarea').fill('Short');

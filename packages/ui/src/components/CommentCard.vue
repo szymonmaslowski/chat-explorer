@@ -84,10 +84,23 @@ if (editing.value) openEditedFiles();
 const draftBody = ref(props.comment.editBody ?? '');
 const editor = ref<HTMLTextAreaElement | null>(null);
 const insertDictation = (text: string) => insertAtCursor(editor.value, draftBody, text);
+// The editor expands over the free space; a saved card grows in place, in the conversation.
 const expanded = ref(false);
+const bodyExpanded = ref(false);
 const expandedStyle = useExpandedArea(expanded, { coverDock: false, marginPx: 8 });
 watch(editing, (isEditing) => {
   if (!isEditing) expanded.value = false;
+  else bodyExpanded.value = false;
+});
+// Shrinking a long card can leave its top above the sticky header: bring it back into view.
+watch(bodyExpanded, async (isExpanded) => {
+  if (isExpanded) return;
+  await nextTick();
+  if (!card.value) return;
+  const headerBottom =
+    document.querySelector('[data-sticky-header]')?.getBoundingClientRect().bottom ?? 0;
+  const overshoot = headerBottom + 8 - card.value.getBoundingClientRect().top;
+  if (overshoot > 0) window.scrollBy({ top: -overshoot });
 });
 const isDraft = computed(() => props.comment.status === 'draft');
 const router = useRouter();
@@ -143,7 +156,7 @@ const bodyHtml = computed(() =>
 // A body cut short by its line limit offers to expand, so a long comment can be read whole.
 const bodyClipped = ref(false);
 function checkBodyClipped() {
-  if (expanded.value || !bodyElement.value) return;
+  if (bodyExpanded.value || !bodyElement.value) return;
   bodyClipped.value = bodyElement.value.scrollHeight > bodyElement.value.clientHeight + 1;
 }
 watch(
@@ -295,7 +308,12 @@ function onEditorKeydown(event: KeyboardEvent) {
       shownType,
       comment.status,
       joinRole,
-      { expanded, 'picked-to-join': pickedToJoin, 'left-out': isDraft && !comment.selected },
+      {
+        expanded,
+        'body-expanded': bodyExpanded,
+        'picked-to-join': pickedToJoin,
+        'left-out': isDraft && !comment.selected,
+      },
     ]"
     :style="expandedStyle ?? undefined"
   >
@@ -427,7 +445,7 @@ function onEditorKeydown(event: KeyboardEvent) {
         >
           <MediaIcon name="to-answer" />
         </button>
-        <ExpandButton v-if="bodyClipped" v-model="expanded" @click.stop />
+        <ExpandButton v-if="bodyClipped || bodyExpanded" v-model="bodyExpanded" @click.stop />
         <template v-if="isDraft">
           <ListenButton :text="comment.body" />
           <button
@@ -554,6 +572,12 @@ function onEditorKeydown(event: KeyboardEvent) {
 .comment-card.expanded > textarea {
   flex: 1 0 auto;
   resize: none;
+}
+
+.comment-card.body-expanded .body {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
 }
 
 .expanded .body {
