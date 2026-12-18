@@ -40,10 +40,9 @@ describe("a fork's allowed hosts", () => {
     expect(withRustAndGo).not.toContain('registry.npmjs.org:443');
   });
 
-  it('lets the GitHub box allow github.com:443 and nothing else, without repeating a typed entry', () => {
-    expect(networkHosts({ hosts: [], registries: ['github'] })).toEqual(['github.com:443']);
-    expect(networkHosts({ hosts: ['github.com:443'], registries: ['github'] })).toEqual([
-      'github.com:443',
-    ]);
+  it('lets the GitHub box allow the git host and the API, without repeating a typed entry', () => {
+    const both = ['github.com:443', 'api.github.com:443'];
+    expect(networkHosts({ hosts: [], registries: ['github'] })).toEqual(both);
+    expect(networkHosts({ hosts: ['github.com:443'], registries: ['github'] })).toEqual(both);
   });
 });

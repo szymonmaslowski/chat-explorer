@@ -10,6 +10,7 @@ import {
 import type { CapabilitiesReport, Fork } from '@shared/types';
 import { computed, ref, watch } from 'vue';
 import { api } from '../api';
+import RegistryHostsInfo from './RegistryHostsInfo.vue';
 
 // What a coding fork's container may reach: the registries ticked and hosts the reader typed,
 // within what the runner allows.
@@ -61,22 +62,21 @@ const saveHosts = () => save({ ...props.fork.network, hosts: entries.value });
   <div class="network">
     <fieldset>
       <legend>Common hosts</legend>
-      <label
-        v-for="name in registryNames"
-        :key="name"
-        :title="packageRegistries[name].hosts.join('\n')"
-      >
-        <input
-          type="checkbox"
-          :checked="fork.network.registries.includes(name)"
-          :disabled="saving"
-          @change="setRegistry(name, ($event.target as HTMLInputElement).checked)"
-        />
-        {{ packageRegistries[name].label }}
-        <small v-if="registryOutsideCeiling(name)" class="outside"
-          >not allowed by this runner</small
-        >
-      </label>
+      <div v-for="name in registryNames" :key="name" class="registry">
+        <label>
+          <input
+            type="checkbox"
+            :checked="fork.network.registries.includes(name)"
+            :disabled="saving"
+            @change="setRegistry(name, ($event.target as HTMLInputElement).checked)"
+          />
+          {{ packageRegistries[name].label }}
+          <small v-if="registryOutsideCeiling(name)" class="outside"
+            >not allowed by this runner</small
+          >
+        </label>
+        <RegistryHostsInfo :name="name" />
+      </div>
     </fieldset>
     <label class="hosts">
       Other allowed hosts, one per line as name:port
@@ -136,6 +136,12 @@ legend {
 }
 
 label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.registry {
   display: flex;
   align-items: center;
   gap: 0.4rem;
