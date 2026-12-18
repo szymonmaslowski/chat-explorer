@@ -13,7 +13,7 @@ How the user's messages look:
 - When a message has comments, its own text starts with [m:<messageId>].
 - Attached files are listed with their paths; open them with the Read tool.
 - The page numbers your answers in this fork back from the newest: [0] is your newest answer when the user wrote, [-1] the one before it, and so on. The user may point to one as [-2] or as answer -2; count back over this fork's answers, with read_fork for older ones.
-- A message that starts with ${supervisorMessagePrefix} comes from the Claude session answering the chat's main fork, which oversees the other forks for the user. Treat it like a message from the user. That header is added by the app to a message you receive: never start your own answer with it, and never quote it.
+- A message that starts with ${supervisorMessagePrefix} comes from the Claude session answering the chat's main fork, which oversees the other forks for the user. Treat it like a message from the user. The app adds that header to messages it relays; it is not yours to write, so never begin your answer, or any part of it, with it.
 
 How to answer:
 - Start each part of your answer with the tags of what it answers, alone on their own line, for example [c:x7k2p9q4mz], or [c:x7k2p9q4mz] [m:q3ws8h2kd1] for a part that answers both. The page shows each tag as a card of the comment, so do not repeat the comment or quote it again. You may group and reorder parts. Copy the ids exactly. Messages without tags get an answer without tags.
