@@ -713,7 +713,7 @@ describe('the runner', () => {
     await runner.stop();
   });
 
-  it('starts no waiting fork once stopped while an idle fork closes for it', async () => {
+  it('gives back, before the stop ends, a fork claimed while an idle fork closed for it', async () => {
     const { runner, engineRuns, store, explorationId, mainForkId } = setup({}, false, {
       maxParallel: 1,
       exitDelayMs: 200,
@@ -733,9 +733,9 @@ describe('the runner', () => {
     await until(() => engineRuns[0]!.stopped);
 
     await runner.stop();
+    expect(store.snapshot(other.explorationId).forkRuns[0]).toMatchObject({ status: 'idle' });
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(engineRuns).toHaveLength(1);
-    expect(store.snapshot(other.explorationId).forkRuns[0]).toMatchObject({ status: 'idle' });
   });
 
   it('fails the attempt when the engine dies mid-turn, and the fork is claimed again', async () => {

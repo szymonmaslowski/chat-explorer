@@ -55,7 +55,7 @@ When every slot is taken and a fork goes idle, the claim loop wakes and claims a
 2. It closes that fork's engine and waits for its slot to free. The fork is released, and its next message starts a new container that resumes the same session.
 3. It starts the claimed fork in that slot.
 
-If no fork is idle any more, because the idle one got a message in the meantime, or if the runner was stopped while the idle fork closed, the claimed fork is released unanswered. It waits for the next free slot, and its cut-off mark stays.
+If no fork is idle any more, because the idle one got a message in the meantime, or if the runner was stopped while the idle fork closed, the claimed fork is released unanswered. It waits for the next free slot, and its cut-off mark stays. A forced stop (see [Stopping](#stopping)) releases nothing: that lease runs out within 60 s, like the others, and the fork counts one failed attempt and resumes as cut off.
 
 So a message waits only while no fork is idle. A coding fork may then still wait for memory.
 
@@ -136,7 +136,7 @@ sequenceDiagram
 
 1. The daemon's shutdown (`startBackend` in `packages/backend/src/server.ts`) first stops the runner: SIGTERM, then a wait for it to exit.
 2. The runner's clean stop (`Runner.stop`):
-   - It stops claiming, and closes every fork's engine. A fork it claimed while an idle one closed for it is released, not started.
+   - It stops claiming, and closes every fork's engine. A fork it claimed while an idle one closed for it is released, not started, before the stop ends.
    - Closing ends the engine's input, so Claude Code finishes. If its process hasn't exited 5 s later, it is killed, and its container with `docker kill`.
    - Each fork's lease is then given back. A fork that was idle is released. A fork that was mid-turn is reported failed, with "The runner stopped during the answer." That counts as a failed attempt and marks the fork cut off, so the next runner resumes it.
 3. **10 s:** if the clean stop hasn't finished by then, the runner forces it. `Runner.forceStop` kills every engine and its container at once and reports nothing. The runner then exits with 1. The leases run out within 60 s, and the next claim resumes each fork mid-turn as cut off.

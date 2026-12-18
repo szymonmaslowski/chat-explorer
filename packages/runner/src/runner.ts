@@ -93,13 +93,14 @@ export class Runner {
   // Wakes the claim loop when a slot frees or a fork goes idle.
   private wakeClaimLoop: (() => void) | null = null;
   private stopped = false;
+  private claiming: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: RunnerOptions) {
     this.timings = { ...defaultTimings, ...options.timings };
   }
 
   start() {
-    void this.claimLoop();
+    this.claiming = this.claimLoop();
     void this.noteTopicLoop();
   }
 
@@ -108,6 +109,8 @@ export class Runner {
     this.abort.abort();
     this.wake();
     await Promise.all([...this.workers.values()].map(({ worker }) => worker.close()));
+    // A fork claimed while an idle one closed for it is given back before the process exits.
+    await this.claiming;
   }
 
   // For a stop that took too long: every engine ends at once, without waiting for reports.
