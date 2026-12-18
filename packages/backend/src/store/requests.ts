@@ -14,6 +14,9 @@ import {
   type RequestDraft,
   type RequestItem,
   type RequestOrigin,
+  type RequestRead,
+  type RequestStatus,
+  type RequestSummary,
 } from '@chat-explorer/shared/requests.js';
 import type { Fork, RunnerCapabilities } from '@chat-explorer/shared/types.js';
 import { toActionRequest, type ActionRequestRow } from '../db/rows.js';
@@ -80,6 +83,54 @@ export class RequestStore {
         explorationId,
       )
       .map(toActionRequest);
+  }
+
+  // Claude's index of a chat's cards, newest first; forkId keeps it to the cards shown in one fork.
+  summaries(
+    explorationId: string,
+    filter: { status?: RequestStatus | undefined; forkId?: string | undefined; limit: number },
+  ): { requests: RequestSummary[]; more: number } {
+    const matching = this.list(explorationId)
+      .filter((request) => !filter.status || request.status === filter.status)
+      .filter((request) => !filter.forkId || request.forkId === filter.forkId)
+      .reverse();
+    return {
+      requests: matching.slice(0, filter.limit).map((request) => ({
+        id: request.id,
+        forkId: request.forkId,
+        requestedBy: request.requestedBy,
+        status: request.status,
+        decidedBy: request.decidedBy,
+        createdAt: request.createdAt,
+        decidedAt: request.decidedAt,
+        items: request.items.map((item) => ({
+          id: item.id,
+          description: describeAction(item.final ?? item.original),
+          outcome: item.outcome,
+        })),
+      })),
+      more: Math.max(0, matching.length - filter.limit),
+    };
+  }
+
+  // Whole cards for Claude. A card of another chat, or of a fork outside forkId, looks like none.
+  readMany(explorationId: string, requestIds: string[], forkId?: string): RequestRead[] {
+    return requestIds.map((requestId) => {
+      const row = this.db.get<ActionRequestRow>(
+        'SELECT * FROM action_requests WHERE id = ?',
+        requestId,
+      );
+      const request = row ? toActionRequest(row) : null;
+      if (
+        !request ||
+        request.explorationId !== explorationId ||
+        (forkId && request.forkId !== forkId)
+      ) {
+        throw notFound(`Request ${requestId}`);
+      }
+      const { draft: _draft, ...read } = request;
+      return read;
+    });
   }
 
   // Adds an action to the card Claude is filling in this turn, or starts a new card. Nothing runs.

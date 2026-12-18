@@ -90,7 +90,18 @@ export interface ForkMapEntry {
   kind: ForkKind;
   messageCount: number;
   awaitingAnswer: boolean;
+  // Set only on the fork the user archived; the forks below it keep their own state.
+  archived: boolean;
+  // When the fork last got a message, a summary or a settings change. Archiving doesn't count.
+  updatedAt: number;
+  settings: ForkMapSettings;
   run: ForkRun | null;
+}
+
+// What a fork's container may do, and the model it is answered with: null follows the chat's.
+export interface ForkMapSettings extends ForkNetwork {
+  coding: boolean;
+  model: ClaudeModel | null;
 }
 
 export interface ForkRead {

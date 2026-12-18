@@ -8,7 +8,16 @@ import type { Job, RunStore } from '../store/runs.js';
 import type { ChatStore } from '../store/store.js';
 import type { RequestStore } from '../store/requests.js';
 import { noteRequestNote, requestToolDescriptions } from '@chat-explorer/shared/request-tools.js';
-import type { RequestAction } from '@chat-explorer/shared/requests.js';
+import {
+  defaultListRequestsLimit,
+  listRequestsDescription,
+  listRequestsFields,
+  listRequestsLimit,
+  readRequestsLimit,
+  type RequestAction,
+  requestStatuses,
+  type RequestStatus,
+} from '@chat-explorer/shared/requests.js';
 import {
   coordinationActions,
   noteActions,
@@ -112,7 +121,7 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
       'list_forks',
       {
         description:
-          "The chat's fork tree: every fork's id, parent, summary, message count and whether it waits for an answer.",
+          "The chat's fork tree: every fork's id, parent, summary, message count, whether it waits for an answer, whether it is archived, when it last got a message, a summary or a settings change (updatedAt), and its settings: coding, model (null follows the chat's), hosts, registries and credentials.",
         inputSchema: {},
       },
       tool(() => ({ forks: store.forkMap(job.explorationId) })),
@@ -225,6 +234,57 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
           throw new StoreError('not_found', `This fork reads only itself, not fork ${forkId}.`);
         }
         return store.readForkPage(forkId, { limit: limit ?? defaultPageSize, before, maxChars });
+      },
+    ),
+  );
+
+  server.registerTool(
+    'list_requests',
+    {
+      description: aware
+        ? listRequestsDescription
+        : `${listRequestsDescription} This fork sees only its own cards.`,
+      inputSchema: {
+        status: z.enum(requestStatuses).optional().describe(listRequestsFields.status),
+        forkId: z.string().optional().describe(listRequestsFields.forkId),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(listRequestsLimit)
+          .optional()
+          .describe(listRequestsFields.limit),
+        requestIds: z
+          .array(z.string())
+          .min(1)
+          .max(readRequestsLimit)
+          .optional()
+          .describe(listRequestsFields.requestIds),
+      },
+    },
+    tool(
+      ({
+        status,
+        forkId,
+        limit,
+        requestIds,
+      }: {
+        status?: RequestStatus | undefined;
+        forkId?: string | undefined;
+        limit?: number | undefined;
+        requestIds?: string[] | undefined;
+      }) => {
+        // A separate fork hears nothing of the others, so it sees only the cards it asked for.
+        const shownIn = aware ? forkId : job.forkId;
+        if (shownIn) sameChat(job, store.forkExplorationId(shownIn), `Fork ${shownIn}`);
+        if (requestIds) {
+          return { requests: requests.readMany(job.explorationId, requestIds, shownIn) };
+        }
+        return requests.summaries(job.explorationId, {
+          status,
+          forkId: shownIn,
+          limit: limit ?? defaultListRequestsLimit,
+        });
       },
     ),
   );
