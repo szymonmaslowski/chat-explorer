@@ -393,7 +393,9 @@ describe("the card's allow checkboxes", () => {
         ],
       }),
     );
-    expect(labels(plain)[0]).toContain('Allow new forks without asking in this fork');
+    expect(labels(plain)[0]).toContain(
+      'Allow fork creation and archiving without asking in this fork',
+    );
     const withModel = card(
       request({
         items: [
@@ -402,6 +404,27 @@ describe("the card's allow checkboxes", () => {
       }),
     );
     expect(labels(withModel)).toEqual([]);
+  });
+
+  it('shows archiving and restoring a fork, under the forks area', () => {
+    const item = (id: string, archived: boolean) => ({
+      id,
+      original: { kind: 'fork_archive' as const, forkId: knownFork, archived },
+      final: null,
+      outcome: null,
+      detail: null,
+      resultId: null,
+    });
+    const wrapper = card(request({ items: [item('i1', true), item('i2', false)] }));
+    const [archive, restore] = wrapper.findAll('.what');
+    expect(archive!.text()).toMatch(/^Archive fork/);
+    expect(archive!.find('.ref-title').text()).toBe('The known fork');
+    expect(restore!.text()).toMatch(/^Restore fork/);
+    // Nothing to edit, so no details toggle.
+    expect(wrapper.find('[aria-label="Show and edit the details"]').exists()).toBe(false);
+    expect(labels(wrapper)).toEqual([
+      "Allow fork creation and archiving without asking in this fork  (new forks up to the runner's limit per hour)",
+    ]);
   });
 
   it('sends the ticked areas with Approve only, and only for ticked items', async () => {

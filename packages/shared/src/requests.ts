@@ -40,6 +40,8 @@ export type RequestAction =
     }
   | { kind: 'message'; forkId: string; text: string }
   | { kind: 'fork_settings'; forkId: string; changes: ForkSettingsChanges }
+  // archived: false restores an archived fork.
+  | { kind: 'fork_archive'; forkId: string; archived: boolean }
   | { kind: 'note_group'; groupId: string; name: string; checklist: boolean }
   | { kind: 'notes'; groupId: string; notes: NewNoteInput[]; sourceMessageId: string | null }
   | {
@@ -128,7 +130,7 @@ export const autonomousAreaLabels: Record<AutonomousArea, string> = {
   notes: 'Notes: add, update, move, rename, delete',
   board: 'Board: columns and moving forks',
   messages: 'Messages to existing forks',
-  forks: 'New forks',
+  forks: 'Forks: create, archive',
   fork_options: 'Other fork options: awareness and title',
 };
 
@@ -139,7 +141,7 @@ export const allowAreaNames: Record<AutonomousArea, string> = {
   notes: 'notes actions',
   board: 'board actions',
   messages: 'messages to forks',
-  forks: 'new forks',
+  forks: 'fork creation and archiving',
   fork_options: 'fork option changes',
 };
 
@@ -170,6 +172,8 @@ export function autonomousAreaOf(action: RequestAction): AutonomousArea | null {
       return action.coding || action.model !== null || hasNetwork(action) ? null : 'forks';
     case 'message':
       return 'messages';
+    case 'fork_archive':
+      return 'forks';
     case 'fork_settings': {
       const { title: _title, awareness: _awareness, ...rest } = action.changes;
       const others = Object.values(rest).some((value) => value !== undefined);
@@ -187,6 +191,7 @@ export function targetOf(action: RequestAction): { kind: 'fork' | 'group'; id: s
   switch (action.kind) {
     case 'message':
     case 'fork_settings':
+    case 'fork_archive':
       return { kind: 'fork', id: action.forkId };
     case 'notes':
     case 'note_group_change':
@@ -220,6 +225,8 @@ export function describeAction(action: RequestAction): string {
       return `Message fork ${action.forkId}`;
     case 'fork_settings':
       return `Change the settings of fork ${action.forkId}`;
+    case 'fork_archive':
+      return `${action.archived ? 'Archive' : 'Restore'} fork ${action.forkId}`;
     case 'note_group':
       return `Add the note group "${action.name || 'default name'}"`;
     case 'notes':

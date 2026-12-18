@@ -669,6 +669,22 @@ export class ChatStore {
         'A message in this fork is still queued. Cancel it or wait for the answer first.',
       );
     }
+    // A run waiting for the usage limit or for memory goes on by itself, so it counts as answering.
+    // A failed run doesn't, and neither does one whose lease ran out, as a runner that died leaves
+    // its status behind: archiving those is safe, since no runner claims an archived fork.
+    const answering = this.db.get<{ fork_id: string }>(
+      `SELECT fork_id FROM fork_runs
+        WHERE fork_id = ? AND status IN ('working', 'waiting_limit', 'waiting_memory')
+          AND lease_id IS NOT NULL AND lease_expires_at > ?`,
+      forkId,
+      this.now(),
+    );
+    if (answering) {
+      throw new StoreError(
+        'invalid',
+        'Claude is answering in this fork. Wait for the answer, then archive it.',
+      );
+    }
     return this.setForkArchivedAt(forkId, this.now());
   }
 

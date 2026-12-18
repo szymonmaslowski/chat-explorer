@@ -186,6 +186,13 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
         ask(coordinationActions.request_fork_settings(args)),
       ),
     );
+    server.registerTool(
+      'request_fork_archive',
+      describe('request_fork_archive'),
+      tool((args: RequestToolArgs['request_fork_archive']) =>
+        ask(coordinationActions.request_fork_archive(args)),
+      ),
+    );
   }
 
   server.registerTool(
