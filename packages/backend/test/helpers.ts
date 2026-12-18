@@ -141,7 +141,12 @@ export function createTestSpeaker(
 export function createTestApp(options: { publicUrl?: string; sessionLeases?: boolean } = {}) {
   const context = createTestStore();
   const hub = options.sessionLeases
-    ? new FeedbackHub(context.store, context.bus, () => context.clock.now, context.runs)
+    ? new FeedbackHub(
+        context.store,
+        context.bus,
+        () => context.clock.now,
+        context.runs,
+      )
     : context.hub;
   const { transcriber, calls: whisperCalls } = createTestTranscriber();
   const { speaker, inspected, spoken } = createTestSpeaker();
