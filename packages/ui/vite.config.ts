@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import vue from '@vitejs/plugin-vue';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { currentBuildVersion } from './build-version';
 
 // Writes the service worker with the app's files of this build and a version that changes with
 // any of them, so the browser installs a new worker for a new build.
@@ -37,6 +38,7 @@ const daemonUrl = `http://127.0.0.1:${process.env.CHAT_EXPLORER_PORT ?? 4517}`;
 
 export default defineConfig({
   plugins: [vue(), serviceWorker()],
+  define: { __BUILD_VERSION__: JSON.stringify(currentBuildVersion()) },
   resolve: {
     alias: {
       '@shared': fileURLToPath(new URL('../shared/src', import.meta.url)),
