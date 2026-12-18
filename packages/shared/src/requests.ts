@@ -28,6 +28,11 @@ export type RequestAction =
       kind: 'fork';
       // Picked when Claude asks, so later requests can name the fork before it exists.
       forkId: string;
+      // Where the fork branches: a fork of the chat, and a message on its path, or null for that
+      // fork's newest message when the card is approved. Requests made before these existed leave
+      // both out, and branch from the fork that asked, at its newest message.
+      parentForkId?: string;
+      baseMessageId?: string | null;
       title: string;
       // The new fork's first message, as if the user had typed it.
       brief: string;

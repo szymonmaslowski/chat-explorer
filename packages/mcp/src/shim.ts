@@ -272,11 +272,20 @@ export function createShim(options: ShimOptions) {
       inputSchema: {
         title: z.string().min(1).describe(requestToolFields.title),
         brief: z.string().min(1).describe(requestToolFields.brief),
+        parentForkId: z.string().optional().describe(requestToolFields.parentForkId),
+        baseMessageId: z.string().optional().describe(requestToolFields.baseMessageId),
         ...settingsShape,
       },
     },
-    tool(async (args: { title: string; brief: string } & SettingsArgs) =>
-      json(await askFor('request_fork', args)),
+    tool(
+      async (
+        args: {
+          title: string;
+          brief: string;
+          parentForkId?: string | undefined;
+          baseMessageId?: string | undefined;
+        } & SettingsArgs,
+      ) => json(await askFor('request_fork', args)),
     ),
   );
 

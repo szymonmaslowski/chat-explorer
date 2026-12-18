@@ -11,28 +11,33 @@ import {
   type RequestAction,
   type RequestItem,
 } from '@shared/requests';
-import type { Fork, Note, NoteGroup } from '@shared/types';
+import type { Fork, MessageHead, Note, NoteGroup } from '@shared/types';
 import { computed, reactive, ref, watch } from 'vue';
 import { api } from '../api';
 import { useAutosave } from '../composables/useAutosave';
 import { notOffline, offline } from '../lib/online';
 import { outbox } from '../stores/outbox';
 import { forkTitle } from '../lib/conversation';
-import { decisionSummary, outcomeLabel } from '../lib/requests';
+import { branchPointLabel, decisionSummary, outcomeLabel } from '../lib/requests';
 import ConfirmButton from './ConfirmButton.vue';
 import LinkedText from './LinkedText.vue';
 import RequestItemEditor from './RequestItemEditor.vue';
 
 // A card of actions Claude asked for. While it waits, each item can be unticked or edited, and
 // Approve and Reject each take a second click; once decided it is a read-only record.
-const props = defineProps<{
-  request: ActionRequest;
-  explorationId: string;
-  forks: Map<string, Fork>;
-  noteGroups: Map<string, NoteGroup>;
-  notes: Map<string, Note>;
-  credentialNames: string[];
-}>();
+const props = withDefaults(
+  defineProps<{
+    request: ActionRequest;
+    explorationId: string;
+    forks: Map<string, Fork>;
+    noteGroups: Map<string, NoteGroup>;
+    notes: Map<string, Note>;
+    credentialNames: string[];
+    messages?: Map<string, MessageHead>;
+    bodies?: Map<string, string>;
+  }>(),
+  { messages: () => new Map(), bodies: () => new Map() },
+);
 const emit = defineEmits<{ decided: [request: ActionRequest] }>();
 
 const waiting = computed(() => props.request.status === 'waiting');
@@ -168,6 +173,31 @@ const allowedRecord = computed(() =>
   props.request.allowedAreas.map((area) => allowAreaNames[area]).join(', '),
 );
 const editedNow = (item: RequestItem) => editedFields(item.original, drafts.get(item.id) ?? null);
+
+const liveForks = computed(() =>
+  [...props.forks.values()].filter((fork) => fork.archivedAt === null),
+);
+
+// Where each requested fork branches, in words: the fork, and the message it starts after. Once
+// the fork is made, its own base message says it exactly.
+function branchPoint(item: RequestItem) {
+  const action = shown(item);
+  if (action.kind !== 'fork') return null;
+  const parentForkId = action.parentForkId ?? props.request.forkId;
+  const created = item.outcome === 'done' ? props.forks.get(action.forkId) : undefined;
+  const baseMessageId = created?.baseMessageId ?? action.baseMessageId ?? null;
+  const base = baseMessageId ? props.messages.get(baseMessageId) : undefined;
+  const after = base
+    ? branchPointLabel(base, props.bodies)
+    : (baseMessageId ??
+      (parentForkId === props.request.forkId
+        ? 'the answer to this request'
+        : 'its newest message when you approve'));
+  return { parentForkId, after };
+}
+const branchPoints = computed(
+  () => new Map(props.request.items.map((item) => [item.id, branchPoint(item)])),
+);
 
 const otherForks = computed(() =>
   [...props.forks.values()].filter(
@@ -310,6 +340,13 @@ async function decide(decision: 'approve' | 'reject') {
             {{ open.has(item.id) ? '▾' : '▸' }}
           </button>
         </div>
+        <p v-if="branchPoints.get(item.id)" class="branch-point">
+          Branches from
+          <LinkedText
+            :text="branchPoints.get(item.id)!.parentForkId"
+            :exploration-id="explorationId"
+          />, after {{ branchPoints.get(item.id)!.after }}
+        </p>
         <p v-if="attachesCredential(shown(item))" class="warning">
           Attaches a credential: the fork can read it and use it on the hosts it may reach.
         </p>
@@ -317,6 +354,10 @@ async function decide(decision: 'approve' | 'reject') {
           v-if="waiting && open.has(item.id)"
           :action="drafts.get(item.id) ?? item.original"
           :forks="otherForks"
+          :branch-forks="liveForks"
+          :requester-fork-id="request.forkId"
+          :messages="messages"
+          :bodies="bodies"
           :note-groups="[...noteGroups.values()]"
           :credential-names="credentialNames"
           @update="setDraft(item.id, $event)"
@@ -547,6 +588,12 @@ ul {
 
 .allow .warning {
   margin: 0;
+}
+
+.branch-point {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
 }
 
 .offline-note {

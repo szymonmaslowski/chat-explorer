@@ -2,9 +2,10 @@
 import { claudeModels, type ClaudeModel } from '@shared/models';
 import { packageRegistries, registryNames, type RegistryName } from '@shared/network';
 import type { ForkSettingsChanges, RequestAction } from '@shared/requests';
-import type { Fork, NoteGroup } from '@shared/types';
+import type { Fork, MessageHead, NoteGroup } from '@shared/types';
 import { computed } from 'vue';
-import { forkTitle } from '../lib/conversation';
+import { forkPath, forkTitle } from '../lib/conversation';
+import { branchPointLabel } from '../lib/requests';
 import RegistryHostsInfo from './RegistryHostsInfo.vue';
 
 // The fields of one requested action, for the user to change before approving. Ids of what the
@@ -12,6 +13,11 @@ import RegistryHostsInfo from './RegistryHostsInfo.vue';
 const props = defineProps<{
   action: RequestAction;
   forks: Fork[];
+  // Where a new fork may branch from: the chat's live forks, the asking one included.
+  branchForks: Fork[];
+  requesterForkId: string;
+  messages: Map<string, MessageHead>;
+  bodies: Map<string, string>;
   noteGroups: NoteGroup[];
   credentialNames: string[];
 }>();
@@ -45,6 +51,16 @@ const targetId = computed(() =>
       ? props.action.groupId
       : '',
 );
+// The fork a new fork branches from, and the messages it may start after, newest first.
+const branchParentId = computed(() =>
+  props.action.kind === 'fork' ? (props.action.parentForkId ?? props.requesterForkId) : null,
+);
+const branchPoints = computed(() => {
+  const parent = props.branchForks.find((fork) => fork.id === branchParentId.value);
+  return parent ? forkPath(parent, props.messages).reverse() : [];
+});
+const branchForkLabel = (fork: Fork) =>
+  fork.id === props.requesterForkId ? `${forkTitle(fork)} (this fork)` : forkTitle(fork);
 // Credentials of the runner, and any a request names that the runner didn't report.
 const credentialChoices = (chosen: string[]) => [...new Set([...props.credentialNames, ...chosen])];
 </script>
@@ -59,6 +75,42 @@ const credentialChoices = (chosen: string[]) => [...new Set([...props.credential
           @input="update({ title: ($event.target as HTMLInputElement).value })"
         />
       </label>
+      <div class="row">
+        <label class="field">
+          <span>Branches from</span>
+          <select
+            :value="branchParentId"
+            @change="
+              update({
+                parentForkId: ($event.target as HTMLSelectElement).value,
+                baseMessageId: null,
+              })
+            "
+          >
+            <option v-for="fork in branchForks" :key="fork.id" :value="fork.id">
+              {{ branchForkLabel(fork) }}
+            </option>
+          </select>
+        </label>
+        <label class="field">
+          <span>After</span>
+          <select
+            :value="action.baseMessageId ?? ''"
+            @change="update({ baseMessageId: ($event.target as HTMLSelectElement).value || null })"
+          >
+            <option value="">
+              {{
+                branchParentId === requesterForkId
+                  ? 'The answer to this request'
+                  : 'Its newest message when you approve'
+              }}
+            </option>
+            <option v-for="message in branchPoints" :key="message.id" :value="message.id">
+              {{ branchPointLabel(message, bodies) }}
+            </option>
+          </select>
+        </label>
+      </div>
       <label class="field">
         <span>Brief: the fork's first message</span>
         <textarea
@@ -402,6 +454,11 @@ const credentialChoices = (chosen: string[]) => [...new Set([...props.credential
 .field select {
   font: inherit;
   width: 100%;
+}
+
+.row .field {
+  flex: 1;
+  min-width: 12rem;
 }
 
 .row {

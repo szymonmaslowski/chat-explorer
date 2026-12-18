@@ -8,7 +8,7 @@ export const noteRequestNote =
   "It waits for the user's approval on a card in this conversation and returns at once, unless this fork's Autonomous setting lets it run now; the result's status says which (waiting for approval, done or failed). Requests you make in one turn join one card.";
 
 export const requestToolDescriptions = {
-  request_fork: `Ask to start a new fork of this chat for a piece of work: a title, the brief, and its settings. The brief is the fork's first message, written as the user would write it; say there what to do and how to report back. coding gives it a container with a shell and its own workspace, for code or for research with command-line tools; hosts, registries and credentials say what that container may reach. The result names the new fork's id, so you can request a message to it before it exists. ${waits}`,
+  request_fork: `Ask to start a new fork of this chat for a piece of work: a title, the brief, and its settings. The brief is the fork's first message, written as the user would write it; say there what to do and how to report back. coding gives it a container with a shell and its own workspace, for code or for research with command-line tools; hosts, registries and credentials say what that container may reach. The result names the new fork's id, so you can name it in later requests before it exists: a message, a settings change or a board move. Those join the same card and run after the fork on approval, even when the Autonomous setting would run them at once. ${waits}`,
   request_message: `Ask to send a message to another fork of this chat, as from the main fork. ${waits}`,
   request_fork_settings: `Ask to change settings of a fork of this chat: its title, whether it is aware of the chat's other forks, coding, the model, hosts, registries and credentials. Settings left out stay as they are. ${waits}`,
   request_fork_archive: `Ask to archive a fork of this chat, or with archived false to restore an archived one. Ask only when the user asked for it. Archiving covers that fork alone: the forks below it stay as they are. It fails for the main fork, and for a fork that is answering, waiting to answer, or has a queued message. A message the fork got but hasn't started answering stays unanswered until the fork is restored, so don't archive a fork you just messaged. ${waits}`,
@@ -19,6 +19,9 @@ export type RequestToolName = keyof typeof requestToolDescriptions;
 export const requestToolFields = {
   title: 'A short title for the fork, shown on the map',
   brief: "The fork's first message: what to do, as the user would write it",
+  parentForkId: 'The fork to branch from; this fork by default',
+  baseMessageId:
+    "A message on that fork's path to branch after; its newest message by default (for this fork, the newest when the user approves)",
   aware: "Whether the fork hears about the chat's other forks; true by default for a new fork",
   coding: 'A container with a shell and a workspace; off by default',
   model: "sonnet or opus; null or left out follows the chat's model",

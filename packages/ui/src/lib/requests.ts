@@ -33,6 +33,20 @@ export function forksWithWaitingRequests(requests: Iterable<ActionRequest>) {
   return forkIds;
 }
 
+// A message as a branch point: who wrote it, when, and its first words when the page has them.
+export function branchPointLabel(message: MessageHead, bodies: Map<string, string>) {
+  const who = message.role === 'assistant' ? "Claude's answer" : 'Your message';
+  const words = bodies.get(message.id)?.replace(/\s+/g, ' ').trim().slice(0, 60);
+  return `${who} · ${when(message.createdAt)}${words ? ` · ${words}` : ''}`;
+}
+
+// The time of day, with the date when it isn't today, so messages of a long fork stay apart.
+function when(at: number, now = new Date()) {
+  const date = new Date(at);
+  if (date.toDateString() === now.toDateString()) return time(at);
+  return `${date.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time(at)}`;
+}
+
 const time = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -44,8 +58,13 @@ export function decisionSummary(request: ActionRequest) {
   const at = request.decidedAt === null ? '' : ` · ${time(request.decidedAt)}`;
   if (request.status === 'rejected') return `Rejected${at}`;
   const done = request.items.filter((item) => item.outcome === 'done').length;
-  const by = request.decidedBy === 'autonomous' ? ' by the autonomous setting' : '';
-  return `Approved ${done} of ${request.items.length}${by}${at}`;
+  // The autonomous setting approves nothing: it runs its one item, which may fail or not run.
+  if (request.decidedBy === 'autonomous') {
+    const verdict =
+      done > 0 ? 'Done' : request.items[0]?.outcome === 'failed' ? 'Failed' : 'Not run';
+    return `${verdict} by the autonomous setting${at}`;
+  }
+  return `Approved ${done} of ${request.items.length}${at}`;
 }
 
 export function outcomeLabel(item: RequestItem) {
