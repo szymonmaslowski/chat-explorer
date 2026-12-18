@@ -92,14 +92,23 @@ watch(editing, (isEditing) => {
   if (!isEditing) expanded.value = false;
   else bodyExpanded.value = false;
 });
-const SCROLL_BACK_MARGIN_PX = 96;
 // Shrinking a long card can leave its top above the sticky header: bring it back into view.
 watch(bodyExpanded, async (isExpanded) => {
   if (isExpanded) return;
   await nextTick();
   if (!card.value) return;
-  // The header can be scrolled away too, so measure against the screen's top, not the header.
-  if (card.value.getBoundingClientRect().top < SCROLL_BACK_MARGIN_PX) card.value.scrollIntoView();
+  // The header can be scrolled away, and shows again as the page scrolls up: bring the card to
+  // the screen's top first, then below the header as it stands there.
+  const stickyHeader = () => document.querySelector('[data-sticky-header]');
+  if (
+    card.value.getBoundingClientRect().top >= (stickyHeader()?.getBoundingClientRect().bottom ?? 0)
+  )
+    return;
+  card.value.scrollIntoView();
+  await new Promise(requestAnimationFrame);
+  const headerBottom = stickyHeader()?.getBoundingClientRect().bottom ?? 0;
+  const overlap = headerBottom + 8 - (card.value?.getBoundingClientRect().top ?? 0);
+  if (overlap > 0) window.scrollBy({ top: -overlap });
 });
 const isDraft = computed(() => props.comment.status === 'draft');
 const router = useRouter();
@@ -512,7 +521,6 @@ function onEditorKeydown(event: KeyboardEvent) {
 
 <style scoped>
 .comment-card {
-  scroll-margin-top: 6rem;
   margin-top: 0.4rem;
   background: var(--surface);
   border: 1px solid var(--border);
