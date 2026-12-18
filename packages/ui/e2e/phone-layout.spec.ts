@@ -358,10 +358,7 @@ test('keeps Submit on the first line while the tools beside it wrap', async ({ p
   expect(expand.x + expand.width).toBeLessThan(submit.x);
 });
 
-test('keeps an expanded comment and its buttons above the reply box, under its menus', async ({
-  page,
-  request,
-}) => {
+test('grows an expanded saved comment in place, under the menus', async ({ page, request }) => {
   const { explorationId } = await (
     await request.post('/api/explorations', { data: { message: 'Start' } })
   ).json();
@@ -411,19 +408,22 @@ test('keeps an expanded comment and its buttons above the reply box, under its m
   await page.getByRole('menuitem', { name: 'Show all drafts' }).click();
   const card = page.locator('.comment-card').first();
   await card.getByRole('button', { name: 'Expand' }).click();
-  await expect(card).toHaveClass(/expanded/);
+  await expect(card).toHaveClass(/body-expanded/);
 
-  const cardBox = (await card.boundingBox())!;
-  const dockTop = await page
-    .locator('[data-dock]')
-    .evaluate((dock) => dock.getBoundingClientRect().top);
-  expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(dockTop + 1);
+  // The card grows in place with the whole text: no inner scrollbar, its buttons under the text.
+  const cardBody = card.locator('.body');
+  expect(
+    await cardBody.evaluate((element) => element.scrollHeight - element.clientHeight),
+  ).toBeLessThanOrEqual(1);
+  expect(await card.evaluate((element) => getComputedStyle(element).position)).not.toBe('fixed');
+  const bodyBox = (await cardBody.boundingBox())!;
   const remove = (await card.getByRole('button', { name: 'Delete' }).boundingBox())!;
-  expect(remove.y + remove.height).toBeLessThanOrEqual(cardBox.y + cardBox.height + 1);
+  expect(remove.y).toBeGreaterThanOrEqual(bodyBox.y + bodyBox.height - 1);
 
-  // The drafts menu opens over the expanded card, not behind it.
+  // The drafts menu opens over the card, not behind it.
   await page.getByRole('button', { name: 'Drafts' }).click();
   const item = page.getByRole('menuitem', { name: 'Hide all drafts' });
+  await expect(item).toBeVisible();
   const itemBox = (await item.boundingBox())!;
   const onTop = await page.evaluate(
     ([x, y]) => document.elementFromPoint(x!, y!)?.textContent?.trim(),
