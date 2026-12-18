@@ -21,7 +21,7 @@ const settingsSchema = z
       .object({
         enabled: z.boolean().default(false),
         maxParallel: z.number().int().positive().default(5),
-        idleMinutes: z.number().positive().default(10),
+        idleMinutes: z.number().positive().default(5),
       })
       .strict()
       .prefault({}),

@@ -48,7 +48,7 @@ export interface RunnerOptions {
 
 const defaultTimings: RunnerTimings = {
   heartbeatMs: 20_000,
-  idleCloseMs: 10 * 60_000,
+  idleCloseMs: 5 * 60_000,
   stuckMs: 10 * 60_000,
   claimWaitMs: 30_000,
   inputWaitMs: 30_000,
@@ -84,35 +84,40 @@ const shortTopic = (topic: string) => {
 };
 
 // The agent loop: claims forks that need an answer, up to a limit, and keeps one live engine per
-// fork until it has been idle for a while.
+// fork until it has been idle for a while. When every slot is taken, a fork that needs an answer
+// takes the slot of the fork idle longest, so idle containers never keep work waiting.
 export class Runner {
-  private readonly workers = new Map<string, ForkWorker>();
+  private readonly workers = new Map<string, { worker: ForkWorker; done: Promise<void> }>();
   private readonly abort = new AbortController();
   private readonly timings: RunnerTimings;
-  private slotFreed: (() => void) | null = null;
+  // Wakes the claim loop when a slot frees or a fork goes idle.
+  private wakeClaimLoop: (() => void) | null = null;
   private stopped = false;
+  private claiming: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: RunnerOptions) {
     this.timings = { ...defaultTimings, ...options.timings };
   }
 
   start() {
-    void this.claimLoop();
+    this.claiming = this.claimLoop();
     void this.noteTopicLoop();
   }
 
   async stop() {
     this.stopped = true;
     this.abort.abort();
-    this.slotFreed?.();
-    await Promise.all([...this.workers.values()].map((worker) => worker.close()));
+    this.wake();
+    await Promise.all([...this.workers.values()].map(({ worker }) => worker.close()));
+    // A fork claimed while an idle one closed for it is given back before the process exits.
+    await this.claiming;
   }
 
   // For a stop that took too long: every engine ends at once, without waiting for reports.
   forceStop() {
     this.stopped = true;
     this.abort.abort();
-    for (const worker of this.workers.values()) worker.kill();
+    for (const { worker } of this.workers.values()) worker.kill();
   }
 
   get activeForks() {
@@ -122,13 +127,21 @@ export class Runner {
   private async claimLoop() {
     const { client, maxParallel } = this.options;
     while (!this.stopped) {
-      if (this.workers.size >= maxParallel) {
-        await new Promise<void>((resolve) => (this.slotFreed = resolve));
+      if (this.workers.size >= maxParallel && !this.longestIdle()) {
+        await new Promise<void>((resolve) => (this.wakeClaimLoop = resolve));
         continue;
       }
       try {
         const lease = await client.claim(this.timings.claimWaitMs, this.abort.signal);
-        if (lease && !this.stopped) this.startWorker(lease);
+        if (!lease || this.stopped) continue;
+        const room = this.workers.size < maxParallel || (await this.freeIdleSlot());
+        // Without room, the idle fork got a message meanwhile; and a runner that stopped while an
+        // idle fork closed starts nothing more. Either way the claimed fork goes back unanswered.
+        if (!room || this.stopped) {
+          await client.release(lease).catch((error: unknown) => this.options.onError?.(error));
+          continue;
+        }
+        this.startWorker(lease);
       } catch (error) {
         if (this.stopped) return;
         if (error instanceof RunnerReplacedError) return this.options.onReplaced?.(error.message);
@@ -167,14 +180,38 @@ export class Runner {
     }
   }
 
+  private wake() {
+    this.wakeClaimLoop?.();
+    this.wakeClaimLoop = null;
+  }
+
+  private longestIdle() {
+    let longest: { worker: ForkWorker; done: Promise<void>; idleSince: number } | null = null;
+    for (const entry of this.workers.values()) {
+      const idleSince = entry.worker.idleSince();
+      if (idleSince !== null && (!longest || idleSince < longest.idleSince)) {
+        longest = { ...entry, idleSince };
+      }
+    }
+    return longest;
+  }
+
+  // Closes the fork idle longest and waits until its slot is free; false when none is idle now.
+  private async freeIdleSlot() {
+    const idle = this.longestIdle();
+    if (!idle) return false;
+    await idle.worker.close();
+    await idle.done;
+    return true;
+  }
+
   private startWorker(lease: Lease) {
-    const worker = new ForkWorker(lease, this.options, this.timings);
-    this.workers.set(lease.forkId, worker);
-    void worker.run().finally(() => {
+    const worker = new ForkWorker(lease, this.options, this.timings, () => this.wake());
+    const done = worker.run().finally(() => {
       this.workers.delete(lease.forkId);
-      this.slotFreed?.();
-      this.slotFreed = null;
+      this.wake();
     });
+    this.workers.set(lease.forkId, { worker, done });
   }
 }
 
@@ -194,7 +231,7 @@ class ForkWorker {
   private cutOffNotice = false;
   private turnOpen = false;
   private lastEventAt = Date.now();
-  private idleSince = Date.now();
+  private idleSinceAt = Date.now();
   // Text Claude wrote before a tool call is activity; text after the last one is the answer.
   private pendingText: string[] = [];
   private contextWindow: number | null = null;
@@ -217,6 +254,7 @@ class ForkWorker {
     private readonly lease: Lease,
     private readonly options: RunnerOptions,
     private readonly timings: RunnerTimings,
+    private readonly onIdle: () => void = () => {},
   ) {
     this.recordedSessionId = lease.sessionId;
     this.cutOffNotice = lease.cutOff;
@@ -294,6 +332,14 @@ class ForkWorker {
     this.engineRun?.stop({ immediately: true });
   }
 
+  // Since when this fork's engine has waited with nothing to answer, after answering at least once,
+  // or null while it starts, works or ends.
+  idleSince() {
+    const answered = this.engineRun !== null && this.newestSentId !== null;
+    const busy = this.turnOpen || this.finished || this.closing || this.stopping;
+    return answered && !busy ? this.idleSinceAt : null;
+  }
+
   async close() {
     if (this.finished) return;
     this.closing = true;
@@ -348,7 +394,7 @@ class ForkWorker {
         await this.failAndStop('The answer stopped making progress.');
         return;
       }
-      if (!this.turnOpen && now - this.idleSince > this.timings.idleCloseMs) {
+      if (!this.turnOpen && now - this.idleSinceAt > this.timings.idleCloseMs) {
         await this.close();
         return;
       }
@@ -485,8 +531,9 @@ class ForkWorker {
     }
     await client.finishTurn(this.lease, covered);
     this.turnOpen = false;
-    this.idleSince = Date.now();
+    this.idleSinceAt = Date.now();
     if (this.restartAfterTurn) void this.close();
+    else this.onIdle();
   }
 
   private clearFollowUpTimer() {

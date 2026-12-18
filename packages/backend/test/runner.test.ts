@@ -22,7 +22,8 @@ interface FakeRun {
   allowedHosts: HostPolicy[];
 }
 
-function fakeEngine() {
+// `exitDelayMs` keeps a stopped engine running a while, as a container takes to stop.
+function fakeEngine(exitDelayMs = 0) {
   const runs: FakeRun[] = [];
   const prompts: string[] = [];
   const calls: string[] = [];
@@ -55,7 +56,7 @@ function fakeEngine() {
         allowHosts: (network) => run.allowedHosts.push(network),
         stop: () => {
           run.stopped = true;
-          setTimeout(() => run.exit(0));
+          setTimeout(() => run.exit(0), exitDelayMs);
         },
       };
     },
@@ -75,6 +76,8 @@ interface SetupExtras {
   diskGuard?: DiskGuard;
   memoryGate?: MemoryGate;
   credentials?: Credential[];
+  maxParallel?: number;
+  exitDelayMs?: number;
 }
 
 // Docker with memory free for one coding container: it uses most of what's free once it runs.
@@ -90,7 +93,7 @@ function memoryForOne() {
 }
 
 function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
-  const { diskGuard, memoryGate, credentials = [] } = extras;
+  const { diskGuard, memoryGate, credentials = [], maxParallel = 2, exitDelayMs } = extras;
   const context = createTestApp();
   const conversation = seedConversation(context.store);
   const client = new RunnerClient(
@@ -103,7 +106,7 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
         headers: { ...Object.fromEntries(new Headers(init.headers)), host: '127.0.0.1:4999' },
       }),
   );
-  const { engine, runs: engineRuns, prompts, calls: engineCalls } = fakeEngine();
+  const { engine, runs: engineRuns, prompts, calls: engineCalls } = fakeEngine(exitDelayMs);
   const errors: unknown[] = [];
   const replaced: string[] = [];
   const makeRunner = () =>
@@ -119,7 +122,7 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
       diskGuard,
       memoryGate,
       toolsUrl: 'http://host.docker.internal:4999/api/tools/mcp',
-      maxParallel: 2,
+      maxParallel,
       timings: { claimWaitMs: 50, inputWaitMs: 20, heartbeatMs: 1_000, ...timings },
       onError: (error) => errors.push(error),
       onReplaced: (reason) => replaced.push(reason),
@@ -625,6 +628,114 @@ describe('the runner', () => {
     expect(engineRuns[1]!.sent[0]).toBe('Second');
     expect(messages().at(-2)?.text).toBe('One.');
     await runner.stop();
+  });
+
+  it('gives a waiting fork the slot of the fork idle longest when every slot is taken', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId } = setup();
+    const second = seedConversation(store);
+    const third = seedConversation(store);
+    const finish = (index: number) =>
+      engineRuns[index]!.emit({
+        type: 'turn-finished',
+        answer: 'Done.',
+        failed: false,
+        contextWindow: null,
+      });
+    runner.start();
+    store.submit(explorationId, mainForkId, 'First');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    finish(0);
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+    store.submit(second.explorationId, second.mainForkId, 'Second');
+    await until(() => engineRuns[1]?.sent.length === 1);
+    finish(1);
+    await until(() => store.snapshot(second.explorationId).forkRuns[0]?.status === 'idle');
+
+    store.submit(third.explorationId, third.mainForkId, 'Third');
+    await until(() => engineRuns[2]?.sent.length === 1);
+    expect(engineRuns[2]!.spec.forkId).toBe(third.mainForkId);
+    expect(engineRuns[0]!.stopped).toBe(true);
+    expect(engineRuns[1]!.stopped).toBe(false);
+    expect(runner.activeForks.sort()).toEqual([second.mainForkId, third.mainForkId].sort());
+    await runner.stop();
+  });
+
+  it('never takes the slot of a fork that is answering, and waits for it to go idle', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId } = setup({}, false, {
+      maxParallel: 1,
+    });
+    const other = seedConversation(store);
+    runner.start();
+    store.submit(explorationId, mainForkId, 'First');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    store.submit(other.explorationId, other.mainForkId, 'Second');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(engineRuns).toHaveLength(1);
+    expect(engineRuns[0]!.stopped).toBe(false);
+
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: 'Done.',
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => engineRuns[1]?.sent.length === 1);
+    expect(engineRuns[1]!.spec.forkId).toBe(other.mainForkId);
+    expect(engineRuns[0]!.stopped).toBe(true);
+    await runner.stop();
+  });
+
+  it('never takes the slot of a fork that went idle and got a message since', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId } = setup();
+    const second = seedConversation(store);
+    const third = seedConversation(store);
+    const finish = (index: number) =>
+      engineRuns[index]!.emit({
+        type: 'turn-finished',
+        answer: 'Done.',
+        failed: false,
+        contextWindow: null,
+      });
+    runner.start();
+    store.submit(explorationId, mainForkId, 'First');
+    store.submit(second.explorationId, second.mainForkId, 'Second');
+    await until(() => engineRuns.length === 2 && engineRuns.every((run) => run.sent.length === 1));
+    const first = engineRuns.findIndex((run) => run.spec.forkId === mainForkId);
+    finish(first);
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+    store.submit(explorationId, mainForkId, 'More');
+    await until(() => engineRuns[first]!.sent.length === 2);
+
+    store.submit(third.explorationId, third.mainForkId, 'Third');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(engineRuns).toHaveLength(2);
+    expect(engineRuns.some((run) => run.stopped)).toBe(false);
+    await runner.stop();
+  });
+
+  it('gives back, before the stop ends, a fork claimed while an idle fork closed for it', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId } = setup({}, false, {
+      maxParallel: 1,
+      exitDelayMs: 200,
+    });
+    const other = seedConversation(store);
+    runner.start();
+    store.submit(explorationId, mainForkId, 'First');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: 'Done.',
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+    store.submit(other.explorationId, other.mainForkId, 'Second');
+    await until(() => engineRuns[0]!.stopped);
+
+    await runner.stop();
+    expect(store.snapshot(other.explorationId).forkRuns[0]).toMatchObject({ status: 'idle' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(engineRuns).toHaveLength(1);
   });
 
   it('fails the attempt when the engine dies mid-turn, and the fork is claimed again', async () => {

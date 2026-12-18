@@ -20,8 +20,8 @@ flowchart LR
 2. `superviseRunner` (`packages/cli/src/daemon/runner-supervisor.ts`) spawns `node runner/dist/main.js` with:
    - **stdout and stderr** appended to `~/.chat-explorer/runner.log`;
    - **an IPC channel** to the daemon (see [Stopping](#stopping));
-   - **environment:** `CHAT_EXPLORER_HOME`, `CHAT_EXPLORER_PORT`, `CHAT_EXPLORER_TOOLS_PORT`, `CHAT_EXPLORER_RUNNER_MAX_PARALLEL` and `CHAT_EXPLORER_RUNNER_IDLE_MINUTES` from `runner.maxParallel` (default 5) and `runner.idleMinutes` (default 10), and a fresh `CHAT_EXPLORER_RUNNER_ID` (see [One runner per daemon](#one-runner-per-daemon)). The runner refuses to start without these: start it through the daemon.
-3. The runner checks the installed Claude Code version and builds its image if needed, starts the egress proxy, and reads its own config, `~/.chat-explorer/runner/config.json`. It reads that file only here, so a change needs a daemon restart. It sizes coding containers from Docker's memory and fetches the first GitHub App tokens. Then it logs `Runner started with <image>, coding …` and starts claiming.
+   - **environment:** `CHAT_EXPLORER_HOME`, `CHAT_EXPLORER_PORT`, `CHAT_EXPLORER_TOOLS_PORT`, `CHAT_EXPLORER_RUNNER_MAX_PARALLEL` and `CHAT_EXPLORER_RUNNER_IDLE_MINUTES` from `runner.maxParallel` (default 5) and `runner.idleMinutes` (default 5), and a fresh `CHAT_EXPLORER_RUNNER_ID` (see [One runner per daemon](#one-runner-per-daemon)). The runner refuses to start without these: start it through the daemon.
+3. The runner checks the installed Claude Code version and builds its image if needed, starts the egress proxy, and reads its own config, `~/.chat-explorer/runner/config.json`. It reads that file only here, so a change needs a daemon restart. It sizes coding containers from Docker's memory (see [Memory](#memory)) and fetches the first GitHub App tokens. Then it logs `Runner started with <image>, coding …` and starts claiming.
 4. **Restarts.** If the runner exits while the daemon is up, the supervisor starts it again after 5 s, then after 30 s for each quick crash after that. A runner that ran for over a minute counts as healthy again, so its next crash restarts after 1 s. Each start gets a new runner id.
 
 ## What the runner asks the backend
@@ -30,20 +30,44 @@ Every call goes to `/api/runner/*` on the main port, with the machine token (`~/
 
 | Call | When | What it's for |
 |---|---|---|
-| `claim` | in a loop, a long poll of up to 30 s, while the runner has a free slot (`maxParallel`) | Takes one fork that needs an answer, with a lease. A runner that is full stops claiming until a slot frees. |
+| `claim` | in a loop, a long poll of up to 30 s, while the runner has a free slot (`maxParallel`) or an idle fork | Takes one fork that needs an answer, with a lease. A full runner with no idle fork stops claiming until a slot frees or a fork goes idle (see [Slots](#slots)). |
 | `note-topics` | in a loop, a long poll of up to 30 s | Notes saved without a topic, for the runner to name. |
 | `forks/:id/heartbeat` | every 20 s per fork it holds | Extends the fork's lease by 60 s. The answer says whether you pressed Stop. |
 | `forks/:id/input` | in a loop per fork, a long poll of up to 30 s | New messages, a stop, a restart, and changed fork settings. |
 | `forks/:id/context`, `turn/start`, `turn/finish`, `answer`, `activity`, `session`, `usage`, `waiting`, `waiting-memory` | as the engine works | The fork's history, and what the engine does. |
-| `forks/:id/release`, `stopped`, `fail` | when a fork's container goes | Gives the lease back: idle, stopped by you, or failed. |
+| `forks/:id/release`, `stopped`, `fail` | when a fork's container goes, or a claimed fork can't start | Gives the lease back: idle or not started, stopped by you, or failed. |
 | `capacity` | every 15 s | Docker memory free for coding forks, for the page. |
 | `capabilities` | every 30 s | What the runner's config allows, for the fork settings. |
 
-**Leases.** A claim gives the runner the fork for 60 s, and each heartbeat extends that. A fork whose container is idle is still held, with heartbeats going, until it has been idle for `idleMinutes`. Only then does its slot free.
+**Leases.** A claim gives the runner the fork for 60 s, and each heartbeat extends that. A fork whose container is idle is still held, with heartbeats going, until it has been idle for `idleMinutes`, or until a waiting fork takes its slot (see [Slots](#slots)).
 
-- A lease that runs out without being given back belongs to a runner that died. The next claim counts that as a failed attempt. If the fork was mid-turn, the claim also marks it **cut off**, and the engine is told to check its work and carry on (`cutOffNotice` in `runner.ts`).
+- A lease that runs out without being given back belongs to a runner that died. The next claim counts that as a failed attempt. If the fork was mid-turn, the claim also marks it **cut off**, and the engine is told to check its work and carry on (`cutOffNotice` in `runner.ts`). A finished turn clears the mark. A release keeps it, so a fork given back before its turn started is still resumed as cut off.
 - After 3 failed attempts, the fork stops being claimed and shows Retry.
 - A runner that slept through its lease keeps it, unless another runner claimed the fork in the meantime. In that case its calls get `409 stale_lease`, and it ends that fork's engine.
+
+## Slots
+
+The runner answers up to `maxParallel` forks at once, one container each. A fork keeps its slot while it answers, and while it's idle, for up to `idleMinutes` after its last turn, so its next message starts at once.
+
+When every slot is taken and a fork goes idle, the claim loop wakes and claims again. When it gets a fork:
+
+1. It picks the fork idle longest (`ForkWorker.idleSince()`). A fork that is answering, still starting, or hasn't answered yet is never picked.
+2. It closes that fork's engine and waits for its slot to free. The fork is released, and its next message starts a new container that resumes the same session.
+3. It starts the claimed fork in that slot.
+
+If no fork is idle any more, because the idle one got a message in the meantime, or if the runner was stopped while the idle fork closed, the claimed fork is released unanswered. It waits for the next free slot, and its cut-off mark stays. A forced stop (see [Stopping](#stopping)) releases nothing: that lease runs out within 60 s, like the others, and the fork counts one failed attempt and resumes as cut off.
+
+So a message waits only while no fork is idle. A coding fork may then still wait for memory.
+
+## Memory
+
+At start, the runner reads Docker's memory once (`codingMemory` in `packages/runner/src/memory-gate.ts`). A change in Docker Desktop needs a daemon restart.
+
+- **The cap per coding container** is `coding.memory` from the runner's config when set. Otherwise it is twice an even share of what Docker can spare among `maxParallel` forks, at least 4 GB and at most all of it. "Spare" is Docker's memory minus 1.5 GB kept for the egress proxy and chat forks. Only with `maxParallel` 1 does a fork get all of it.
+- **A new coding container starts** while Docker has 2.5 GB free, measured, not added up from the caps. Otherwise the fork waits for memory (`waiting-memory`), and the runner checks again every 10 s and whenever a coding fork lets go.
+- **A warning** goes to `runner.log` at start when Docker fits fewer coding forks building at once than `maxParallel`, counting 2 GB per fork, and says how much memory Docker needs. Following it silences it: the advice adds 1 GB for the VM's own use and rounds up to a whole GB.
+
+The README's "Running many forks" section has the numbers measured on this repository and the settings to change.
 
 ## Online and offline
 
@@ -112,7 +136,7 @@ sequenceDiagram
 
 1. The daemon's shutdown (`startBackend` in `packages/backend/src/server.ts`) first stops the runner: SIGTERM, then a wait for it to exit.
 2. The runner's clean stop (`Runner.stop`):
-   - It stops claiming, and closes every fork's engine.
+   - It stops claiming, and closes every fork's engine. A fork it claimed while an idle one closed for it is released, not started, before the stop ends.
    - Closing ends the engine's input, so Claude Code finishes. If its process hasn't exited 5 s later, it is killed, and its container with `docker kill`.
    - Each fork's lease is then given back. A fork that was idle is released. A fork that was mid-turn is reported failed, with "The runner stopped during the answer." That counts as a failed attempt and marks the fork cut off, so the next runner resumes it.
 3. **10 s:** if the clean stop hasn't finished by then, the runner forces it. `Runner.forceStop` kills every engine and its container at once and reports nothing. The runner then exits with 1. The leases run out within 60 s, and the next claim resumes each fork mid-turn as cut off.
@@ -127,7 +151,7 @@ sequenceDiagram
 | File | What's in it |
 |---|---|
 | `~/.chat-explorer/daemon.log` | The daemon's output. `chat-explorer <version> listening on … (pid N)` marks each start. |
-| `~/.chat-explorer/runner.log` | The runner's output, one timestamped line each. `Runner started with …` marks each start, `Runner stopping: <reason>` each stop, and `the stop took over 10 s, so it is forced` a forced one. Errors from the backend show as `Runner: <message>`. |
+| `~/.chat-explorer/runner.log` | The runner's output, one timestamped line each. `Runner started with …` marks each start, followed by `Docker has … of memory: about N coding forks can build or test at once …` when Docker is too small for `maxParallel`. `Runner stopping: <reason>` marks each stop, and `the stop took over 10 s, so it is forced` a forced one. Errors from the backend show as `Runner: <message>`. |
 | `~/.chat-explorer/runner/egress/logs/<fork>.log` | Each fork's allowed and refused connections. |
 
 **When a runner outlives its daemon,** or two runners seem to run:

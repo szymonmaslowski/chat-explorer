@@ -480,10 +480,12 @@ export class RunStore {
     this.publishRun(forkId);
   }
 
-  // The runner let the fork go after its turn, for example when its process went idle.
+  // The runner let the fork go between turns, as when its process went idle, or before its engine
+  // started. A turn that ended cleared `cut_off` already; one that never started leaves it, so the
+  // next claim still tells the engine.
   release(forkId: string, leaseId: string) {
     this.requireLease(forkId, leaseId);
-    this.update(forkId, { ...noLease, cut_off: 0, status: 'idle', status_detail: null });
+    this.update(forkId, { ...noLease, status: 'idle', status_detail: null });
     this.publishRun(forkId);
   }
 
