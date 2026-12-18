@@ -364,7 +364,10 @@ async function decide(decision: 'approve' | 'reject') {
         />
         <template v-if="!waiting">
           <p class="outcome">
-            <LinkedText :text="outcomeLabel(item)" :exploration-id="explorationId" />
+            <LinkedText
+              :text="outcomeLabel(item, request.deferred)"
+              :exploration-id="explorationId"
+            />
             <RouterLink v-if="resultLink(item)" :to="resultLink(item)!.to">{{
               resultLink(item)!.label
             }}</RouterLink>
