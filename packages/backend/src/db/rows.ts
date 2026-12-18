@@ -413,6 +413,7 @@ export interface ActionRequestRow {
   decided_at: number | null;
   reason: string | null;
   allowed_areas: string;
+  deferred: number;
   draft: string | null;
   reported_at: number | null;
   created_at: number;
@@ -431,6 +432,7 @@ export const toActionRequest = (row: ActionRequestRow): ActionRequest => ({
   decidedAt: row.decided_at,
   reason: row.reason,
   allowedAreas: JSON.parse(row.allowed_areas) as AutonomousArea[],
+  deferred: row.deferred === 1,
   draft: row.draft === null ? null : (JSON.parse(row.draft) as RequestDraft),
   createdAt: row.created_at,
   updatedAt: row.updated_at,

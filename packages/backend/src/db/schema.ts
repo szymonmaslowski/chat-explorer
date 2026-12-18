@@ -551,4 +551,9 @@ export const migrations = [
   ALTER TABLE fork_runs DROP COLUMN status;
   ALTER TABLE fork_runs RENAME COLUMN new_status TO status;
   `,
+  `
+  -- An approved card whose new fork waits for the end of the turn that asked for it, so the fork
+  -- starts after that turn's answer. Its items run when the turn ends.
+  ALTER TABLE action_requests ADD COLUMN deferred INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
