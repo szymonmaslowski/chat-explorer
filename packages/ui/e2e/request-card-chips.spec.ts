@@ -25,6 +25,8 @@ async function chatWithCard(
     forkId: mainForkId,
     coding: true,
   });
+  // The turn answers, so an approved fork starts at once, after that answer.
+  await runner.call(`forks/${mainForkId}/answer`, { leaseId: lease.leaseId, content: 'Asked.' });
   const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
   const [card] = snapshot.requests;
   const newForkId: string = card.items.find(

@@ -16,6 +16,8 @@ async function chatWithCard(request: APIRequestContext) {
   });
   await runner.call(`forks/${mainForkId}/input`, { leaseId: lease.leaseId });
   await runner.tool(lease.toolsToken, 'request_fork', { title: 'Research', brief: 'Look it up.' });
+  // The turn answers, so an approved fork starts at once, after that answer.
+  await runner.call(`forks/${mainForkId}/answer`, { leaseId: lease.leaseId, content: 'Asked.' });
   return { explorationId, mainForkId };
 }
 

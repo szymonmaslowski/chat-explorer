@@ -39,6 +39,11 @@ test("approves a fork the coordinator requested, with the user's edit", async ({
   });
   expect(asked.result.isError).toBeFalsy();
   const { forkId } = JSON.parse(asked.result.content[0].text);
+  // The turn answers, so the approved fork starts at once, after that answer.
+  await runner.call(`forks/${mainForkId}/answer`, {
+    leaseId: lease.leaseId,
+    content: 'I asked for a fork.',
+  });
 
   await page.goto(`/e/${explorationId}/f/${mainForkId}`);
   const card = page.locator('.request-card.waiting');
@@ -137,4 +142,42 @@ test('keeps edits on a card across a reload and shows them on another device', a
   await reloaded.getByLabel('Reason for rejecting').fill('Not yet');
   await expect(elsewhere.getByLabel('Reason for rejecting')).toHaveValue('Not yet');
   await other.close();
+});
+
+test('starts a fork approved mid-turn once the turn answers, after that answer', async ({
+  page,
+  request,
+}) => {
+  const { explorationId, mainForkId } = await newChat(request, 'Plan the work');
+  await request.patch(`/api/forks/${mainForkId}/coordination`, { data: { coordination: true } });
+  const runner = fakeRunner(request);
+  const { lease } = await runner.call('claim', {
+    runnerId: 'e2e-runner',
+    explorationId,
+    waitMs: 5_000,
+  });
+  await runner.call(`forks/${mainForkId}/input`, { leaseId: lease.leaseId });
+  await runner.call(`forks/${mainForkId}/turn/start`, { leaseId: lease.leaseId });
+  const asked = await runner.tool(lease.toolsToken, 'request_fork', {
+    title: 'Research',
+    brief: 'Look it up.',
+  });
+  const { forkId } = JSON.parse(asked.result.content[0].text);
+
+  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  const card = page.locator('.request-card.waiting');
+  await card.getByRole('button', { name: 'Approve 1' }).click();
+  await card.getByRole('button', { name: 'Sure?' }).click();
+  const record = page.locator('.request-card:not(.waiting)');
+  await expect(record).toContainText('starts when Claude finishes answering');
+  await expect(record.getByRole('link', { name: 'Open the fork' })).toHaveCount(0);
+
+  await runner.call(`forks/${mainForkId}/answer`, {
+    leaseId: lease.leaseId,
+    content: 'Here is the plan.',
+  });
+  await expect(record).toContainText('Approved 1 of 1');
+  await record.getByRole('link', { name: 'Open the fork' }).click();
+  await expect(page).toHaveURL(new RegExp(`/f/${forkId}`));
+  await expect(page.locator('.conversation')).toContainText('Here is the plan.');
 });
