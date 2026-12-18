@@ -36,6 +36,8 @@ const props = defineProps<{
   splittable: boolean;
   // Counted back from the fork's newest answer, which is 0; null for the user's messages.
   answerIndex: number | null;
+  // The next answer on the fork's path, or null when this is the newest answer.
+  nextAnswerId: string | null;
 }>();
 const emit = defineEmits<{
   markUnread: [];
@@ -75,6 +77,10 @@ const content = ref<HTMLElement | null>(null);
 const article = ref<HTMLElement | null>(null);
 const jumpable = computed(() => props.message.role === 'assistant' && props.message.content !== '');
 const jumpTo = (edge: 'start' | 'end') => article.value && scrollToEdge(article.value, edge);
+function goToNextAnswer() {
+  const nextAnswer = props.nextAnswerId && document.getElementById(`m-${props.nextAnswerId}`);
+  if (nextAnswer) scrollToEdge(nextAnswer, 'start');
+}
 // An answer's header sticks under the page's header while the answer is read; a click on it brings
 // the answer's start back, and the header with it.
 function onHeaderClick(event: MouseEvent) {
@@ -301,13 +307,14 @@ onMounted(findBlocks);
         <MediaIcon :name="copied ? 'check' : 'copy'" />
       </button>
       <button
+        v-if="nextAnswerId"
         type="button"
         class="icon-button"
-        aria-label="Go to the end of the answer"
-        title="Go to the end of the answer"
-        @click="jumpTo('end')"
+        aria-label="Go to the next answer"
+        title="Go to the next answer"
+        @click="goToNextAnswer"
       >
-        <MediaIcon name="to-end" />
+        <MediaIcon name="next-answer" />
       </button>
       <button
         type="button"
