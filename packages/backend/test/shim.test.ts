@@ -13,7 +13,7 @@ import { EventBus } from '../src/store/event-bus.js';
 import { FeedbackHub } from '../src/store/feedback-hub.js';
 import { RunStore } from '../src/store/runs.js';
 import { ChatStore } from '../src/store/store.js';
-import { createTestSpeaker, createTestTranscriber, testMachineToken } from './helpers.js';
+import { createTestSpeaker, createTestTranscriber, freePort, testMachineToken } from './helpers.js';
 
 const version = '0.0.0-test';
 let server: Server;
@@ -22,7 +22,7 @@ let config: ReturnType<typeof loadConfig>;
 const shims: ReturnType<typeof createShim>[] = [];
 
 beforeEach(async () => {
-  process.env.CHAT_EXPLORER_PORT = String(40_000 + Math.floor(Math.random() * 20_000));
+  process.env.CHAT_EXPLORER_PORT = String(await freePort());
   config = loadConfig();
   const bus = new EventBus();
   const database = new Database(':memory:');

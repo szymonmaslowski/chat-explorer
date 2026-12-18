@@ -10,7 +10,7 @@ import { loadConfig } from '@chat-explorer/shared/config.js';
 import { buildRunContext } from '../src/store/run-context.js';
 import { RequestStore } from '../src/store/requests.js';
 import { createToolsApp } from '../src/api/tools-app.js';
-import { createTestApp, seedConversation } from './helpers.js';
+import { createTestApp, freePort, seedConversation } from './helpers.js';
 
 const testToolsPort = 5000;
 
@@ -240,7 +240,7 @@ describe("the terminal's request tools", () => {
   });
 
   it('create waiting requests in the main fork, without a setting', async () => {
-    process.env.CHAT_EXPLORER_PORT = String(40_000 + Math.floor(Math.random() * 20_000));
+    process.env.CHAT_EXPLORER_PORT = String(await freePort());
     const config = loadConfig();
     const context = createTestApp();
     server = createServer(

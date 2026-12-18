@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/api/app.js';
@@ -18,6 +19,18 @@ import { RunStore } from '../src/store/runs.js';
 import { ChatStore } from '../src/store/store.js';
 
 export const testPort = 4999;
+
+// A port the system just gave out, so free now. A port picked at random may be the local end of
+// another program's connection, such as a test running beside this one, and listening there fails.
+export const freePort = () =>
+  new Promise<number>((resolve) => {
+    const server = createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+
 export const testMachineToken = 'test-machine-token';
 
 export function createTestStore() {

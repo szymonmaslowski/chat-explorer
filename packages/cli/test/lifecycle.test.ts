@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
+import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,9 +23,22 @@ const withFakeVersion = async <Result>(version: string, run: () => Promise<Resul
   }
 };
 
-beforeEach(() => {
+// A port the system just gave out, so free now. A port picked at random may be the local end of
+// another program's connection, such as a test running beside this one: the daemon then can't listen
+// there, and a start waits for it until it gives up.
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const server = createNetServer();
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+
+beforeEach(async () => {
   process.env.CHAT_EXPLORER_HOME = mkdtempSync(join(tmpdir(), 'chat-explorer-test-'));
-  process.env.CHAT_EXPLORER_PORT = String(40_000 + Math.floor(Math.random() * 20_000));
+  process.env.CHAT_EXPLORER_PORT = String(await freePort());
+  process.env.CHAT_EXPLORER_TOOLS_PORT = String(await freePort());
   config = loadConfig();
 });
 
