@@ -1,6 +1,6 @@
 import type { SpeechInspection } from './voices.js';
 
-export const speechEngineNames = ['chatterbox', 'say'] as const;
+export const speechEngineNames = ['chatterbox', 'say', 'silent'] as const;
 export type SpeechEngineName = (typeof speechEngineNames)[number];
 
 export interface SpeechEngine {
