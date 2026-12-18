@@ -724,3 +724,25 @@ test('a note draft shows its group, and the group can change while editing', asy
   await card.getByRole('button', { name: 'Save' }).click();
   await expect(card.locator('.group-field .value')).toHaveText(other);
 });
+
+test.describe('on a wide screen', () => {
+  test.use({ viewport: { width: 1700, height: 900 } });
+
+  test('an expanded note editor stays inside the notes column, beside the chats list', async ({
+    page,
+    request,
+  }) => {
+    const explorationId = await newChat(request);
+    await page.goto(`/e/${explorationId}/notes`);
+    await expect(page.locator('.chats-column')).toBeVisible();
+    await page.getByRole('button', { name: '+ New note' }).click();
+    await page.getByLabel('Topic').fill('A long note');
+    await page.locator('.note-editor').getByRole('button', { name: 'Expand' }).click();
+
+    const column = (await page.locator('.main-column').boundingBox())!;
+    const box = (await page.locator('.note-editor').boundingBox())!;
+    expect(column.x).toBeGreaterThan(0);
+    expect(box.x).toBeGreaterThanOrEqual(column.x - 1);
+    expect(box.x + box.width).toBeLessThanOrEqual(column.x + column.width + 1);
+  });
+});
