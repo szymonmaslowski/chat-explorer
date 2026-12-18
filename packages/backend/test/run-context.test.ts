@@ -34,6 +34,17 @@ describe('the context of a new engine session', () => {
     );
   });
 
+  it('tells the agent where reply tags go and when to tag a message', () => {
+    const { store } = createTestStore();
+    const { mainFork } = store.createExploration({ messages: [{ role: 'user', content: 'Hi' }] });
+    const { systemPrompt } = buildRunContext(store, mainFork.id, {
+      resume: true,
+      pendingIds: new Set(),
+    });
+    expect(systemPrompt).toContain('on a line of their own followed by a blank line');
+    expect(systemPrompt).toContain('only for a message whose text starts with that tag');
+  });
+
   it('tells every fork to write its Brief, next to the summary line', () => {
     const { store } = createTestStore();
     const { mainFork } = store.createExploration({ messages: [{ role: 'user', content: 'Hi' }] });
