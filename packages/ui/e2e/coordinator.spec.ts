@@ -39,6 +39,11 @@ test("approves a fork the coordinator requested, with the user's edit", async ({
   });
   expect(asked.result.isError).toBeFalsy();
   const { forkId } = JSON.parse(asked.result.content[0].text);
+  // Claude answers its turn before the user approves, so the fork starts after that answer.
+  await runner.call(`forks/${mainForkId}/answer`, {
+    leaseId: lease.leaseId,
+    content: 'I asked for a fork.',
+  });
 
   await page.goto(`/e/${explorationId}/f/${mainForkId}`);
   const card = page.locator('.request-card.waiting');
