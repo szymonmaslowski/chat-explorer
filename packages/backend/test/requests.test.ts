@@ -1194,3 +1194,56 @@ describe('review fixes', () => {
     ).toThrow(new RegExp(`waits for request ${pending.requestId}`));
   });
 });
+
+describe("a fork requested in a chat's first turn", () => {
+  // A new chat: the user's first message, not answered yet.
+  const firstTurn = () => {
+    const context = createTestStore();
+    const { exploration, mainFork } = context.store.createExploration({
+      title: 'New',
+      messages: [{ role: 'user', content: 'Split the work' }],
+    });
+    const requests = new RequestStore(context.store);
+    return { ...context, requests, explorationId: exploration.id, mainForkId: mainFork.id };
+  };
+
+  it("never starts on the user's unanswered question, and waits for the answer", () => {
+    const { store, requests, mainForkId } = firstTurn();
+    const question = store.fork(mainForkId).tipMessageId!;
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    expect(() => requests.decide(asked.requestId, { decision: 'approve' })).toThrow(
+      /hasn't answered in this fork yet/,
+    );
+    expect(requests.get(asked.requestId).status).toBe('waiting');
+    const answer = store.addRunnerAnswer(mainForkId, 'Here are the parts.');
+    requests.decide(asked.requestId, { decision: 'approve' });
+    expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
+    expect(store.fork(asked.forkId!).baseMessageId).not.toBe(question);
+  });
+
+  it('becomes a card under the Autonomous setting, rather than starting', () => {
+    const { store, requests, mainForkId, explorationId } = firstTurn();
+    store.setForkAutonomous(mainForkId, ['forks']);
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    expect(asked.status).toBe('waiting for approval');
+    expect(store.snapshot(explorationId).forks).toHaveLength(1);
+  });
+
+  it('starts after the question when the user picks it on the card', () => {
+    const { store, requests, mainForkId } = firstTurn();
+    const question = store.fork(mainForkId).tipMessageId!;
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    const { original } = requests.get(asked.requestId).items[0]!;
+    requests.decide(asked.requestId, {
+      decision: 'approve',
+      items: [
+        {
+          id: asked.itemId,
+          selected: true,
+          action: { ...original, baseMessageId: question } as RequestAction,
+        },
+      ],
+    });
+    expect(store.fork(asked.forkId!).baseMessageId).toBe(question);
+  });
+});

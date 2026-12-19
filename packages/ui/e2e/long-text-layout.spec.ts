@@ -101,7 +101,9 @@ test('long text in an answer and in a request card never widens the page', async
   const { explorationId, mainForkId } = await chatWithLongText(request);
   await page.goto(`/e/${explorationId}/f/${mainForkId}`);
   const card = page.locator('.request-card.waiting');
-  const chip = card.locator('a.ref-chip');
+  // The settings item names the main fork with a chip; the fork item's "Branches from" line
+  // names it with another, outside the item's text.
+  const chip = card.locator('.what a.ref-chip');
   await expect(chip).toHaveCount(1);
   await expect(page.locator('.message.assistant pre')).toBeVisible();
   await expectPageFitsTheScreen(page);
