@@ -32,6 +32,9 @@ const cut = (text: string) =>
 
 const notFound = (what: string) => new StoreError('not_found', `${what} not found.`);
 
+const noAnswerYet =
+  "Claude hasn't answered in this fork yet, so the new fork has no answer to start after. Approve it once the answer is there, or pick a message to start after.";
+
 const describeTarget = (target: { kind: 'fork' | 'group'; id: string }) =>
   `${target.kind === 'fork' ? 'Fork' : 'Note group'} ${target.id}`;
 
@@ -94,7 +97,13 @@ export class RequestStore {
     // fork's conversation keeps its own items, and this one waits on a card of its own.
     const promiser = this.waitingPromiser(fork.explorationId, targetOf(action));
     this.validate(fork.explorationId, forkId, action, promiser);
-    if (!promiser && this.isAutonomous(fork, action)) {
+    // A fork that would start before any answer waits on a card: the Autonomous setting can't
+    // start it now.
+    if (
+      !promiser &&
+      this.isAutonomous(fork, action) &&
+      !this.beforeAnyAnswer({ fork_id: fork.id, after_message_id: fork.tipMessageId }, action)
+    ) {
       return this.runAutonomously(fork, requestedBy, action);
     }
     const item: RequestItem = {
@@ -218,6 +227,21 @@ export class RequestStore {
         target.id,
         explorationId,
       ) ?? null
+    );
+  }
+
+  // A new fork under the asking fork, at the answer of the asking turn, while the asking fork has
+  // no answer at all yet, as in a chat's first turn: the only message to start after would be the
+  // user's unanswered question, which belongs to the asking fork.
+  private beforeAnyAnswer(
+    row: Pick<ActionRequestRow, 'fork_id' | 'after_message_id'>,
+    action: RequestAction,
+  ) {
+    return (
+      action.kind === 'fork' &&
+      (action.parentForkId ?? row.fork_id) === row.fork_id &&
+      !action.baseMessageId &&
+      this.chats.turnAnswer(row.fork_id, row.after_message_id) === null
     );
   }
 
@@ -364,6 +388,9 @@ export class RequestStore {
     if (!planned.some((entry) => entry.selected)) {
       throw new StoreError('invalid', 'Tick at least one item to approve, or reject the request.');
     }
+    if (planned.some((entry) => entry.selected && this.beforeAnyAnswer(row, entry.final))) {
+      throw new StoreError('invalid', noAnswerYet);
+    }
     // An item on a fork or group another waiting card creates has to wait for that card.
     for (const entry of planned) {
       if (!entry.selected) continue;
@@ -501,6 +528,7 @@ export class RequestStore {
       case 'fork': {
         this.checkCeilings(action);
         const parentForkId = action.parentForkId ?? row.fork_id;
+        if (this.beforeAnyAnswer(row, action)) throw new StoreError('invalid', noAnswerYet);
         const fork = chats.startFork({
           forkId: action.forkId,
           parentForkId,
