@@ -101,7 +101,7 @@ test('long text in an answer and in a request card never widens the page', async
   const { explorationId, mainForkId } = await chatWithLongText(request);
   await page.goto(`/e/${explorationId}/f/${mainForkId}`);
   const card = page.locator('.request-card.waiting');
-  const chip = card.locator('a.ref-chip');
+  const chip = card.locator('.what a.ref-chip');
   await expect(chip).toHaveCount(1);
   await expect(page.locator('.message.assistant pre')).toBeVisible();
   await expectPageFitsTheScreen(page);
@@ -240,9 +240,13 @@ test('comment cards, the fork menu and the bookmarks open inside the screen', as
   await expect(page.locator('.opened-comments .comment-card')).toContainText('Why short?');
   await expectPageFitsTheScreen(page);
 
-  const menu = await forkMenu(page);
+  await forkMenu(page);
   await expectPageFitsTheScreen(page);
-  await menu.getByRole('menuitem', { name: /^Bookmarks/ }).click();
+  // The bookmarks open from the badge by the fork's name.
+  await page
+    .locator('.exploration-header .title-group')
+    .getByRole('button', { name: 'Bookmarks (1)' })
+    .click();
   await expect(page.getByRole('list', { name: 'Bookmarks' })).toBeVisible();
   await expectPageFitsTheScreen(page);
 });
