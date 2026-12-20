@@ -1143,11 +1143,24 @@ export class ChatStore {
   // A final reply that posts nothing (no text, or "[no reply]") may still bring a Brief, as the answer
   // to the ask does. It goes with the newest message the turn saw. False for a reply with text to
   // post.
-  keepBriefOfNoReply(forkId: string, content: string, seenUpTo: string) {
+  //
+  // The reply to the ask is `briefOnly`: nothing of it is posted, whatever text it has besides the
+  // Brief, as the ask was not a message the reader sent.
+  keepBriefOfNoReply(
+    forkId: string,
+    content: string,
+    seenUpTo: string,
+    options: { briefOnly?: boolean } = {},
+  ) {
     const fork = this.requireWritableFork(forkId);
     const { content: text, update } = takeBrief(content);
-    if (text.trim() !== '' && text.trim() !== noReply) return false;
-    if (update === null) return true;
+    const posts = text.trim() !== '' && text.trim() !== noReply;
+    if (posts && !options.briefOnly) return false;
+    if (posts) console.warn(`Dropped the text of fork ${fork.id}'s reply to the Brief ask.`);
+    if (update === null) {
+      if (options.briefOnly) console.warn(`Fork ${fork.id}'s reply to the Brief ask had no Brief.`);
+      return true;
+    }
     const seen = this.newestSeen(fork, seenUpTo);
     if (!seen) {
       console.warn(`Dropped the Brief of fork ${fork.id}: ${seenUpTo} is not in the fork.`);

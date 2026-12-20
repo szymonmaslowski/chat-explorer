@@ -299,10 +299,19 @@ describe('the runner', () => {
       failed: false,
       contextWindow: null,
     });
+    // The ask comes at once; its reply has no Brief either, so the next turn is reminded.
+    await until(() => engineRuns[0]!.sent.length === 3);
+    expect(engineRuns[0]!.sent[2]).toMatch(/^Reply with only this fork's Brief/);
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: '[no reply]',
+      failed: false,
+      contextWindow: null,
+    });
     await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
     store.submit(explorationId, mainForkId, 'Next');
-    await until(() => engineRuns[0]!.sent.length === 3);
-    expect(engineRuns[0]!.sent[2]).toMatch(/^Your last reply had no Brief[\s\S]*Next$/);
+    await until(() => engineRuns[0]!.sent.length === 4);
+    expect(engineRuns[0]!.sent[3]).toMatch(/^Your last reply had no Brief[\s\S]*Next$/);
     await runner.stop();
   });
 
@@ -355,6 +364,31 @@ describe('the runner', () => {
       text: 'Answered Quick.',
       coversMessageId: messages().at(-1)!.id,
     });
+    await runner.stop();
+  });
+
+  it('posts nothing of the reply to the Brief ask, and keeps only its Brief', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId, messages } = setup();
+    runner.start();
+    store.submit(explorationId, mainForkId, 'Quick');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    const before = messages().length;
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: '[no reply]',
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => engineRuns[0]!.sent.length === 2);
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: "Here's the updated Brief:\n\n<brief>\nAnswered Quick.\n</brief>",
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+    expect(messages()).toHaveLength(before);
+    expect(store.forkBrief(mainForkId)).toMatchObject({ text: 'Answered Quick.' });
     await runner.stop();
   });
 

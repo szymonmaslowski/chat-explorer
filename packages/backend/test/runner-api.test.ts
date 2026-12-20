@@ -187,6 +187,34 @@ describe('runner API', () => {
     );
   });
 
+  it('posts nothing of a reply to the Brief ask, with or without text besides its Brief', async () => {
+    const { runner, store, explorationId, mainForkId } = setup();
+    store.submit(explorationId, mainForkId, 'First');
+    const { leaseId } = (await runner('claim', { runnerId: 'runner-a' })).body.lease;
+    const first = (await runner(`forks/${mainForkId}/input`, { leaseId })).body.messages[0].id;
+    const count = store.readFork(mainForkId).messages.length;
+
+    const withText = await runner(`forks/${mainForkId}/answer`, {
+      leaseId,
+      content: 'Done.\n\n<brief>\nKept alone.\n</brief>',
+      seenUpTo: first,
+      briefOnly: true,
+    });
+    expect(withText).toEqual({ status: 200, body: { posted: false } });
+    const noBrief = await runner(`forks/${mainForkId}/answer`, {
+      leaseId,
+      content: 'I forgot the Brief.',
+      seenUpTo: first,
+      briefOnly: true,
+    });
+    expect(noBrief).toEqual({ status: 200, body: { posted: false } });
+    expect(store.readFork(mainForkId).messages).toHaveLength(count);
+    expect(store.forkBrief(mainForkId)).toMatchObject({
+      text: 'Kept alone.',
+      coversMessageId: first,
+    });
+  });
+
   it('hands a message sent during a turn to the runner waiting for input', async () => {
     const { runner, store, explorationId, mainForkId } = setup();
     store.submit(explorationId, mainForkId, 'First');

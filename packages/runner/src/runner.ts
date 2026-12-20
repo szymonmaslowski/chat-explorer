@@ -518,8 +518,9 @@ class ForkWorker {
         }
         const answer = event.answer.trim();
         // A "[no reply]" that carries a Brief still goes to the daemon, which keeps only the Brief.
-        if (answer && answer !== noReply) {
-          await client.answer(this.lease, event.answer, this.newestSentId!);
+        // So does the reply to the Brief ask, of which the daemon posts nothing.
+        if (answer && (answer !== noReply || this.askingBrief)) {
+          await client.answer(this.lease, event.answer, this.newestSentId!, this.askingBrief);
         }
         await this.endTurn();
     }

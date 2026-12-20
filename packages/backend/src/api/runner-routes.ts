@@ -39,7 +39,11 @@ const finishBody = leaseBody.extend({
   more: z.boolean().optional(),
   askedBrief: z.boolean().optional(),
 });
-const answerBody = leaseBody.extend({ content: z.string().min(1), seenUpTo: z.string() });
+const answerBody = leaseBody.extend({
+  content: z.string().min(1),
+  seenUpTo: z.string(),
+  briefOnly: z.boolean().optional(),
+});
 const activityBody = leaseBody.extend({
   afterMessageId: z.string(),
   kind: z.enum(['tool', 'text', 'progress']),
@@ -243,8 +247,10 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
   });
 
   app.post('/api/runner/forks/:forkId/answer', async (context) => {
-    const { leaseId, content, seenUpTo } = answerBody.parse(await context.req.json());
-    const answered = runs.finalAnswer(context.req.param('forkId'), leaseId, content, seenUpTo);
+    const { leaseId, content, seenUpTo, briefOnly } = answerBody.parse(await context.req.json());
+    const answered = runs.finalAnswer(context.req.param('forkId'), leaseId, content, seenUpTo, {
+      briefOnly,
+    });
     return answered ? context.json(answered, 201) : context.json({ posted: false });
   });
 

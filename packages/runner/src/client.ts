@@ -96,8 +96,9 @@ export class RunnerClient {
 
   // `seenUpTo` is the newest message handed to the engine, where a reply that posts nothing keeps
   // its Brief.
-  answer(lease: Lease, content: string, seenUpTo: string) {
-    return this.fork(lease, 'answer', { content, seenUpTo });
+  // `briefOnly` marks the reply to the Brief ask: the daemon keeps its Brief and posts nothing.
+  answer(lease: Lease, content: string, seenUpTo: string, briefOnly = false) {
+    return this.fork(lease, 'answer', { content, seenUpTo, briefOnly });
   }
 
   activity(lease: Lease, activity: { afterMessageId: string; kind: ActivityKind; text: string }) {
