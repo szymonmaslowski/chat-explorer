@@ -142,7 +142,7 @@ test('says when the Brief is behind, links the message it covers, and asks for a
   });
   await turn('Redis is one, and this reply forgot its Brief.');
   const behind = brief.getByRole('status');
-  await expect(behind).toContainText("it covers the thread up to Claude's answer of");
+  await expect(behind).toContainText('it covers the thread up to the answer of');
   await expect(behind).toContainText('2 messages ago');
 
   await behind.getByRole('button', { name: 'Get a fresh Brief' }).click();

@@ -45,7 +45,7 @@ const coveredLink = computed(() =>
 const coveredLabel = computed(() => {
   const message = covered.value?.message;
   if (!message) return '';
-  const who = message.role === 'assistant' ? "Claude's answer" : 'your message';
+  const who = message.role === 'assistant' ? 'the answer' : 'your message';
   return `${who} of ${formatDateTime(message.createdAt)}`;
 });
 
@@ -99,6 +99,10 @@ async function askForBrief() {
       >
         {{ brief ? 'Get a fresh Brief' : 'Write a Brief' }}
       </button>
+      <p v-if="!asked" class="cost">
+        This asks the fork's agent. A fork idle for a while starts its session again for it, which
+        reads the whole conversation.
+      </p>
       <p v-if="askError" class="error" role="alert">{{ askError }}</p>
     </div>
   </section>
@@ -144,6 +148,10 @@ async function askForBrief() {
 
 .out-of-date p {
   margin: 0;
+}
+
+.cost {
+  font-size: 0.75rem;
 }
 
 .error {
