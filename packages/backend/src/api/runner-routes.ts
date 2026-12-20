@@ -184,6 +184,7 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
       return context.json<RunInput>({
         messages: [],
         others: null,
+        briefReminder: null,
         stop: false,
         restart,
         coding,
@@ -195,14 +196,19 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     // next message.
     const news =
       input.messages.length > 0
-        ? [
-            runs.othersUpdate(forkId, leaseId),
-            options.requests.takeOutcomes(forkId),
-            store.briefReminder(forkId),
-          ]
+        ? [runs.othersUpdate(forkId, leaseId), options.requests.takeOutcomes(forkId)]
         : [];
     const others = news.filter((part) => part !== null).join('\n\n') || null;
-    return context.json<RunInput>({ ...input, others, restart, coding, model, network });
+    const briefReminder = input.messages.length > 0 ? store.briefReminder(forkId) : null;
+    return context.json<RunInput>({
+      ...input,
+      others,
+      briefReminder,
+      restart,
+      coding,
+      model,
+      network,
+    });
   });
 
   app.post('/api/runner/forks/:forkId/context', async (context) => {

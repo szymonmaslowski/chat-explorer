@@ -274,6 +274,34 @@ describe('the runner', () => {
     await runner.stop();
   });
 
+  it('reminds about a missing Brief only before a message that starts a turn', async () => {
+    const { runner, engineRuns, runs, database, store, explorationId, mainForkId } = setup();
+    runner.start();
+    store.submit(explorationId, mainForkId, 'First');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    // An answer posted mid-turn with the answer tool, without a Brief.
+    const { lease_id: leaseId } = database.get<{ lease_id: string }>(
+      'SELECT lease_id FROM fork_runs WHERE fork_id = ?',
+      mainForkId,
+    )!;
+    runs.answer(mainForkId, leaseId, 'A quick part, with no Brief.');
+    store.submit(explorationId, mainForkId, 'Sent mid-turn');
+    await until(() => engineRuns[0]!.sent.length === 2);
+    expect(engineRuns[0]!.sent[1]).toBe('Sent mid-turn');
+
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: '[no reply]',
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+    store.submit(explorationId, mainForkId, 'Next');
+    await until(() => engineRuns[0]!.sent.length === 3);
+    expect(engineRuns[0]!.sent[2]).toMatch(/^Your last reply had no Brief[\s\S]*Next$/);
+    await runner.stop();
+  });
+
   it('hands a message sent mid-turn to the same engine, without the history', async () => {
     const { runner, engineRuns, store, explorationId, mainForkId, messages } = setup();
     runner.start();

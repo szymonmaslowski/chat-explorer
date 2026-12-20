@@ -152,13 +152,14 @@ describe('fork briefs', () => {
         })
       ).json();
     const first = await input();
-    expect(first.others).toContain('Your last reply had no Brief');
+    expect(first.briefReminder).toContain('Your last reply had no Brief');
+    expect(first.others ?? '').not.toContain('Brief');
     runs.answer(mainForkId, lease.leaseId, withBrief('Planned.', 'Plans it.'));
     runs.finishTurn(mainForkId, lease.leaseId, first.messages.at(-1).id);
     store.submit(explorationId, mainForkId, 'Next');
     const next = await input();
     expect(next.messages.map((message: { text: string }) => message.text)).toEqual(['Next']);
-    expect(next.others ?? '').not.toContain('Brief');
+    expect(next.briefReminder).toBeNull();
   });
 
   it('gives the terminal the reminder on a pending fork', () => {

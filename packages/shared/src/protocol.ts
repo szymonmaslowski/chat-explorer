@@ -46,6 +46,9 @@ export interface RunInput {
   messages: PendingMessage[];
   // What changed in the chat's other forks since the engine last heard.
   others: string | null;
+  // Set when the fork's last reply had no Brief. It goes before a message that starts a turn, and
+  // not into a turn still running, whose final reply brings one.
+  briefReminder: string | null;
   stop: boolean;
   // The reader asked for a fresh container: let this one go once no turn runs.
   restart: boolean;
