@@ -8,6 +8,7 @@ import {
   showThread,
 } from './helpers';
 import { fakeRunner } from './coordinator-helpers';
+import { checkEveryMs, seenAfterMs } from '../src/lib/read-timing';
 
 const header = '.exploration-header';
 
@@ -224,7 +225,8 @@ test('keeps an unread answer unread, and marked, while the page shows the Brief'
   await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
   const header = page.locator('.exploration-header');
   await expect(header.getByRole('img', { name: 'New answer' })).toBeVisible();
-  await page.waitForTimeout(1_500);
+  // Longer than an answer on screen takes to count as read, and one check after it.
+  await page.waitForTimeout(seenAfterMs + 2 * checkEveryMs);
   const unread = async () =>
     (await (await request.get(`/api/explorations/${explorationId}`)).json()).messages.filter(
       (message: { role: string; readAt: number | null }) =>

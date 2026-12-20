@@ -1,12 +1,11 @@
 import type { Fork, MessageHead } from '@shared/types';
 import { onBeforeUnmount, reactive, watch, type Ref } from 'vue';
 import { isUnread } from '../lib/read-state';
+import { checkEveryMs, seenAfterMs } from '../lib/read-timing';
 import { visibleArea } from '../lib/reading-line';
 import type { ExplorationState } from '../stores/exploration';
 import { markRead, markUnreadFrom } from '../stores/read-state';
 
-const seenAfterMs = 3_000;
-const checkEveryMs = 500;
 // How much of an answer's start has to be on screen for it to count as being looked at.
 const visibleStartPx = 40;
 
