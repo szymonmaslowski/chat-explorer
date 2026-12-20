@@ -1,3 +1,4 @@
+import type { ForkBrief } from './brief.js';
 import type { ClaudeModel } from './models.js';
 import type { CredentialType, ForkNetwork } from './network.js';
 import type { ActionRequest, AutonomousArea } from './requests.js';
@@ -349,6 +350,8 @@ export interface Snapshot {
   notes: Note[];
   bookmarks: Bookmark[];
   forkRuns: ForkRun[];
+  // One per fork that has a Brief.
+  briefs: ForkBrief[];
   activities: Activity[];
   requests: ActionRequest[];
   sessionStatus: SessionStatus;
@@ -379,11 +382,12 @@ export type ChangeKind =
   | 'note'
   | 'bookmark'
   | 'fork_run'
+  | 'fork_brief'
   | 'activity'
   | 'request';
 
-// What changed in a chat after a number of the change log, as it is now. A reply draft and a
-// fork run are named by their fork's id.
+// What changed in a chat after a number of the change log, as it is now. A reply draft, a fork run
+// and a fork's Brief are named by their fork's id.
 export interface ChangeSet {
   seq: number;
   // The log no longer reaches back that far, so the chat has to be loaded fresh.
@@ -399,6 +403,7 @@ export interface ChangeSet {
   notes: Note[];
   bookmarks: Bookmark[];
   forkRuns: ForkRun[];
+  briefs: ForkBrief[];
   activities: Activity[];
   requests: ActionRequest[];
   deleted: { kind: ChangeKind; id: string }[];
@@ -437,6 +442,7 @@ export type ExplorationEvent =
   | { type: 'exploration.updated'; exploration: Exploration }
   | { type: 'exploration.deleted'; explorationId: string }
   | { type: 'fork-run.updated'; run: ForkRun }
+  | { type: 'brief.updated'; brief: ForkBrief }
   | { type: 'activity.added'; activity: Activity }
   | { type: 'activities.interrupted'; forkId: string; attempt: number }
   | { type: 'request.created'; request: ActionRequest }

@@ -32,6 +32,7 @@ describe('fork briefs', () => {
     expect(reply.content).toBe('The answer.');
     expect(store.readFork(mainForkId).messages.at(-1)!.text).toBe('The answer.');
     expect(store.forkBrief(mainForkId)).toEqual({
+      forkId: mainForkId,
       text: 'Builds the Brief.',
       updatedAt: 2_000_000,
       coversMessageId: reply.id,
@@ -64,6 +65,7 @@ describe('fork briefs', () => {
     clock.now = 3_000_000;
     const second = store.addRunnerAnswer(mainForkId, withBrief('Two.', 'Second'));
     expect(store.forkBrief(mainForkId)).toEqual({
+      forkId: mainForkId,
       text: 'Second',
       updatedAt: 3_000_000,
       coversMessageId: second.id,
@@ -79,6 +81,7 @@ describe('fork briefs', () => {
     const reply = store.addRunnerAnswer(mainForkId, 'A small answer.\n\n<brief-unchanged/>');
     expect(reply.content).toBe('A small answer.');
     expect(store.forkBrief(mainForkId)).toEqual({
+      forkId: mainForkId,
       text: 'Still true',
       updatedAt: 4_000_000,
       coversMessageId: reply.id,

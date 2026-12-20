@@ -22,6 +22,7 @@ import type {
   Snapshot,
 } from '@shared/types';
 import type { ActionRequest } from '@shared/requests';
+import type { ForkBrief } from '@shared/brief';
 import { taggedIds } from '@shared/answer-tags';
 import { joinForkGroup, leaveForkGroup } from '@shared/fork-groups';
 import { defaultGroupName, noteForkMessage, reorderedIds } from '@shared/notes';
@@ -70,6 +71,8 @@ export interface ExplorationState {
   bookmarks: Map<string, Bookmark>;
   // By fork: what the runner is doing there.
   forkRuns: Map<string, ForkRun>;
+  // By fork: its Brief, for forks that have one.
+  briefs: Map<string, ForkBrief>;
   // The runner steps loaded so far: those of running attempts, and of attempts opened.
   activities: Map<string, Activity>;
   // Every attempt, counted, by attemptKey.
@@ -107,6 +110,7 @@ const eventTypes: ExplorationEvent['type'][] = [
   'bookmark.created',
   'bookmark.deleted',
   'fork-run.updated',
+  'brief.updated',
   'reply-draft.updated',
   'activity.added',
   'activities.interrupted',
@@ -222,6 +226,9 @@ export function applyEvent(state: ExplorationState, event: ExplorationEvent) {
       break;
     case 'fork-run.updated':
       put(state.forkRuns, event.run.forkId, event.run);
+      break;
+    case 'brief.updated':
+      put(state.briefs, event.brief.forkId, event.brief);
       break;
     case 'reply-draft.updated':
       put(state.replyDrafts, event.draft.forkId, event.draft);
@@ -792,6 +799,7 @@ export function applySnapshot(
   syncItems(state.notes, snapshot.notes, byId);
   syncItems(state.bookmarks, snapshot.bookmarks, byId);
   syncItems(state.forkRuns, snapshot.forkRuns, (run) => run.forkId);
+  syncItems(state.briefs, snapshot.briefs ?? [], (brief) => brief.forkId);
   syncItems(state.requests, snapshot.requests ?? [], byId);
   // Steps opened earlier stay loaded; the light load sends only those of running attempts.
   for (const activity of snapshot.activities) put(state.activities, activity.id, activity);
@@ -819,6 +827,7 @@ export function applyStoredChat(
   syncItems(state.notes, stored.notes, byId);
   syncItems(state.bookmarks, stored.bookmarks, byId);
   syncItems(state.forkRuns, stored.forkRuns, (run) => run.forkId);
+  syncItems(state.briefs, stored.briefs ?? [], (brief) => brief.forkId);
   syncItems(state.activities, stored.activities, byId);
   syncItems(state.activitySummaries, stored.activitySummaries, attemptKey);
   syncItems(state.requests, stored.requests ?? [], byId);
@@ -844,6 +853,7 @@ export function toStoredChat(state: ExplorationState): StoredChat | null {
     notes: values(state.notes),
     bookmarks: values(state.bookmarks),
     forkRuns: values(state.forkRuns),
+    briefs: values(state.briefs),
     activities: values(state.activities),
     activitySummaries: values(state.activitySummaries),
     requests: values(state.requests),
@@ -869,6 +879,7 @@ export function applyChangeSet(
   for (const note of changes.notes) put(state.notes, note.id, note);
   for (const bookmark of changes.bookmarks) put(state.bookmarks, bookmark.id, bookmark);
   for (const run of changes.forkRuns) put(state.forkRuns, run.forkId, run);
+  for (const brief of changes.briefs ?? []) put(state.briefs, brief.forkId, brief);
   for (const activity of changes.activities) {
     if (!state.activities.has(activity.id)) countActivity(state, activity);
     put(state.activities, activity.id, activity);
@@ -895,6 +906,7 @@ function removeChanged(state: ExplorationState, kind: ChangeKind, id: string) {
     note: state.notes,
     bookmark: state.bookmarks,
     fork_run: state.forkRuns,
+    fork_brief: state.briefs,
     activity: state.activities,
     request: state.requests,
   };
@@ -918,6 +930,7 @@ export const emptyState = (explorationId: string): ExplorationState => ({
   notes: new Map(),
   bookmarks: new Map(),
   forkRuns: new Map(),
+  briefs: new Map(),
   activities: new Map(),
   activitySummaries: new Map(),
   requests: new Map(),

@@ -15,6 +15,7 @@ import type {
   ReplyDraft,
 } from '@shared/types';
 import type { ActionRequest } from '@shared/requests';
+import type { ForkBrief } from '@shared/brief';
 
 // The device's copy of every chat, in IndexedDB: each chat as one record without message texts,
 // the texts by message, and the list of chats. A chat's record knows the change log's number it
@@ -37,6 +38,8 @@ export interface StoredChat {
   activitySummaries: ActivitySummary[];
   // Missing from a copy made before requests existed.
   requests?: ActionRequest[];
+  // Missing from a copy made before Briefs reached the page.
+  briefs?: ForkBrief[];
 }
 
 interface StoredBody {

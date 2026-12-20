@@ -1,3 +1,4 @@
+import type { ForkBrief } from '@chat-explorer/shared/brief.js';
 import type { ClaudeModel } from '@chat-explorer/shared/models.js';
 import type { RegistryName } from '@chat-explorer/shared/network.js';
 import type {
@@ -196,6 +197,13 @@ export interface ForkRunRow {
   updated_at: number;
 }
 
+export interface ForkBriefRow {
+  fork_id: string;
+  text: string;
+  updated_at: number;
+  covers_message_id: string | null;
+}
+
 export interface ActivityRow {
   id: string;
   exploration_id: string;
@@ -387,6 +395,13 @@ export const toForkRun = (row: ForkRunRow): ForkRun => ({
   contextTokens: row.context_tokens,
   contextWindow: row.context_window,
   updatedAt: row.updated_at,
+});
+
+export const toForkBrief = (row: ForkBriefRow): ForkBrief => ({
+  forkId: row.fork_id,
+  text: row.text,
+  updatedAt: row.updated_at,
+  coversMessageId: row.covers_message_id,
 });
 
 export const toActivity = (row: ActivityRow): Activity => ({

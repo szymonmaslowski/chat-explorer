@@ -551,4 +551,24 @@ export const migrations = [
   ALTER TABLE fork_runs DROP COLUMN status;
   ALTER TABLE fork_runs RENAME COLUMN new_status TO status;
   `,
+  `
+  -- A fork's Brief reaches the page through the change log like the rest of a chat. Its table has no
+  -- chat column, so the chat is the fork's; a Brief deleted with its fork logs nothing, as the
+  -- fork's own deletion is logged.
+  CREATE TRIGGER fork_briefs_logged_insert AFTER INSERT ON fork_briefs BEGIN
+    INSERT INTO changes (exploration_id, kind, entity_id, action, created_at)
+      SELECT exploration_id, 'fork_brief', NEW.fork_id, 'created', ${nowMs}
+      FROM forks WHERE id = NEW.fork_id;
+  END;
+  CREATE TRIGGER fork_briefs_logged_update AFTER UPDATE ON fork_briefs BEGIN
+    INSERT INTO changes (exploration_id, kind, entity_id, action, created_at)
+      SELECT exploration_id, 'fork_brief', NEW.fork_id, 'updated', ${nowMs}
+      FROM forks WHERE id = NEW.fork_id;
+  END;
+  CREATE TRIGGER fork_briefs_logged_delete AFTER DELETE ON fork_briefs BEGIN
+    INSERT INTO changes (exploration_id, kind, entity_id, action, created_at)
+      SELECT exploration_id, 'fork_brief', OLD.fork_id, 'deleted', ${nowMs}
+      FROM forks WHERE id = OLD.fork_id;
+  END;
+  `,
 ];

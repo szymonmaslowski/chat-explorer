@@ -271,6 +271,7 @@ describe('job tools', () => {
     });
     const first = await call(client, 'read_fork', { forkId: mainForkId, limit: 1 });
     expect(first.value.brief).toEqual({
+      forkId: mainForkId,
       text: 'Where it stands.',
       updatedAt: 6_000_000,
       coversMessageId: posted.messageId,
