@@ -386,7 +386,7 @@ class ForkWorker {
       }
       this.followHosts(input.network);
       if (input.messages.length > 0) {
-        await this.send(input.messages, input.others);
+        await this.send(input.messages, input.others, input.briefReminder);
         continue;
       }
       const now = Date.now();
@@ -431,7 +431,12 @@ class ForkWorker {
     this.engineRun?.allowHosts(checkedAccess(network, this.options.config).network);
   }
 
-  private async send(messages: PendingMessage[], others: string | null) {
+  private async send(
+    messages: PendingMessage[],
+    others: string | null,
+    briefReminder: string | null,
+  ) {
+    const startsTurn = !this.turnOpen;
     if (!this.turnOpen) {
       this.turnOpen = true;
       this.lastEventAt = Date.now();
@@ -440,7 +445,8 @@ class ForkWorker {
     }
     for (const [index, message] of messages.entries()) {
       const notice = index === 0 && this.cutOffNotice ? cutOffNotice : null;
-      const before = index === 0 ? [this.history, others, notice].filter(Boolean) : [];
+      const reminder = index === 0 && startsTurn ? briefReminder : null;
+      const before = index === 0 ? [this.history, others, reminder, notice].filter(Boolean) : [];
       this.engineRun!.send([...before, message.text].join('\n\n'));
       this.history = null;
       this.cutOffNotice = false;
@@ -502,6 +508,7 @@ class ForkWorker {
           return;
         }
         const answer = event.answer.trim();
+        // A "[no reply]" that carries a Brief still goes to the daemon, which keeps only the Brief.
         if (answer && answer !== noReply) await client.answer(this.lease, event.answer);
         await this.endTurn();
     }

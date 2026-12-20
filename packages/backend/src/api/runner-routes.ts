@@ -184,6 +184,7 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
       return context.json<RunInput>({
         messages: [],
         others: null,
+        briefReminder: null,
         stop: false,
         restart,
         coding,
@@ -198,7 +199,16 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
         ? [runs.othersUpdate(forkId, leaseId), options.requests.takeOutcomes(forkId)]
         : [];
     const others = news.filter((part) => part !== null).join('\n\n') || null;
-    return context.json<RunInput>({ ...input, others, restart, coding, model, network });
+    const briefReminder = input.messages.length > 0 ? store.briefReminder(forkId) : null;
+    return context.json<RunInput>({
+      ...input,
+      others,
+      briefReminder,
+      restart,
+      coding,
+      model,
+      network,
+    });
   });
 
   app.post('/api/runner/forks/:forkId/context', async (context) => {
@@ -229,7 +239,8 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
 
   app.post('/api/runner/forks/:forkId/answer', async (context) => {
     const { leaseId, content } = answerBody.parse(await context.req.json());
-    return context.json(runs.answer(context.req.param('forkId'), leaseId, content), 201);
+    const answered = runs.finalAnswer(context.req.param('forkId'), leaseId, content);
+    return answered ? context.json(answered, 201) : context.json({ posted: false });
   });
 
   app.post('/api/runner/forks/:forkId/activity', async (context) => {

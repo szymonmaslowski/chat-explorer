@@ -46,6 +46,9 @@ export interface RunInput {
   messages: PendingMessage[];
   // What changed in the chat's other forks since the engine last heard.
   others: string | null;
+  // Set when the fork's last reply had no Brief. It goes before a message that starts a turn, and
+  // not into a turn still running, whose final reply brings one.
+  briefReminder: string | null;
   stop: boolean;
   // The reader asked for a fresh container: let this one go once no turn runs.
   restart: boolean;
@@ -80,6 +83,8 @@ export interface PendingFork {
   // The start of the message the user answered, so Claude can tell which answer they mean when
   // one session answers many forks.
   repliesTo: { messageId: string; excerpt: string } | null;
+  // Set when the fork's last reply ended with neither a Brief nor the unchanged marker.
+  briefReminder: string | null;
 }
 
 export interface ForkMapEntry {

@@ -43,7 +43,15 @@ function fakeEngine(exitDelayMs = 0) {
       const run: FakeRun = {
         spec,
         sent: [],
-        emit: (event) => listeners.forEach((listener) => listener(event)),
+        // Like an agent following its instructions, every answer ends with what it says of the
+        // Brief, so these tests' turns get no reminder.
+        emit: (event) => {
+          const said =
+            event.type === 'turn-finished' && !event.failed && event.answer !== '[no reply]'
+              ? { ...event, answer: `${event.answer}\n\n<brief-unchanged/>` }
+              : event;
+          listeners.forEach((listener) => listener(said));
+        },
         exit: (code, error) => exitListeners.forEach((listener) => listener({ code, error })),
         stopped: false,
         allowedHosts: [],
@@ -96,6 +104,13 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
   const { diskGuard, memoryGate, credentials = [], maxParallel = 2, exitDelayMs } = extras;
   const context = createTestApp();
   const conversation = seedConversation(context.store);
+  // A fork with a fresh Brief, so no reminder for one is added to the turns these tests read.
+  context.database.run(
+    'INSERT INTO fork_briefs (fork_id, text, updated_at, covers_message_id) VALUES (?, ?, 0, ?)',
+    conversation.mainForkId,
+    'The seeded conversation.',
+    conversation.answer.id,
+  );
   const client = new RunnerClient(
     'http://127.0.0.1:4999',
     testMachineToken,
@@ -256,6 +271,34 @@ describe('the runner', () => {
     store.submit(explorationId, mainForkId, 'Build it');
     await until(() => engineRuns[0]?.sent.length === 1);
     expect(engineRuns[0]!.spec).toMatchObject({ forkId: mainForkId, explorationId, coding: true });
+    await runner.stop();
+  });
+
+  it('reminds about a missing Brief only before a message that starts a turn', async () => {
+    const { runner, engineRuns, runs, database, store, explorationId, mainForkId } = setup();
+    runner.start();
+    store.submit(explorationId, mainForkId, 'First');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    // An answer posted mid-turn with the answer tool, without a Brief.
+    const { lease_id: leaseId } = database.get<{ lease_id: string }>(
+      'SELECT lease_id FROM fork_runs WHERE fork_id = ?',
+      mainForkId,
+    )!;
+    runs.answer(mainForkId, leaseId, 'A quick part, with no Brief.');
+    store.submit(explorationId, mainForkId, 'Sent mid-turn');
+    await until(() => engineRuns[0]!.sent.length === 2);
+    expect(engineRuns[0]!.sent[1]).toBe('Sent mid-turn');
+
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: '[no reply]',
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+    store.submit(explorationId, mainForkId, 'Next');
+    await until(() => engineRuns[0]!.sent.length === 3);
+    expect(engineRuns[0]!.sent[2]).toMatch(/^Your last reply had no Brief[\s\S]*Next$/);
     await runner.stop();
   });
 
