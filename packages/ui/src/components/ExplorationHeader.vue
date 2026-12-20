@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { Fork } from '@shared/types';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api';
-import { useCopied } from '../composables/useCopied';
 import { useLayout, type LayoutPage } from '../composables/useLayout';
 import { useMenu } from '../composables/useMenu';
 import { forkLineage, forkTitle } from '../lib/conversation';
+import type { ForkPageView } from '../lib/fork-page-view';
 import { awaitsAnswer } from '../lib/read-state';
 import { vTitleWhenClipped } from '../lib/title-when-clipped';
 import type { ExplorationState } from '../stores/exploration';
@@ -20,11 +20,14 @@ import { notOffline, offline } from '../lib/online';
 
 // With a fork, the title is the fork's, under the path to it: the chat, then the forks above it.
 // Beside the main column, as `side`, the status and theme stay with the main column's header.
+// On a fork's page, `view` is the part shown, which the Brief | Thread switch changes; the fork's own
+// actions belong to the Thread.
 const props = defineProps<{
   state: ExplorationState;
   page: Exclude<LayoutPage, 'chats'>;
   fork?: Fork;
   side?: boolean;
+  view?: ForkPageView;
 }>();
 
 const { chatsColumn, mapColumn } = useLayout();
@@ -42,6 +45,13 @@ const links = computed(() => {
 });
 
 const router = useRouter();
+const route = useRoute();
+const views: { view: ForkPageView; label: string }[] = [
+  { view: 'brief', label: 'Brief' },
+  { view: 'thread', label: 'Thread' },
+];
+const viewLink = (view: ForkPageView) => ({ path: route.path, query: { ...route.query, view } });
+const showActions = computed(() => props.fork && props.view !== 'brief');
 const onSettings = computed(() => props.page === 'settings');
 const pageUrl = computed(() => {
   const chat = `/e/${props.state.explorationId}`;
@@ -65,8 +75,8 @@ const runnerFork = computed(() => {
   };
 });
 
-// In a narrow column, a fork's own actions sit in one menu, so its name gets the whole width and
-// the header stays short; a wide one has room for them beside the name, with the ID under it. The
+// The fork's ID and its own actions share the row under its name. In a narrow column the actions
+// sit in one menu, so the row stays one line; a wide one has room for them as buttons. The
 // `actions` slot gets `inMenu` to draw its items for either place, and `close`, for items that
 // should shut the menu once picked. The `pinned-actions` slot stays outside the menu, to its left,
 // for an action used too often to sit a tap deeper. Focus goes to the first item on opening and
@@ -78,8 +88,6 @@ const {
   moveFocus,
   closeOnFocusOut: closeActionsOnFocusOut,
 } = useMenu('actionsRoot', 'actionsButton', 'actionsMenu');
-
-const { copied, copy } = useCopied();
 
 const narrowBelowPx = 600;
 const headerElement = ref<HTMLElement | null>(null);
@@ -160,20 +168,32 @@ const forksBetween = computed(() =>
         </template>
       </p>
       <div class="title-row">
-        <div class="title-column">
-          <div class="title-group">
-            <h1 v-title-when-clipped class="title" :class="{ 'fork-title': fork }">
-              {{ fork ? forkTitle(fork) : chatTitle }}
-            </h1>
-            <slot name="title-badge" />
-          </div>
-          <CopyableId v-if="fork && !actionsInMenu" class="fork-id" label="ID" :id="fork.id" />
+        <div class="title-group">
+          <h1 v-title-when-clipped class="title" :class="{ 'fork-title': fork }">
+            {{ fork ? forkTitle(fork) : chatTitle }}
+          </h1>
+          <slot name="title-badge" />
         </div>
-        <div v-if="fork && !actionsInMenu" class="title-actions">
+        <nav v-if="fork && view" class="view-switch" aria-label="Fork view">
+          <RouterLink
+            v-for="item in views"
+            :key="item.view"
+            :to="viewLink(item.view)"
+            :aria-current="item.view === view ? 'page' : undefined"
+            :class="{ current: item.view === view }"
+            replace
+          >
+            {{ item.label }}
+          </RouterLink>
+        </nav>
+      </div>
+      <div v-if="fork" class="id-row">
+        <CopyableId class="fork-id" label="ID" :id="fork.id" />
+        <div v-if="showActions && !actionsInMenu" class="title-actions">
           <slot name="pinned-actions" />
           <slot name="actions" :close="() => {}" :in-menu="false" />
         </div>
-        <div v-else-if="fork" class="title-actions">
+        <div v-else-if="showActions" class="title-actions">
           <slot name="pinned-actions" />
           <div
             ref="actionsRoot"
@@ -202,19 +222,6 @@ const forksBetween = computed(() =>
               @keydown.down.prevent="moveFocus(1)"
               @keydown.up.prevent="moveFocus(-1)"
             >
-              <button
-                type="button"
-                role="menuitem"
-                class="fork-id"
-                :title="copied ? 'Copied' : 'Copy the fork ID'"
-                @click="copy({ plain: fork.id })"
-              >
-                <MediaIcon :name="copied ? 'check' : 'copy'" />
-                <span>
-                  {{ copied ? 'Copied' : 'Copy ID' }}
-                  <code>{{ fork.id }}</code>
-                </span>
-              </button>
               <slot name="actions" :close="closeActions" :in-menu="true" />
             </div>
           </div>
@@ -318,38 +325,65 @@ const forksBetween = computed(() =>
   gap: 0.4rem;
 }
 
-/* The title and the fork's ID form one column, so the ID sits right under the name. */
-.title-column {
-  flex: 1;
-  min-width: 0;
+/* The ID sits right under the name, with the fork's actions at the other end of its row. */
+.id-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-top: 0.1rem;
+  min-height: 1.5rem;
 }
 
-.title-column .fork-id {
-  margin-top: 0.1rem;
+.id-row .fork-id {
+  min-width: 0;
   font-size: 0.7rem;
 }
 
-.title-column .fork-id :deep(.icon-button) {
+.id-row .fork-id :deep(.icon-button) {
   width: 1.5rem;
   height: 1.5rem;
   min-width: 0;
   padding: 0;
 }
 
-.title-column .fork-id :deep(.icon-button svg) {
+.id-row .fork-id :deep(.icon-button svg) {
   width: 0.85rem;
   height: 0.85rem;
+}
+
+/* Two short words, so the switch keeps its size next to a long name, which is cut instead. */
+.view-switch {
+  display: flex;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.view-switch a {
+  padding: 0.15rem 0.65rem;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.view-switch a.current {
+  background: var(--accent);
+  color: white;
+}
+
+@media (pointer: coarse) {
+  .view-switch a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.25rem;
+    padding: 0 0.8rem;
+  }
 }
 
 .fork-actions {
   position: relative;
   flex: none;
-}
-
-.drop-down-menu .fork-id code {
-  display: block;
-  font-size: 0.75rem;
-  color: var(--text-muted);
 }
 
 .title-row {
