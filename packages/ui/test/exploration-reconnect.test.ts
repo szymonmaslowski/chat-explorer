@@ -77,6 +77,7 @@ vi.mock('../src/api', async (importOriginal) => {
           notes: [],
           bookmarks: [],
           forkRuns: [],
+          briefs: [],
           activities: [],
           requests: [],
           deleted: [],
@@ -90,6 +91,7 @@ vi.mock('../src/api', async (importOriginal) => {
         return {
           ...stored,
           requests: [],
+          briefs: [],
           exploration: { ...exploration, id: explorationId },
           messages: [head('m1', null), head('m2', 'm1'), head('m3', 'm2')],
           sessionStatus: 'listening',

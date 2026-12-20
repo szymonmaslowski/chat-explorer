@@ -250,6 +250,7 @@ describe('internal API', () => {
     const reply = store.addRunnerAnswer(mainForkId, 'More.\n<brief>\nThe main thread.\n</brief>');
     const withBrief = await read();
     expect(withBrief.brief).toEqual({
+      forkId: mainForkId,
       text: 'The main thread.',
       updatedAt: 7_000_000,
       coversMessageId: reply.id,
