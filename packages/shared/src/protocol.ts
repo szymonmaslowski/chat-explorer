@@ -58,6 +58,9 @@ export interface RunInput {
   model: ClaudeModel;
   // The fork's allowed hosts now.
   network: ForkNetwork;
+  // The reader asked for a fresh Brief: what to ask the engine, and the fork's newest message,
+  // which the engine has seen and the Brief will cover.
+  briefAsk: { text: string; seenUpTo: string } | null;
 }
 
 // A final reply of only this is not posted: everything went out with the answer tool already.

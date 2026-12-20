@@ -185,6 +185,8 @@ export const api = {
   handForkToTerminal: (forkId: string) =>
     call<{ ok: true }>(`/api/forks/${forkId}/hand-to-terminal`, { json: {} }),
   retryFork: (forkId: string) => call<{ ok: true }>(`/api/forks/${forkId}/retry`, { json: {} }),
+  askForBrief: (forkId: string) =>
+    call<{ ok: true }>(`/api/forks/${forkId}/brief-ask`, { json: {} }),
   splitFork: (messageId: string, forkId: string) =>
     call<ForkSplit>(`/api/messages/${messageId}/split`, { json: { forkId } }),
   forkAtAnswer: (messageId: string, forkId: string, keepalive = false) =>

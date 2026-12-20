@@ -6,6 +6,7 @@ import {
   detachFakeSession,
   test,
 } from './helpers';
+import { fakeRunner } from './coordinator-helpers';
 
 const header = '.exploration-header';
 
@@ -102,3 +103,76 @@ async function mainForkId(request: Parameters<typeof answeredChat>[0], explorati
   return snapshot.forks.find((fork: { parentForkId: string | null }) => !fork.parentForkId)?.id as
     string | undefined;
 }
+
+test('says when the Brief is behind, links the message it covers, and asks for a fresh one', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Explain caching' } })
+  ).json();
+  const runner = fakeRunner(request);
+  const { lease } = await runner.call('claim', {
+    runnerId: 'e2e-runner',
+    explorationId,
+    waitMs: 5_000,
+  });
+  const fork = `forks/${lease.forkId}`;
+  const leaseId = lease.leaseId;
+  await runner.call(`${fork}/session`, { leaseId, sessionId: 'e2e-brief-session' });
+  const turn = async (answer: string) => {
+    const { messages } = await runner.call(`${fork}/input`, { leaseId });
+    const seenUpTo = messages.at(-1).id;
+    await runner.call(`${fork}/turn/start`, { leaseId });
+    await runner.call(`${fork}/answer`, { leaseId, content: answer, seenUpTo });
+    await runner.call(`${fork}/turn/finish`, {
+      leaseId,
+      upToMessageId: seenUpTo,
+      askedBrief: true,
+    });
+  };
+  await turn('A copy kept nearby.\n\n<brief>\nExplains caching.\n</brief>');
+  await page.goto(`/e/${explorationId}?view=brief`);
+  const brief = page.getByRole('region', { name: 'Brief' });
+  await expect(brief).toContainText('Explains caching.');
+  await expect(brief.getByRole('status')).toHaveCount(0);
+
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId: lease.forkId, globalMessage: 'And Redis?' },
+  });
+  await turn('Redis is one, and this reply forgot its Brief.');
+  const behind = brief.getByRole('status');
+  await expect(behind).toContainText("it covers the thread up to Claude's answer of");
+  await expect(behind).toContainText('2 messages ago');
+
+  await behind.getByRole('button', { name: 'Get a fresh Brief' }).click();
+  await expect(behind).toContainText('Asked the fork for a fresh Brief.');
+  const { briefAsk } = await runner.call(`${fork}/input`, { leaseId });
+  expect(briefAsk.text).toMatch(/^Reply with only this fork's Brief/);
+  await runner.call(`${fork}/turn/start`, { leaseId });
+  await runner.call(`${fork}/answer`, {
+    leaseId,
+    content: '<brief>\nExplains caching, with Redis.\n</brief>',
+    seenUpTo: briefAsk.seenUpTo,
+  });
+  await expect(brief).toContainText('Explains caching, with Redis.');
+  await expect(brief.getByRole('status')).toHaveCount(0);
+
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId: lease.forkId, globalMessage: 'And Memcached?' },
+  });
+  await turn('Memcached too.');
+  await behind.getByRole('link').click();
+  await expect(page).toHaveURL(/[?&]view=thread.*#m-/);
+  await expect(page.getByText('Redis is one, and this reply forgot its Brief.')).toBeVisible();
+});
+
+test('reports why a fork cannot be asked', async ({ page, request }) => {
+  const explorationId = await answeredChat(request);
+  await page.goto(`/e/${explorationId}?view=brief`);
+  const behind = page.getByRole('region', { name: 'Brief' }).getByRole('status');
+  await behind.getByRole('button', { name: 'Write a Brief' }).click();
+  await expect(behind.getByRole('alert')).toHaveText(
+    'This fork has no session to ask yet: send it a message.',
+  );
+});

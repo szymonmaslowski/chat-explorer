@@ -34,6 +34,7 @@ const direct = {
   deleteFile: 'removes an upload that only the draft knew of',
   stopFork: 'acts on an answer running now, so it is useless later',
   retryFork: 'acts on a failed run now, so it is useless later',
+  askForBrief: 'asks a fork for its Brief now, so it is useless later',
   handForkToTerminal: 'moves a fork that waits for an offline runner now, so it is useless later',
   restartContainer: 'acts on a container running now, so it is useless later',
   deleteExploration: 'a confirmed, destructive decision that must not run later by surprise',

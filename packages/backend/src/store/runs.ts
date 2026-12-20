@@ -68,6 +68,9 @@ export class RunStore {
   // Leases whose engine is being asked for the fork's Brief: its reply is the Brief alone, so the
   // answer tool posts nothing meanwhile.
   private readonly askingBrief = new Set<string>();
+  // Forks the reader asked for a fresh Brief, waiting for the runner to ask the fork's engine. Lost
+  // with a daemon restart; the reader can ask again.
+  private readonly briefAsks = new Set<string>();
   private readonly runnerReports: {
     [Kind in keyof RunnerReports]?: { value: RunnerReports[Kind]; at: number };
   } = {};
@@ -119,12 +122,48 @@ export class RunStore {
              OR EXISTS (
                SELECT 1 FROM submissions WHERE fork_id = forks.id AND status = 'queued'
              )
+             OR forks.id IN (SELECT value FROM json_each(?))
            )
          ORDER BY forks.created_at, forks.rowid`,
         this.now(),
+        // An ask for a fresh Brief is the runner's: the terminal has no way to ask it.
+        JSON.stringify(attachedShimId === undefined ? [...this.briefAsks] : []),
       )
       .filter((row) => this.answerable(row.fork_id, row.exploration_id, attachedShimId))
       .map((row) => ({ forkId: row.fork_id, explorationId: row.exploration_id }));
+  }
+
+  // The reader's ask for a fresh Brief, which the runner puts to the fork's engine on the same
+  // session, claiming the fork for it when no engine runs.
+  askForBrief(forkId: string) {
+    const fork = this.chats.requireWritableFork(forkId);
+    const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
+    if (!row?.session_id) {
+      throw new StoreError('invalid', 'This fork has no session to ask yet: send it a message.');
+    }
+    if (row.status === 'failed') {
+      throw new StoreError('invalid', "The fork's run failed: retry it first.");
+    }
+    if (row.status !== 'idle') {
+      throw new StoreError('invalid', 'The fork is working: its Brief comes with its reply.');
+    }
+    if (!this.answerable(forkId, fork.exploration_id)) {
+      throw new StoreError('invalid', 'The terminal answers this fork: ask it there.');
+    }
+    this.briefAsks.add(forkId);
+    // Wakes a runner waiting for the fork's input, as any change to its run does.
+    this.publishRun(forkId);
+  }
+
+  // The ask, with the newest message of the fork, which its engine has already seen.
+  takeBriefAsk(forkId: string, leaseId: string) {
+    this.requireLease(forkId, leaseId);
+    if (!this.briefAsks.delete(forkId)) return null;
+    return this.chats.briefAskOnDemand(forkId);
+  }
+
+  hasBriefAsk(forkId: string) {
+    return this.briefAsks.has(forkId);
   }
 
   runnerSeen() {
@@ -360,6 +399,8 @@ export class RunStore {
     options: { more?: boolean; askedBrief?: boolean } = {},
   ) {
     this.requireLease(forkId, leaseId);
+    // A turn's end looks after the Brief itself, so an ask the reader made meanwhile is done.
+    if (!options.more) this.briefAsks.delete(forkId);
     const briefAsk =
       options.more || options.askedBrief
         ? null

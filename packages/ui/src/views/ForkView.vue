@@ -546,7 +546,13 @@ watch(
     <p v-else-if="state.status === 'error'" class="muted">Could not load this chat.</p>
     <p v-else-if="!fork" class="muted">This fork does not exist.</p>
 
-    <ForkBriefView v-else-if="view === 'brief'" :brief="state.briefs.get(fork.id) ?? null" />
+    <ForkBriefView
+      v-else-if="view === 'brief'"
+      :fork="fork"
+      :brief="state.briefs.get(fork.id) ?? null"
+      :path="path"
+      :working="forkRun?.status === 'working'"
+    />
 
     <template v-else>
       <p v-if="path.length === 0" class="muted">
