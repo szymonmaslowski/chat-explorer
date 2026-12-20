@@ -65,6 +65,9 @@ export class RunStore {
   private expectedRunnerId: string | null = null;
   // Forks whose container should be replaced, by lease: a new lease is a new container already.
   private readonly restarts = new Set<string>();
+  // Leases whose engine is being asked for the fork's Brief: its reply is the Brief alone, so the
+  // answer tool posts nothing meanwhile.
+  private readonly askingBrief = new Set<string>();
   private readonly runnerReports: {
     [Kind in keyof RunnerReports]?: { value: RunnerReports[Kind]; at: number };
   } = {};
@@ -302,6 +305,7 @@ export class RunStore {
   // the fork is free again.
   stopped(forkId: string, leaseId: string, upToMessageId: string | null) {
     this.requireLease(forkId, leaseId);
+    this.askingBrief.delete(leaseId);
     // A fork stopped before its engine had its messages, such as while it waited for memory or for
     // a credential, never handed them over. They count as handled all the same, or the fork would
     // be claimed again for them.
@@ -367,12 +371,20 @@ export class RunStore {
       status: options.more || briefAsk ? 'working' : 'idle',
       status_detail: null,
     });
+    if (briefAsk) this.askingBrief.add(leaseId);
+    else this.askingBrief.delete(leaseId);
     this.publishRun(forkId);
     return { briefAsk };
   }
 
   answer(forkId: string, leaseId: string, content: string) {
     this.requireLease(forkId, leaseId);
+    if (this.askingBrief.has(leaseId)) {
+      throw new StoreError(
+        'invalid',
+        'This fork is being asked for its Brief: reply with only the <brief> block, and post nothing.',
+      );
+    }
     const message = this.chats.addRunnerAnswer(forkId, content);
     const anchor = this.stepAnchors.get(forkId);
     this.stepAnchors.set(forkId, {
@@ -512,6 +524,7 @@ export class RunStore {
   // next claim still tells the engine.
   release(forkId: string, leaseId: string) {
     this.requireLease(forkId, leaseId);
+    this.askingBrief.delete(leaseId);
     this.update(forkId, { ...noLease, status: 'idle', status_detail: null });
     this.publishRun(forkId);
   }
@@ -519,6 +532,7 @@ export class RunStore {
   // The run died before answering. The fork is claimable again, until it has failed too often.
   fail(forkId: string, leaseId: string, reason: string) {
     const row = this.requireLease(forkId, leaseId);
+    this.askingBrief.delete(leaseId);
     const failedAttempts = row.failed_attempts + 1;
     this.interrupt(row);
     this.update(forkId, {
