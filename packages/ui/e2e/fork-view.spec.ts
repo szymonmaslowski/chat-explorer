@@ -8,6 +8,7 @@ import {
   openSeededExploration,
   seededDraftQuote,
   test,
+  showThread,
 } from './helpers';
 
 const paragraphBox = async (page: Page, paragraph: string) => {
@@ -96,6 +97,7 @@ test('navigates through the map and back and forward with [ and ]', async ({ pag
   await expect(page).toHaveURL(new RegExp(`/e/${explorationId}/map`));
   await page.locator('.fork-box', { hasText: 'Purging cached responses' }).click();
   await expect(page.locator('.fork-title')).toHaveText('Purging cached responses on a CDN');
+  await showThread(page);
   await expect(page.locator('.fork-point')).toContainText('Forked from');
 
   await page.keyboard.press('[');
@@ -112,21 +114,25 @@ test('opens an exploration from the list on its map', async ({ page }) => {
   await expect(page.locator('.fork-box')).toHaveCount(2);
 });
 
-test('opens a chat without forks on its conversation', async ({ page, request }) => {
+test("opens a chat without forks on its main fork's Brief", async ({ page, request }) => {
   const { explorationId } = await (
     await request.post('/api/explorations', { data: { message: 'Only the main fork' } })
   ).json();
   await page.goto('/');
   await page.locator('.exploration', { hasText: explorationId }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${explorationId}$`));
+  await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
+  await showThread(page);
   await expect(page.locator('.message').first()).toContainText('Only the main fork');
 });
 
-test('opens a fork from the map at its end', async ({ page }) => {
+test('opens a fork from the map on its Brief, and its Thread at the end', async ({ page }) => {
   const explorationId = await openSeededExploration(page);
   await page.goto(`/e/${explorationId}/map`);
   await page.locator('.fork-box', { hasText: 'Caching options and invalidation' }).click();
   await expect(page.locator('.fork-title')).toHaveText('Caching options and invalidation');
+  await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
+  await showThread(page);
   await expect(page.getByPlaceholder('Reply to Claude')).toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 });
@@ -162,7 +168,7 @@ test('jumps to the end of a long answer and back to its start', async ({ page, r
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, paragraphs.join('\n\n'));
   await detachFakeSession(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const answer = page.locator('.message.assistant');
   await answer.locator('.role').scrollIntoViewIfNeeded();
 
@@ -186,7 +192,7 @@ test("keeps an answer's header in view under the page's header, and a click on i
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, paragraphs.join('\n\n'));
   await detachFakeSession(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const answer = page.locator('.message.assistant');
   const header = answer.locator('.role');
   const pageHeaderBottom = async () =>
@@ -216,7 +222,7 @@ test('scrolls to the bottom of the fork from its header', async ({ page, request
   await deliverAndAnswer(request, explorationId, answer);
   await detachFakeSession(request);
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await expect(page.getByText('Paragraph 60.')).toBeAttached();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.getByRole('button', { name: 'Scroll to the bottom' }).click();
@@ -244,7 +250,7 @@ test("numbers Claude's answers back from the newest, which is [0]", async ({ pag
   }
   await detachFakeSession(request);
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await expect(page.locator('.message.assistant .answer-index')).toHaveText([
     '[-2]',
     '[-1]',
@@ -264,7 +270,7 @@ test('opens a link in an answer to another page of the app without loading the a
   await deliverAndAnswer(request, explorationId, `See [the notes](/e/${explorationId}/notes).`);
   await detachFakeSession(request);
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await page.evaluate(() => Object.assign(window, { loadedOnce: true }));
   await page.locator('.conversation').getByRole('link', { name: 'the notes' }).click();
   await expect(page).toHaveURL(`/e/${explorationId}/notes`);

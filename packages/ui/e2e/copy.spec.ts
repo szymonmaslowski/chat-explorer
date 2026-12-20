@@ -18,7 +18,7 @@ test(
     await attachFakeSession(request, explorationId);
     await deliverAndAnswer(request, explorationId, answer);
     await detachFakeSession(request);
-    await page.goto(`/e/${explorationId}`);
+    await page.goto(`/e/${explorationId}?view=thread`);
     const message = page.locator('.message.assistant');
     const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
 
@@ -52,7 +52,7 @@ test('a tapped table cell is picked on its own, for a comment on that cell', asy
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, answer);
   await detachFakeSession(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const message = page.locator('.message.assistant');
   const users = message.locator('td', { hasText: 'users' });
   const ttl = message.locator('td', { hasText: '60' });
@@ -81,7 +81,7 @@ test.describe('on a phone', () => {
       await attachFakeSession(request, explorationId);
       await deliverAndAnswer(request, explorationId, answer);
       await detachFakeSession(request);
-      await page.goto(`/e/${explorationId}`);
+      await page.goto(`/e/${explorationId}?view=thread`);
       await page.locator('.message.assistant p').first().tap();
       for (const name of ['Comment', 'Read aloud from here', 'Copy this block']) {
         const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
@@ -110,7 +110,7 @@ test('copies a link to a message that opens the fork scrolled to it', async ({
     Array(80).fill('A long answer line.').join('\n\n'),
   );
   await detachFakeSession(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const question = page.locator('.message.user');
 
   await question.getByRole('button', { name: 'Copy a link to this message' }).click();

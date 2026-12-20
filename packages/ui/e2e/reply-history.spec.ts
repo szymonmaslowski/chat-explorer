@@ -12,7 +12,7 @@ test('ArrowUp brings back the messages sent in the fork, ArrowDown returns to th
   request,
 }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const box = page.getByPlaceholder('Reply to Claude');
 
   await attachFakeSession(request, explorationId);
@@ -44,7 +44,7 @@ test('ArrowUp brings back the messages sent in the fork, ArrowDown returns to th
 
 test('ArrowUp also brings back a message still queued for Claude', async ({ page, request }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const box = page.getByPlaceholder('Reply to Claude');
   // No session is attached, so the message waits in the queue.
   await box.fill('Still waiting');

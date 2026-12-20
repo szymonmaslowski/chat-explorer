@@ -33,7 +33,7 @@ async function longChatWithCard(request: APIRequestContext, cards = 1) {
 
 // The long message opens folded, so it takes room only once shown.
 async function open(page: Page, explorationId: string, mainForkId: string) {
-  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  await page.goto(`/e/${explorationId}/f/${mainForkId}?view=thread`);
   await page.getByRole('button', { name: 'Show the message' }).click();
   await expect(page.getByText('Paragraph 60.')).toBeAttached();
 }

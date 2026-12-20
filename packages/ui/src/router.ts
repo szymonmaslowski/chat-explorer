@@ -9,6 +9,7 @@ import ForkMap from './views/ForkMap.vue';
 import ForkView from './views/ForkView.vue';
 import NotesView from './views/NotesView.vue';
 import SettingsView from './views/SettingsView.vue';
+import { forkPageView, pointsIntoThread } from './lib/fork-page-view';
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -35,14 +36,21 @@ export const router = createRouter({
     { path: '/e/:explorationId/f/:forkId/settings', component: SettingsView, props: true },
   ],
   async scrollBehavior(to, from, savedPosition) {
+    // A fork's Thread opens at its end, whether the page opens on it or switches to it from the
+    // Brief; the Brief opens at the top.
+    const threadOf = (route: typeof to) =>
+      Boolean(route.meta.opensAtEnd) &&
+      forkPageView(route.query, pointsIntoThread(route.hash)) === 'thread';
     if (savedPosition) {
       await whenActiveExplorationLoaded();
-      if (to.meta.opensAtEnd) await whenWindowReady();
+      if (threadOf(to)) await whenWindowReady();
       return savedPosition;
     }
     // Views scroll to `#m-`, `#c-` and `#n-` targets themselves once the content has rendered.
-    if (to.hash || to.path === from.path) return false;
-    if (!to.meta.opensAtEnd) return { top: 0 };
+    if (to.hash) return false;
+    const toThread = threadOf(to);
+    if (to.path === from.path && !(toThread && !threadOf(from))) return false;
+    if (!toThread) return { top: 0 };
     await whenActiveExplorationLoaded();
     await whenWindowReady();
     const firstUnread = document.querySelector<HTMLElement>('.message[data-unread]');

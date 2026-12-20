@@ -100,7 +100,7 @@ test('long text in an answer and in a request card never widens the page', async
   request,
 }) => {
   const { explorationId, mainForkId } = await chatWithLongText(request);
-  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  await page.goto(`/e/${explorationId}/f/${mainForkId}?view=thread`);
   const card = page.locator('.request-card.waiting');
   const chip = card.locator('.what a.ref-chip');
   await expect(chip).toHaveCount(1);
@@ -152,7 +152,7 @@ test('a failure shows its details in a code block that scrolls inside the screen
     });
     await runner.call(`forks/${lease.forkId}/fail`, { leaseId: lease.leaseId, reason: details });
   }
-  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  await page.goto(`/e/${explorationId}/f/${mainForkId}?view=thread`);
   const alert = page.getByRole('alert').filter({ hasText: 'Claude could not answer' });
   await expect(alert).toBeVisible();
   await expectPageFitsTheScreen(page);
@@ -174,7 +174,7 @@ test('a failure shows its details in a code block that scrolls inside the screen
 // text from widening it.
 test('a new component with too long a line cannot widen the page', async ({ page, request }) => {
   const { explorationId, mainForkId } = await newChat(request, 'A plain chat');
-  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  await page.goto(`/e/${explorationId}/f/${mainForkId}?view=thread`);
   await expect(page.locator('.exploration-header')).toBeVisible();
   // Styled through the DOM, since the page's content policy blocks style attributes.
   const addToConversation = (style: Record<string, string>, inFlexRow: boolean) =>
@@ -229,7 +229,7 @@ test('comment cards, the fork menu and the bookmarks open inside the screen', as
       endOffset: 9,
     },
   });
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
 
   await page.getByText('Keep the cache keys short.').tap();
   await page.getByRole('button', { name: 'Comment', exact: true }).click();

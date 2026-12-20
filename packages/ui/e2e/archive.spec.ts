@@ -17,7 +17,7 @@ test('archives, restores and deletes an exploration', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Archived' })).toBeVisible();
   await expect(item).toBeVisible();
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const banner = page.locator('.exploration-header .archived');
   await expect(banner).toContainText('Archived.');
   await expect(page.getByPlaceholder('Reply to Claude')).toBeVisible();
@@ -36,7 +36,7 @@ test('archives, restores and deletes an exploration', async ({ page }) => {
 
   await page.reload();
   await expect(page.getByText('Nothing archived.')).toBeVisible();
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await expect(page.getByText('This chat does not exist.')).toBeVisible();
 });
 
@@ -63,8 +63,8 @@ test('starts a chat archived and keeps writing in it', async ({ page }) => {
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Start' }).click();
 
-  await expect(page).toHaveURL(/\/e\/\w+$/);
-  const explorationId = page.url().split('/').at(-1)!;
+  await expect(page).toHaveURL(/\/e\/\w+\?view=thread$/);
+  const explorationId = new URL(page.url()).pathname.split('/').at(-1)!;
   await expect(page.locator('.exploration-header .archived')).toContainText('Archived.');
   const reply = page.getByPlaceholder('Reply to Claude');
   await reply.fill('And a follow-up');

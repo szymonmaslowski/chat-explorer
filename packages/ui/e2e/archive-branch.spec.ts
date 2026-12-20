@@ -32,7 +32,7 @@ test('archiving one fork keeps the forks above and below it, and the graph keeps
   expect(after.find((fork) => fork.id === bottom.id)!.archivedAt).toBeNull();
 
   // The fork below stays open for replies.
-  await page.goto(`/e/${explorationId}/f/${bottom.id}`);
+  await page.goto(`/e/${explorationId}/f/${bottom.id}?view=thread`);
   await expect(page.getByPlaceholder('Reply to Claude')).toBeVisible();
   await expect(page.getByRole('img', { name: 'Archived' })).toHaveCount(0);
   // An archived fork grows no new forks, even from its messages shown in the fork below it.
@@ -72,7 +72,7 @@ test('archiving one fork keeps the forks above and below it, and the graph keeps
     (id) => localStorage.setItem(`chat-explorer.map-view.${id}`, 'graph'),
     explorationId,
   );
-  await page.goto(`/e/${explorationId}/f/${bottom.id}`);
+  await page.goto(`/e/${explorationId}/f/${bottom.id}?view=thread`);
   await page.getByRole('link', { name: 'Chat', exact: true }).click();
   const box = (id: string) => page.locator(`.fork-box[data-fork-id="${id}"]`);
   await expect(box(bottom.id)).toBeVisible();

@@ -18,7 +18,7 @@ test('archives a fork out of sight and restores it', async ({ page, request }) =
   await detachFakeSession(request);
   const child = (await forks()).find((fork) => fork.parentForkId !== null)!;
 
-  await page.goto(`/e/${explorationId}/f/${child.id}`);
+  await page.goto(`/e/${explorationId}/f/${child.id}?view=thread`);
   await page.getByRole('button', { name: 'Archive fork' }).click();
   const archivedIcon = page.locator('.exploration-header').getByRole('img', { name: 'Archived' });
   await expect(archivedIcon).toHaveCount(0);
@@ -38,9 +38,9 @@ test('archives a fork out of sight and restores it', async ({ page, request }) =
   await expect(page.locator('.reply-fork')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Archive fork' })).toHaveCount(0);
 
-  await page.goto(`/e/${explorationId}/f/${child.id}`);
+  await page.goto(`/e/${explorationId}/f/${child.id}?view=thread`);
   await page.getByRole('button', { name: 'Restore' }).click();
   await expect(page.getByPlaceholder('Reply to Claude')).toBeVisible();
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await expect(page.getByRole('link', { name: '↳ Fork: What about Redis?' })).toBeVisible();
 });

@@ -1,5 +1,11 @@
 import { expect, type Page } from '@playwright/test';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './helpers';
+import {
+  attachFakeSession,
+  deliverAndAnswer,
+  detachFakeSession,
+  test,
+  showThread,
+} from './helpers';
 
 const storedTexts = (page: Page, explorationId: string) =>
   page.evaluate(
@@ -44,9 +50,11 @@ test('reads every chat offline from the device, also one never opened', async ({
 
   await context.setOffline(true);
   await page.locator('.exploration', { hasText: chats[1]! }).click();
+  await showThread(page);
   await expect(page.getByText('The answer to the second offline chat.')).toBeVisible();
   await page.getByRole('link', { name: 'Chats' }).click();
   await page.locator('.exploration', { hasText: chats[0]! }).click();
+  await showThread(page);
   await expect(page.getByText('The answer to the first offline chat.')).toBeVisible();
   await context.setOffline(false);
 });
