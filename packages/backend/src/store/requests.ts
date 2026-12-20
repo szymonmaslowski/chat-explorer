@@ -32,6 +32,9 @@ const cut = (text: string) =>
 
 const notFound = (what: string) => new StoreError('not_found', `${what} not found.`);
 
+const describeTarget = (target: { kind: 'fork' | 'group'; id: string }) =>
+  `${target.kind === 'fork' ? 'Fork' : 'Note group'} ${target.id}`;
+
 export interface RequestResult {
   requestId: string;
   itemId: string;
@@ -83,10 +86,17 @@ export class RequestStore {
   }
 
   // Adds an action to the card Claude is filling in this turn, or starts a new card. Nothing runs.
-  request(forkId: string, requestedBy: RequestOrigin, action: RequestAction): RequestResult {
+  request(forkId: string, requestedBy: RequestOrigin, asked: RequestAction): RequestResult {
     const fork = this.chats.fork(forkId);
-    this.validate(fork.explorationId, forkId, action);
-    if (this.isAutonomous(fork, action)) return this.runAutonomously(fork, requestedBy, action);
+    const action = this.withBranchPoint(fork, asked);
+    // An action on a fork or group a waiting card will create can't run before that card: it
+    // joins it, so it runs after it on approval and goes with it on rejection. A card of another
+    // fork's conversation keeps its own items, and this one waits on a card of its own.
+    const promiser = this.waitingPromiser(fork.explorationId, targetOf(action));
+    this.validate(fork.explorationId, forkId, action, promiser);
+    if (!promiser && this.isAutonomous(fork, action)) {
+      return this.runAutonomously(fork, requestedBy, action);
+    }
     const item: RequestItem = {
       id: newId(),
       original: action,
@@ -97,14 +107,18 @@ export class RequestStore {
     };
     const now = this.now();
     const request = this.db.transaction(() => {
-      const open = this.db.get<ActionRequestRow>(
-        `SELECT * FROM action_requests
-         WHERE fork_id = ? AND status = 'waiting' AND requested_by = ? AND after_message_id IS ?
-         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-        forkId,
-        requestedBy,
-        fork.tipMessageId,
-      );
+      const open =
+        promiser?.fork_id === forkId
+          ? promiser
+          : this.db.get<ActionRequestRow>(
+              `SELECT * FROM action_requests
+               WHERE fork_id = ? AND status = 'waiting' AND requested_by = ?
+                 AND after_message_id IS ?
+               ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+              forkId,
+              requestedBy,
+              fork.tipMessageId,
+            );
       if (open) {
         const items = [...(JSON.parse(open.items) as RequestItem[]), item];
         this.db.run(
@@ -145,14 +159,80 @@ export class RequestStore {
       status: 'waiting for approval',
       ...(made?.kind === 'fork' && { forkId: made.id }),
       ...(made?.kind === 'group' && { groupId: made.id }),
+      ...(promiser && {
+        detail: `It waits for request ${promiser.id}, which creates ${targetOf(action)!.id}.`,
+      }),
     };
+  }
+
+  // A new fork branches from the fork that asked unless Claude names another. The branch point in
+  // another fork is fixed now. In the fork that asked it is the answer of the turn that asks, which
+  // isn't written yet, so it is found when the fork starts.
+  private withBranchPoint(requester: Fork, action: RequestAction): RequestAction {
+    if (action.kind !== 'fork') return action;
+    const parentForkId = action.parentForkId ?? requester.id;
+    this.checkBranchPoint(requester.explorationId, { ...action, parentForkId });
+    const baseMessageId =
+      action.baseMessageId ??
+      (parentForkId === requester.id ? null : this.chats.forkBase(parentForkId, null));
+    return { ...action, parentForkId, baseMessageId };
+  }
+
+  // The fork a new fork branches from is a live fork of this chat, and its base message is on
+  // that fork's path.
+  private checkBranchPoint(
+    explorationId: string,
+    action: Extract<RequestAction, { kind: 'fork' }>,
+  ) {
+    if (action.parentForkId === undefined) return;
+    const pending = this.waitingPromiser(explorationId, { kind: 'fork', id: action.parentForkId });
+    if (pending) {
+      throw new StoreError(
+        'invalid',
+        `Fork ${action.parentForkId} waits for request ${pending.id}. Ask to branch from it once that request is approved.`,
+      );
+    }
+    const parent = this.requireFork(explorationId, action.parentForkId);
+    if (parent.archivedAt !== null) {
+      throw new StoreError(
+        'archived',
+        `Fork ${parent.id} is archived. Restore it to fork from it.`,
+      );
+    }
+    this.chats.forkBase(parent.id, action.baseMessageId ?? null);
+  }
+
+  // The waiting request that will create the fork or group an action works on, while it doesn't
+  // exist yet.
+  private waitingPromiser(
+    explorationId: string,
+    target: { kind: 'fork' | 'group'; id: string } | null,
+  ) {
+    if (!target || this.exists(explorationId, target)) return null;
+    return (
+      this.db.get<ActionRequestRow>(
+        `SELECT action_requests.* FROM request_promises
+         JOIN action_requests ON action_requests.id = request_promises.request_id
+         WHERE request_promises.id = ? AND request_promises.exploration_id = ?
+           AND action_requests.status = 'waiting'`,
+        target.id,
+        explorationId,
+      ) ?? null
+    );
+  }
+
+  // A fork or group a request promised and that doesn't exist, while no waiting card will create
+  // it any more.
+  private neverCreated(explorationId: string, target: { kind: 'fork' | 'group'; id: string }) {
+    return !this.exists(explorationId, target) && this.isReserved(explorationId, target.id);
   }
 
   // The fork's Autonomous setting covers the action's area, and new forks are under the hourly cap.
   private isAutonomous(fork: Fork, action: RequestAction) {
     const area = autonomousAreaOf(action);
     if (!area || !fork.autonomous.includes(area)) return false;
-    if (area !== 'forks') return true;
+    // Only new forks have the cap: archiving and restoring can be undone, so they have none.
+    if (action.kind !== 'fork') return true;
     const cap = this.capabilities()?.autonomousForksPerHour ?? defaultAutonomousForksPerHour;
     return this.autonomousForksSince(fork.explorationId, this.now() - hourMs) < cap;
   }
@@ -224,7 +304,7 @@ export class RequestStore {
     for (const entry of draft.items) {
       const item = items.find((each) => each.id === entry.id);
       if (!item) throw new StoreError('invalid', `Request ${requestId} has no item ${entry.id}.`);
-      this.checkEdit(item.original, entry.action);
+      this.checkEdit(row.exploration_id, item.original, entry.action, entry.selected);
     }
     const now = this.now();
     this.db.run(
@@ -254,6 +334,14 @@ export class RequestStore {
         throw new StoreError('invalid', `Request ${requestId} has no item ${id}.`);
       }
     }
+    // An item can join a waiting card later, when it acts on what the card creates. An approval
+    // sent from a page that hadn't shown it yet must not approve it unseen.
+    if (decision.decision === 'approve' && decision.items) {
+      const missing = items.filter((item) => !choices.has(item.id));
+      if (missing.length > 0) {
+        throw new StoreError('invalid', 'The card changed: look at it again before approving.');
+      }
+    }
     const now = this.now();
     if (decision.decision === 'reject') {
       const rejected = items.map((item) => ({ ...item, outcome: 'rejected' as const }));
@@ -269,11 +357,31 @@ export class RequestStore {
     const planned = items.map((item) => {
       const choice = choices.get(item.id);
       const final = choice?.action ?? item.original;
-      this.checkEdit(item.original, final);
-      return { item, final, selected: choice?.selected ?? true };
+      const selected = choice?.selected ?? true;
+      this.checkEdit(row.exploration_id, item.original, final, selected);
+      return { item, final, selected };
     });
     if (!planned.some((entry) => entry.selected)) {
       throw new StoreError('invalid', 'Tick at least one item to approve, or reject the request.');
+    }
+    // An item on a fork or group another waiting card creates has to wait for that card.
+    for (const entry of planned) {
+      if (!entry.selected) continue;
+      const target = targetOf(entry.final);
+      if (!target) continue;
+      const promiser = this.waitingPromiser(row.exploration_id, target);
+      if (promiser && promiser.id !== row.id) {
+        throw new StoreError(
+          'invalid',
+          `Decide request ${promiser.id} first: it creates ${target.id}, which this card works on.`,
+        );
+      }
+      if (!promiser && this.neverCreated(row.exploration_id, target)) {
+        throw new StoreError(
+          'invalid',
+          `${describeTarget(target)} was never created: the request for it was rejected or didn't run. Untick the item that works on it.`,
+        );
+      }
     }
     // An area may be allowed only for a ticked item the setting can cover: never for coding,
     // hosts, registries, credentials or a model.
@@ -392,9 +500,15 @@ export class RequestStore {
     switch (action.kind) {
       case 'fork': {
         this.checkCeilings(action);
-        const fork = chats.startRequestedFork({
+        const parentForkId = action.parentForkId ?? row.fork_id;
+        const fork = chats.startFork({
           forkId: action.forkId,
-          parentForkId: row.fork_id,
+          parentForkId,
+          baseMessageId:
+            action.baseMessageId ??
+            (parentForkId === row.fork_id
+              ? chats.turnAnswer(row.fork_id, row.after_message_id)
+              : null),
           title: action.title,
           brief: action.brief,
           awareness: action.awareness,
@@ -430,6 +544,14 @@ export class RequestStore {
           });
         }
         return { resultId: fork.id, value: chats.fork(fork.id) };
+      }
+      case 'fork_archive': {
+        const fork = this.requireFork(explorationId, action.forkId);
+        // Already as asked: nothing to do, and an archived fork keeps the time it was archived.
+        if ((fork.archivedAt !== null) === action.archived)
+          return { resultId: fork.id, value: fork };
+        const changed = action.archived ? chats.archiveFork(fork.id) : chats.unarchiveFork(fork.id);
+        return { resultId: changed.id, value: changed };
       }
       case 'note_group': {
         const group = chats.createNoteGroup(explorationId, {
@@ -484,21 +606,25 @@ export class RequestStore {
   }
 
   // What Claude may ask for: things of its own chat, or that a waiting request will create.
-  private validate(explorationId: string, requesterForkId: string, action: RequestAction) {
+  private validate(
+    explorationId: string,
+    requesterForkId: string,
+    action: RequestAction,
+    promiser: ActionRequestRow | null,
+  ) {
     const target = targetOf(action);
-    if (
-      target &&
-      !this.exists(explorationId, target) &&
-      !this.isReserved(explorationId, target.id)
-    ) {
-      throw notFound(`${target.kind === 'fork' ? 'Fork' : 'Note group'} ${target.id}`);
+    if (target && !promiser && !this.exists(explorationId, target)) {
+      if (this.neverCreated(explorationId, target)) {
+        throw new StoreError(
+          'invalid',
+          `${describeTarget(target)} was never created: the request for it was rejected or didn't run.`,
+        );
+      }
+      throw notFound(describeTarget(target));
     }
     switch (action.kind) {
       case 'fork':
         if (!action.brief.trim()) throw new StoreError('invalid', 'The new fork needs a brief.');
-        if (this.chats.fork(requesterForkId).tipMessageId === null) {
-          throw new StoreError('invalid', 'This fork has no messages to fork from yet.');
-        }
         this.checkCeilings(action);
         break;
       case 'message':
@@ -518,6 +644,18 @@ export class RequestStore {
         this.checkCeilings(changes);
         break;
       }
+      case 'fork_archive': {
+        const isMainFork =
+          this.exists(explorationId, { kind: 'fork', id: action.forkId }) &&
+          this.chats.fork(action.forkId).parentForkId === null;
+        if (action.archived && isMainFork) {
+          throw new StoreError(
+            'invalid',
+            'The main fork cannot be archived. Archive the chat instead.',
+          );
+        }
+        break;
+      }
       case 'notes':
         if (action.notes.length === 0) throw new StoreError('invalid', 'Add at least one note.');
         if (action.notes.some((note) => !note.topic?.trim() && !note.description?.trim())) {
@@ -535,7 +673,14 @@ export class RequestStore {
   }
 
   // The user may change values, not what the item is or the ids picked for what it creates.
-  private checkEdit(original: RequestAction, final: RequestAction) {
+  // The branch point of an unticked item isn't checked: it won't run, and its parent may have been
+  // archived since Claude asked.
+  private checkEdit(
+    explorationId: string,
+    original: RequestAction,
+    final: RequestAction,
+    selected: boolean,
+  ) {
     if (final.kind !== original.kind) {
       throw new StoreError('invalid', 'An edit cannot change what kind of action an item is.');
     }
@@ -543,8 +688,9 @@ export class RequestStore {
     if (made && createdBy(final)?.id !== made.id) {
       throw new StoreError('invalid', 'An edit cannot change the id of what an item creates.');
     }
-    if (final.kind === 'fork' && !final.brief.trim()) {
-      throw new StoreError('invalid', 'The new fork needs a brief.');
+    if (final.kind === 'fork') {
+      if (!final.brief.trim()) throw new StoreError('invalid', 'The new fork needs a brief.');
+      if (selected) this.checkBranchPoint(explorationId, final);
     }
   }
 
@@ -691,10 +837,13 @@ const outcomeLabels = {
 
 // A short record of a request and how it was decided, for Claude.
 export function outcomeText(request: ActionRequest): string {
+  // The autonomous setting doesn't approve: it runs the item, which may still fail or not run.
   const decided =
     request.status === 'waiting'
       ? 'waiting for the user'
-      : `${request.status} by ${request.decidedBy === 'autonomous' ? 'the autonomous setting' : 'the user'}`;
+      : request.decidedBy === 'autonomous'
+        ? 'run by the autonomous setting'
+        : `${request.status} by the user`;
   const allowed =
     request.allowedAreas.length > 0
       ? `. The user also allowed ${request.allowedAreas.map((area) => allowAreaNames[area]).join(', ')} without asking in this fork from now on`
@@ -711,7 +860,7 @@ export function outcomeText(request: ActionRequest): string {
     const edited = editedFields(item.original, item.final);
     if (edited.length > 0) {
       const values = edited.map(
-        (field) => `${field}: ${cut(JSON.stringify(fieldValue(action, field)))}`,
+        (field) => `${field}: ${cut(JSON.stringify(fieldValue(action, field)) ?? 'left out')}`,
       );
       parts.push(`. The user edited it; now ${values.join('; ')}`);
     }

@@ -44,12 +44,7 @@ export function startBackend(options: {
   const store = new ChatStore(database, bus);
   const runs = new RunStore(database, bus, store);
   const machineToken = ensureMachineToken(config.machineTokenPath);
-  const hub = new FeedbackHub(
-    store,
-    bus,
-    Date.now,
-    settings.runner.enabled ? runs : null,
-  );
+  const hub = new FeedbackHub(store, bus, Date.now, settings.runner.enabled ? runs : null);
   const modelPath = whisperModelPath(config.modelsPath, settings.dictation.model);
   const transcriber = new Transcriber({
     language: settings.dictation.language,
@@ -145,5 +140,5 @@ export function startBackend(options: {
     options.onListening();
   });
 
-  return { shutdown };
+  return { shutdown, expectRunner: (runnerId: string) => runs.expectRunner(runnerId) };
 }

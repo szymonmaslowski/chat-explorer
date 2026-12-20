@@ -103,6 +103,18 @@ describe('leases', () => {
       expect(runs.claim(mainForkId, 'runner-b')!.cutOff).toBe(false);
     });
 
+    it('still does after a runner let the fork go before starting its turn', () => {
+      const { runs, ask, clock, mainForkId } = setup();
+      ask('A question');
+      const lease = runs.claim(mainForkId, 'runner-a')!;
+      runs.startTurn(mainForkId, lease.leaseId);
+      clock.now += leaseMs + 1;
+      const unstarted = runs.claim(mainForkId, 'runner-b')!;
+      expect(unstarted.cutOff).toBe(true);
+      runs.release(mainForkId, unstarted.leaseId);
+      expect(runs.claim(mainForkId, 'runner-b')!.cutOff).toBe(true);
+    });
+
     it('does not for a fork a terminal session answered after a runner was cut off', () => {
       const { runs, ask, mainForkId } = setup();
       const question = ask('A question');
@@ -272,5 +284,48 @@ describe('status from the runner', () => {
     expect(runs.status(explorationId)).toBe('listening');
     clock.now += leaseMs;
     expect(runs.status(explorationId)).toBe('detached');
+  });
+});
+
+describe('archiving a fork with a run', () => {
+  it('archives a fork whose runner left a waiting status behind and lost its lease', () => {
+    const { runs, store, clock, mainForkId, explorationId } = setup();
+    store.submit(explorationId, mainForkId, 'Branch off here', { newFork: true });
+    store.deliverQueued(explorationId);
+    const [, child] = store.forkMap(explorationId);
+    const lease = runs.claim(child!.id, 'runner-a')!;
+    runs.waitForUsageLimit(child!.id, lease.leaseId, '17:10');
+    clock.now += leaseMs + 1;
+    expect(store.archiveFork(child!.id).archivedAt).not.toBeNull();
+    expect(runs.claimable()).toEqual([]);
+  });
+
+  it('refuses while the fork is working or waiting to, and archives it once the turn ends', () => {
+    const { runs, store, mainForkId, explorationId } = setup();
+    store.submit(explorationId, mainForkId, 'Branch off here', { newFork: true });
+    store.deliverQueued(explorationId);
+    const [, child] = store.forkMap(explorationId);
+    const question = store.readFork(child!.id).messages.at(-1)!;
+    const lease = runs.claim(child!.id, 'runner-a')!;
+    runs.startTurn(child!.id, lease.leaseId);
+
+    expect(() => store.archiveFork(child!.id)).toThrow(
+      expect.objectContaining({
+        code: 'invalid',
+        message: expect.stringContaining('Wait for the answer'),
+      }),
+    );
+    runs.waitForUsageLimit(child!.id, lease.leaseId, '17:10');
+    expect(() => store.archiveFork(child!.id)).toThrow(
+      expect.objectContaining({ code: 'invalid' }),
+    );
+    runs.waitForMemory(child!.id, lease.leaseId, 'No room');
+    expect(() => store.archiveFork(child!.id)).toThrow(
+      expect.objectContaining({ code: 'invalid' }),
+    );
+    runs.startTurn(child!.id, lease.leaseId);
+    runs.answer(child!.id, lease.leaseId, 'Done.');
+    runs.finishTurn(child!.id, lease.leaseId, question.id);
+    expect(store.archiveFork(child!.id).archivedAt).not.toBeNull();
   });
 });

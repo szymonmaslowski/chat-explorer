@@ -473,34 +473,21 @@ watch(
           :fork="fork"
           :bookmark-count="viewBookmarks.length"
           :unread="Boolean(lastUnread)"
+          :bookmarks-open="bookmarksOpen"
+          @toggle-bookmarks="bookmarksOpen = !bookmarksOpen"
         />
       </template>
-      <template v-if="fork" #actions="{ close, inMenu }">
+      <template v-if="fork && path.length > 0" #pinned-actions>
         <button
-          v-if="path.length > 0"
           type="button"
-          :role="inMenu ? 'menuitem' : undefined"
-          :class="{ 'icon-button': !inMenu }"
+          class="icon-button"
           title="Scroll to the bottom of the fork"
-          @click="(close(), scrollToBottom())"
+          @click="scrollToBottom"
         >
-          <MediaIcon name="to-end" /><span :class="{ 'visually-hidden': !inMenu }"
-            >Scroll to the bottom</span
-          >
+          <MediaIcon name="to-end" /><span class="visually-hidden">Scroll to the bottom</span>
         </button>
-        <button
-          v-if="viewBookmarks.length > 0"
-          type="button"
-          :role="inMenu ? 'menuitem' : undefined"
-          :class="{ 'icon-button bookmarks-button': !inMenu }"
-          :aria-expanded="bookmarksOpen"
-          title="Bookmarks of this fork"
-          @click="(close(), (bookmarksOpen = !bookmarksOpen))"
-        >
-          <MediaIcon name="bookmark" /><span :class="{ 'visually-hidden': !inMenu }"
-            >Bookmarks ({{ viewBookmarks.length }})</span
-          ><span v-if="!inMenu" aria-hidden="true">{{ viewBookmarks.length }}</span>
-        </button>
+      </template>
+      <template v-if="fork" #actions="{ close, inMenu }">
         <ConfirmButton
           v-if="lastUnread"
           label="Mark read"
@@ -625,6 +612,8 @@ watch(
             :forks="state.forks"
             :note-groups="state.noteGroups"
             :notes="state.notes"
+            :messages="state.messages"
+            :bodies="state.bodies"
             :credential-names="credentialNames"
             @decided="onDecided"
           />
@@ -672,6 +661,8 @@ watch(
           :forks="state.forks"
           :note-groups="state.noteGroups"
           :notes="state.notes"
+          :messages="state.messages"
+          :bodies="state.bodies"
           :credential-names="credentialNames"
           @decided="onDecided"
         />
@@ -816,10 +807,6 @@ watch(
   border: 1px solid var(--warning);
   border-radius: var(--radius);
   color: var(--warning);
-}
-
-.bookmarks-button {
-  gap: 0.25rem;
 }
 
 .reply-fork {

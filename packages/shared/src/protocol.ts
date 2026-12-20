@@ -60,6 +60,11 @@ export interface RunInput {
 // A final reply of only this is not posted: everything went out with the answer tool already.
 export const noReply = '[no reply]';
 
+// Every runner call names its runner, so the backend can refuse one that another runner replaced,
+// and that runner then stops.
+export const runnerIdHeader = 'x-runner-id';
+export const runnerReplacedError = 'runner_replaced';
+
 export interface UserMessageText {
   id: string;
   text: string;

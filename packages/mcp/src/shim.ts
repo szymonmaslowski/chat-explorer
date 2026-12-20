@@ -271,11 +271,20 @@ export function createShim(options: ShimOptions) {
       inputSchema: {
         title: z.string().min(1).describe(requestToolFields.title),
         brief: z.string().min(1).describe(requestToolFields.brief),
+        parentForkId: z.string().optional().describe(requestToolFields.parentForkId),
+        baseMessageId: z.string().optional().describe(requestToolFields.baseMessageId),
         ...settingsShape,
       },
     },
-    tool(async (args: { title: string; brief: string } & SettingsArgs) =>
-      json(await askFor('request_fork', args)),
+    tool(
+      async (
+        args: {
+          title: string;
+          brief: string;
+          parentForkId?: string | undefined;
+          baseMessageId?: string | undefined;
+        } & SettingsArgs,
+      ) => json(await askFor('request_fork', args)),
     ),
   );
 
@@ -302,6 +311,20 @@ export function createShim(options: ShimOptions) {
     },
     tool(async (args: { forkId: string; title?: string | undefined } & SettingsArgs) =>
       json(await askFor('request_fork_settings', args)),
+    ),
+  );
+
+  server.registerTool(
+    'request_fork_archive',
+    {
+      description: requestToolDescriptions.request_fork_archive,
+      inputSchema: {
+        forkId: z.string(),
+        archived: z.boolean().optional().describe(requestToolFields.archived),
+      },
+    },
+    tool(async (args: { forkId: string; archived?: boolean | undefined }) =>
+      json(await askFor('request_fork_archive', args)),
     ),
   );
 

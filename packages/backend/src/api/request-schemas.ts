@@ -40,6 +40,8 @@ export const requestActionSchema: z.ZodType<RequestAction> = z.discriminatedUnio
   z.object({
     kind: z.literal('fork'),
     forkId: z.string(),
+    parentForkId: z.string().optional(),
+    baseMessageId: z.string().nullable().optional(),
     title: z.string(),
     brief: z.string(),
     awareness: awarenessSchema,
@@ -55,6 +57,7 @@ export const requestActionSchema: z.ZodType<RequestAction> = z.discriminatedUnio
     forkId: z.string(),
     changes: forkSettingsChangesSchema,
   }),
+  z.object({ kind: z.literal('fork_archive'), forkId: z.string(), archived: z.boolean() }),
   z.object({
     kind: z.literal('note_group'),
     groupId: z.string(),

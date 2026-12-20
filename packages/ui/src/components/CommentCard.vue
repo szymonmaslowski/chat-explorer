@@ -84,10 +84,31 @@ if (editing.value) openEditedFiles();
 const draftBody = ref(props.comment.editBody ?? '');
 const editor = ref<HTMLTextAreaElement | null>(null);
 const insertDictation = (text: string) => insertAtCursor(editor.value, draftBody, text);
+// The editor expands over the free space; a saved card grows in place, in the conversation.
 const expanded = ref(false);
+const bodyExpanded = ref(false);
 const expandedStyle = useExpandedArea(expanded, { coverDock: false, marginPx: 8 });
 watch(editing, (isEditing) => {
   if (!isEditing) expanded.value = false;
+  else bodyExpanded.value = false;
+});
+// Shrinking a long card can leave its top above the sticky header: bring it back into view.
+watch(bodyExpanded, async (isExpanded) => {
+  if (isExpanded) return;
+  await nextTick();
+  if (!card.value) return;
+  // The header can be scrolled away, and shows again as the page scrolls up: bring the card to
+  // the screen's top first, then below the header as it stands there.
+  const stickyHeader = () => document.querySelector('[data-sticky-header]');
+  if (
+    card.value.getBoundingClientRect().top >= (stickyHeader()?.getBoundingClientRect().bottom ?? 0)
+  )
+    return;
+  card.value.scrollIntoView();
+  await new Promise(requestAnimationFrame);
+  const headerBottom = stickyHeader()?.getBoundingClientRect().bottom ?? 0;
+  const overlap = headerBottom + 8 - (card.value?.getBoundingClientRect().top ?? 0);
+  if (overlap > 0) window.scrollBy({ top: -overlap });
 });
 const isDraft = computed(() => props.comment.status === 'draft');
 const router = useRouter();
@@ -143,7 +164,7 @@ const bodyHtml = computed(() =>
 // A body cut short by its line limit offers to expand, so a long comment can be read whole.
 const bodyClipped = ref(false);
 function checkBodyClipped() {
-  if (expanded.value || !bodyElement.value) return;
+  if (bodyExpanded.value || !bodyElement.value) return;
   bodyClipped.value = bodyElement.value.scrollHeight > bodyElement.value.clientHeight + 1;
 }
 watch(
@@ -295,7 +316,12 @@ function onEditorKeydown(event: KeyboardEvent) {
       shownType,
       comment.status,
       joinRole,
-      { expanded, 'picked-to-join': pickedToJoin, 'left-out': isDraft && !comment.selected },
+      {
+        expanded,
+        'body-expanded': bodyExpanded,
+        'picked-to-join': pickedToJoin,
+        'left-out': isDraft && !comment.selected,
+      },
     ]"
     :style="expandedStyle ?? undefined"
   >
@@ -427,7 +453,7 @@ function onEditorKeydown(event: KeyboardEvent) {
         >
           <MediaIcon name="to-answer" />
         </button>
-        <ExpandButton v-if="bodyClipped" v-model="expanded" @click.stop />
+        <ExpandButton v-if="bodyClipped || bodyExpanded" v-model="bodyExpanded" @click.stop />
         <template v-if="isDraft">
           <ListenButton :text="comment.body" />
           <button
@@ -541,14 +567,6 @@ function onEditorKeydown(event: KeyboardEvent) {
   flex: none;
 }
 
-.comment-card.expanded > .actions {
-  position: sticky;
-  bottom: 0;
-  margin-top: auto;
-  padding-top: 0.35rem;
-  background: inherit;
-}
-
 /* Grows into the card's free space, but never shrinks below its rows: a phone keyboard scrolls the
    card rather than squashing the text. */
 .comment-card.expanded > textarea {
@@ -556,11 +574,10 @@ function onEditorKeydown(event: KeyboardEvent) {
   resize: none;
 }
 
-.expanded .body {
+.comment-card.body-expanded .body {
   display: block;
   -webkit-line-clamp: unset;
-  flex: 1;
-  overflow-y: auto;
+  overflow: visible;
 }
 
 .comment-card.fork {

@@ -59,6 +59,47 @@ test('expands a comment being written between the header and the reply box', asy
   await editor.getByRole('button', { name: 'Cancel' }).click();
 });
 
+test.describe('on a wide screen with columns beside the conversation', () => {
+  test.use({ viewport: { width: 1700, height: 900 } });
+
+  test('keeps an expanded comment under review inside the conversation column', async ({
+    page,
+    request,
+  }) => {
+    const explorationId = await answeredChat(request);
+    const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
+    const answer = snapshot.messages.find(
+      (message: { role: string }) => message.role === 'assistant',
+    );
+    await request.post(`/api/explorations/${explorationId}/comments`, {
+      data: {
+        messageId: answer.id,
+        viewForkId: answer.forkId,
+        quote: '',
+        startOffset: 0,
+        endOffset: 0,
+        body: Array.from({ length: 40 }, (_, line) => `Line ${line} of a long draft`).join('\n\n'),
+      },
+    });
+    await page.goto(`/e/${explorationId}/f/${answer.forkId}`);
+    await expect(page.locator('.map-column')).toBeVisible();
+    await page.getByPlaceholder('Reply to Claude').fill('A general message');
+    await page.getByRole('button', { name: 'Submit' }).click();
+
+    const review = page.getByRole('region', { name: 'Review before sending' });
+    const card = review.locator('.comment-card').first();
+    await card.getByRole('button', { name: 'Expand' }).first().click();
+    await expect(card).toHaveClass(/expanded/);
+
+    const column = (await page.locator('.main-column').boundingBox())!;
+    const box = (await card.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(column.x - 1);
+    expect(box.x + box.width).toBeLessThanOrEqual(column.x + column.width + 1);
+    expect(column.x).toBeGreaterThan(0);
+    await expect(page.locator('.map-column')).toBeVisible();
+  });
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

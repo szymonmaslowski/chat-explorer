@@ -100,13 +100,18 @@ test('what Claude asked for, shown beside an edit, names the forks it mentions w
     (forkId) => `Report to ${forkId} when done.`,
   );
   const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
-  const item = snapshot.requests[0].items[0];
-  await request.post(`/api/requests/${requestId}/decide`, {
+  const [item, settings] = snapshot.requests[0].items;
+  // An approval lists every item of the card, or the daemon refuses it as made on an old copy.
+  const approved = await request.post(`/api/requests/${requestId}/decide`, {
     data: {
       decision: 'approve',
-      items: [{ id: item.id, selected: true, action: { ...item.original, brief: 'Report back.' } }],
+      items: [
+        { id: item.id, selected: true, action: { ...item.original, brief: 'Report back.' } },
+        { id: settings.id, selected: false },
+      ],
     },
   });
+  expect(approved.ok()).toBe(true);
   await page.goto(`/e/${explorationId}/f/${mainForkId}`);
   const asked = page.locator('.request-card:not(.waiting) .edits q');
   await expect(asked.locator('a.ref-chip .ref-id')).toHaveText(mainForkId);

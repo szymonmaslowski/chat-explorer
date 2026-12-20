@@ -28,6 +28,8 @@ export const requestToolShapes = {
   request_fork: {
     title: z.string().min(1).describe(fields.title),
     brief: z.string().min(1).describe(fields.brief),
+    parentForkId: z.string().optional().describe(fields.parentForkId),
+    baseMessageId: z.string().optional().describe(fields.baseMessageId),
     ...settingsShape,
   },
   request_message: {
@@ -38,6 +40,10 @@ export const requestToolShapes = {
     forkId: z.string(),
     title: z.string().optional().describe(fields.title),
     ...settingsShape,
+  },
+  request_fork_archive: {
+    forkId: z.string(),
+    archived: z.boolean().optional().describe(fields.archived),
   },
 };
 
@@ -75,6 +81,8 @@ export const coordinationActions = {
   request_fork: (args: RequestToolArgs['request_fork']): RequestAction => ({
     kind: 'fork',
     forkId: newPrefixedId('fork'),
+    parentForkId: args.parentForkId,
+    baseMessageId: args.baseMessageId,
     title: args.title.trim(),
     brief: args.brief,
     awareness: awareness(args.aware) ?? 'aware',
@@ -103,6 +111,11 @@ export const coordinationActions = {
         credentials: args.credentials,
       }).filter(([, value]) => value !== undefined),
     ),
+  }),
+  request_fork_archive: (args: RequestToolArgs['request_fork_archive']): RequestAction => ({
+    kind: 'fork_archive',
+    forkId: args.forkId,
+    archived: args.archived ?? true,
   }),
 };
 

@@ -1,11 +1,16 @@
 import { mount, RouterLinkStub } from '@vue/test-utils';
 import { routerKey } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ActionRequest, RequestAction } from '@shared/requests';
-import type { MessageHead } from '@shared/types';
+import type { ActionRequest, RequestAction, RequestItem } from '@shared/requests';
+import type { Fork, MessageHead } from '@shared/types';
 import RequestCard from '../src/components/RequestCard.vue';
 import { outbox } from '../src/stores/outbox';
-import { decisionSummary, requestPlacement, waitingRequests } from '../src/lib/requests';
+import {
+  branchPointLabel,
+  decisionSummary,
+  requestPlacement,
+  waitingRequests,
+} from '../src/lib/requests';
 
 // The one fork the page knows, for the chips: the card's other forks do not exist (yet).
 const knownFork = 'fork_kmnpqrstvw';
@@ -129,6 +134,130 @@ describe('request card', () => {
         },
       ],
     });
+  });
+
+  it('shows where a new fork branches, and lets the user choose another fork and message', async () => {
+    const fork = (id: string, tipMessageId: string, parentForkId: string | null) =>
+      ({
+        id,
+        explorationId: 'chat_x',
+        parentForkId,
+        baseMessageId: null,
+        tipMessageId,
+        summary: id === 'fork_main' ? 'Main' : 'Side work',
+        archivedAt: null,
+      }) as unknown as Fork;
+    const message = (id: string, parentId: string | null, role: 'user' | 'assistant') =>
+      ({
+        id,
+        parentId,
+        role,
+        forkId: 'fork_side',
+        createdAt: 0,
+        answers: [],
+      }) as unknown as MessageHead;
+    const messages = new Map([
+      ['m1', message('m1', null, 'user')],
+      ['m2', message('m2', 'm1', 'assistant')],
+      ['s1', message('s1', 'm2', 'user')],
+      ['s2', message('s2', 's1', 'assistant')],
+    ]);
+    const wrapper = mount(RequestCard, {
+      props: {
+        request: request({
+          items: [
+            {
+              ...request().items[0]!,
+              original: { ...forkAction, parentForkId: 'fork_main', baseMessageId: null },
+            },
+          ],
+        }),
+        explorationId: 'chat_x',
+        forks: new Map([
+          ['fork_main', fork('fork_main', 'm2', null)],
+          ['fork_side', fork('fork_side', 's2', 'fork_main')],
+        ]),
+        noteGroups: new Map(),
+        notes: new Map(),
+        credentialNames: [],
+        messages,
+        bodies: new Map([['s1', 'Plan the schema']]),
+      },
+      global: { stubs: { RouterLink: RouterLinkStub }, provide: { [routerKey as symbol]: {} } },
+    });
+    expect(wrapper.find('.branch-point').text()).toContain('the answer to this request');
+    await wrapper.find('[aria-label="Show and edit the details"]').trigger('click');
+    const [forkSelect] = wrapper.findAll('select');
+    expect(forkSelect!.findAll('option').map((option) => option.text())).toEqual([
+      'Main (this fork)',
+      'Side work',
+    ]);
+    await forkSelect!.setValue('fork_side');
+    const choices = wrapper.findAll('select')[1]!.findAll('option');
+    // Newest first, after the default.
+    expect(choices.map((option) => option.element.value)).toEqual(['', 's2', 's1', 'm2', 'm1']);
+    expect(choices[2]!.text()).toContain('Your message');
+    expect(choices[2]!.text()).toContain('Plan the schema');
+    await wrapper.findAll('select')[1]!.setValue('s1');
+    expect(wrapper.find('.branch-point').text()).toContain('Plan the schema');
+    await button(wrapper, 'Approve').trigger('click');
+    await wrapper
+      .findAll('button')
+      .find((each) => each.text() === 'Sure?')!
+      .trigger('click');
+    await settle();
+    expect(decideRequest.mock.calls[0]![1].items[0].action).toMatchObject({
+      parentForkId: 'fork_side',
+      baseMessageId: 's1',
+    });
+  });
+
+  it('names the base message of a fork the card made', () => {
+    const made = {
+      id: 'fork_new0000000',
+      explorationId: 'chat_x',
+      parentForkId: 'fork_main',
+      baseMessageId: 'a1',
+      tipMessageId: 'b1',
+      summary: 'Settings page',
+      archivedAt: null,
+    } as unknown as Fork;
+    const answer = {
+      id: 'a1',
+      parentId: null,
+      role: 'assistant',
+      forkId: 'fork_main',
+      createdAt: Date.now(),
+      answers: [],
+    } as unknown as MessageHead;
+    const wrapper = mount(RequestCard, {
+      props: {
+        request: request({
+          status: 'approved',
+          decidedBy: 'user',
+          decidedAt: 1,
+          items: [
+            {
+              ...request().items[0]!,
+              original: { ...forkAction, parentForkId: 'fork_main', baseMessageId: null },
+              outcome: 'done',
+              resultId: 'fork_new0000000',
+            },
+          ],
+        }),
+        explorationId: 'chat_x',
+        forks: new Map([['fork_new0000000', made]]),
+        noteGroups: new Map(),
+        notes: new Map(),
+        credentialNames: [],
+        messages: new Map([['a1', answer]]),
+        bodies: new Map([['a1', 'Here is the plan']]),
+      },
+      global: { stubs: { RouterLink: RouterLinkStub }, provide: { [routerKey as symbol]: {} } },
+    });
+    const text = wrapper.find('.branch-point').text();
+    expect(text).toContain("Claude's answer");
+    expect(text).toContain('Here is the plan');
   });
 
   it('asks "Sure?" for Reject too, and lets the arming lapse', async () => {
@@ -285,6 +414,30 @@ describe('request placement', () => {
     expect(decisionSummary(request())).toBe('2 requests · waiting for you');
     expect(decisionSummary(request({ status: 'rejected', decidedAt: null }))).toBe('Rejected');
   });
+
+  it('dates a branch point that is not from today', () => {
+    const message = (createdAt: number) =>
+      ({ id: 'm', parentId: null, role: 'user', createdAt }) as unknown as MessageHead;
+    expect(branchPointLabel(message(Date.now()), new Map())).not.toMatch(/\d{1,2} \w{3} /);
+    const lastYear = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000);
+    lastYear.setHours(9, 30);
+    const label = branchPointLabel(message(lastYear.getTime()), new Map());
+    expect(label).toContain(lastYear.toLocaleDateString([], { day: 'numeric', month: 'short' }));
+  });
+
+  it("never sums up an autonomous run as approved, and names its item's outcome", () => {
+    const run = (outcome: RequestItem['outcome']) =>
+      decisionSummary(
+        request({
+          status: 'approved',
+          decidedBy: 'autonomous',
+          items: [{ ...request().items[1]!, outcome }],
+        }),
+      );
+    expect(run('done')).toBe('Done by the autonomous setting');
+    expect(run('failed')).toBe('Failed by the autonomous setting');
+    expect(run('skipped')).toBe('Not run by the autonomous setting');
+  });
 });
 
 describe('request bar', () => {
@@ -393,7 +546,9 @@ describe("the card's allow checkboxes", () => {
         ],
       }),
     );
-    expect(labels(plain)[0]).toContain('Allow new forks without asking in this fork');
+    expect(labels(plain)[0]).toContain(
+      'Allow fork creation and archiving without asking in this fork',
+    );
     const withModel = card(
       request({
         items: [
@@ -402,6 +557,27 @@ describe("the card's allow checkboxes", () => {
       }),
     );
     expect(labels(withModel)).toEqual([]);
+  });
+
+  it('shows archiving and restoring a fork, under the forks area', () => {
+    const item = (id: string, archived: boolean) => ({
+      id,
+      original: { kind: 'fork_archive' as const, forkId: knownFork, archived },
+      final: null,
+      outcome: null,
+      detail: null,
+      resultId: null,
+    });
+    const wrapper = card(request({ items: [item('i1', true), item('i2', false)] }));
+    const [archive, restore] = wrapper.findAll('.what');
+    expect(archive!.text()).toMatch(/^Archive fork/);
+    expect(archive!.find('.ref-title').text()).toBe('The known fork');
+    expect(restore!.text()).toMatch(/^Restore fork/);
+    // Nothing to edit, so no details toggle.
+    expect(wrapper.find('[aria-label="Show and edit the details"]').exists()).toBe(false);
+    expect(labels(wrapper)).toEqual([
+      "Allow fork creation and archiving without asking in this fork  (new forks up to the runner's limit per hour)",
+    ]);
   });
 
   it('sends the ticked areas with Approve only, and only for ticked items', async () => {

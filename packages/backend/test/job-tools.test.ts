@@ -376,6 +376,154 @@ describe('job tools', () => {
     expect(foreign).toMatchObject({ isError: true, value: expect.stringContaining('not found') });
   });
 
+  it('replaces the text of its own draft by id, live, and never a draft that is not its own', async () => {
+    const { connect, call, lease, store, runs, events, explorationId, mainForkId, answer } =
+      await setup();
+    const side = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, side.id, 'Side question');
+    const sideLease = runs.claim(side.id, 'runner-b')!;
+    const [sideQuestion] = runs.pendingInput(side.id, sideLease.leaseId);
+    const client = await connect(lease.toolsToken);
+    const drafted = await call(client, 'draft_comment', { forkId: side.id, text: 'First try' });
+    const commentId = drafted.value.commentId;
+    events.length = 0;
+
+    const edited = await call(client, 'draft_comment', {
+      forkId: side.id,
+      commentId,
+      text: 'Second try',
+      messageId: answer.id,
+    });
+    expect(edited).toMatchObject({ isError: false, value: { commentId, messageId: answer.id } });
+    const comments = store.snapshot(explorationId).comments;
+    expect(comments).toHaveLength(1);
+    expect(comments[0]).toMatchObject({
+      body: 'Second try',
+      messageId: answer.id,
+      draftedByForkId: mainForkId,
+      status: 'draft',
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'comment.updated',
+        comment: expect.objectContaining({ id: commentId, body: 'Second try' }),
+      }),
+    );
+    const notShown = await call(client, 'draft_comment', {
+      forkId: side.id,
+      commentId,
+      text: 'Third',
+      messageId: 'msg_made_up',
+    });
+    expect(notShown).toMatchObject({ isError: true, value: expect.stringContaining('not shown') });
+    const wrongFork = await call(client, 'draft_comment', {
+      forkId: mainForkId,
+      commentId,
+      text: 'Third',
+    });
+    expect(wrongFork).toMatchObject({ isError: true, value: expect.stringContaining(side.id) });
+
+    // Another fork's draft, and one the user wrote, are not this fork's to change.
+    const sideClient = await connect(sideLease.toolsToken);
+    const notOwn = await call(sideClient, 'draft_comment', {
+      forkId: side.id,
+      commentId,
+      text: 'Hijack',
+    });
+    expect(notOwn).toMatchObject({ isError: true, value: expect.stringContaining('not drafted') });
+    const users = store.createComment(explorationId, {
+      messageId: sideQuestion!.id,
+      viewForkId: side.id,
+      quote: '',
+      startOffset: 0,
+      endOffset: 0,
+      body: 'Mine',
+    });
+    const userOwned = await call(client, 'draft_comment', {
+      forkId: side.id,
+      commentId: users.id,
+      text: 'Hijack',
+    });
+    expect(userOwned).toMatchObject({
+      isError: true,
+      value: expect.stringContaining('not drafted'),
+    });
+    expect(
+      store
+        .snapshot(explorationId)
+        .comments.map((comment) => comment.body)
+        .sort(),
+    ).toEqual(['Mine', 'Second try']);
+  });
+
+  it("lets the last write win over the user's edits, until the user sends the draft", async () => {
+    const { connect, call, lease, store, runs, explorationId, answer } = await setup();
+    const side = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, side.id, 'Side question');
+    const sideLease = runs.claim(side.id, 'runner-b')!;
+    // Taking the input lands the question in the fork, for the drafts to comment on.
+    runs.pendingInput(side.id, sideLease.leaseId);
+    const client = await connect(lease.toolsToken);
+    const draft = async () =>
+      (await call(client, 'draft_comment', { forkId: side.id, text: 'Draft' })).value.commentId;
+    const edit = (commentId: string, messageId?: string) =>
+      call(client, 'draft_comment', {
+        forkId: side.id,
+        commentId,
+        text: 'Rewritten',
+        ...(messageId ? { messageId } : {}),
+      });
+    const commentOf = (commentId: string) =>
+      store.snapshot(explorationId).comments.find((comment) => comment.id === commentId)!;
+
+    // An open editor doesn't lock the draft; the user's later Save writes over the correction.
+    const beingEdited = await draft();
+    store.updateComment(beingEdited, { editBody: 'Draft, half rewritten by the user' });
+    expect((await edit(beingEdited)).isError).toBe(false);
+    expect(commentOf(beingEdited)).toMatchObject({
+      body: 'Rewritten',
+      editBody: 'Draft, half rewritten by the user',
+    });
+    store.updateComment(beingEdited, { body: 'The user saved this', editBody: null });
+    expect(commentOf(beingEdited).body).toBe('The user saved this');
+
+    const edited = await draft();
+    store.updateComment(edited, { body: 'The user rewrote it', editBody: null });
+    expect((await edit(edited)).isError).toBe(false);
+    expect(commentOf(edited).body).toBe('Rewritten');
+
+    // A draft grouped to start a fork stays in its group when corrected and moved.
+    const grouped = await draft();
+    const partner = await draft();
+    store.joinForkGroup(grouped, { memberIds: [partner], groupId: 'group_1' });
+    expect((await edit(grouped, answer.id)).isError).toBe(false);
+    expect(commentOf(grouped)).toMatchObject({
+      body: 'Rewritten',
+      messageId: answer.id,
+      forkGroupId: 'group_1',
+    });
+
+    const other = seedConversation(store);
+    const foreign = store.createComment(other.explorationId, {
+      messageId: other.answer.id,
+      viewForkId: other.mainForkId,
+      quote: '',
+      startOffset: 0,
+      endOffset: 0,
+      body: 'Elsewhere',
+    });
+    expect(await edit(foreign.id)).toMatchObject({
+      isError: true,
+      value: expect.stringContaining('does not exist'),
+    });
+
+    store.submit(explorationId, side.id, '');
+    expect(await edit(edited)).toMatchObject({
+      isError: true,
+      value: expect.stringContaining('Draft a new comment instead'),
+    });
+  });
+
   it('lets a separate fork read only itself', async () => {
     const { connect, call, lease, store, mainForkId, answer } = await setup();
     const side = store.forkAtAnswer(answer.id);

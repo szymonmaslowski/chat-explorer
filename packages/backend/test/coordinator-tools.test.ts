@@ -14,7 +14,12 @@ import { createTestApp, seedConversation } from './helpers.js';
 
 const testToolsPort = 5000;
 
-const coordinationTools = ['request_fork', 'request_message', 'request_fork_settings'];
+const coordinationTools = [
+  'request_fork',
+  'request_message',
+  'request_fork_settings',
+  'request_fork_archive',
+];
 
 // A runner's job on a fork, with an MCP client on its tools endpoint.
 async function jobOn(context: ReturnType<typeof createTestApp>, forkId: string) {
@@ -65,6 +70,58 @@ describe("the runner's request tools", () => {
     ]);
     const other = await jobOn(context, child.id);
     expect(await other.tools()).not.toEqual(expect.arrayContaining(['request_fork']));
+    expect(await other.tools()).not.toContain('request_fork_archive');
+  });
+
+  it('archive a fork and restore it once the user approves', async () => {
+    const context = createTestApp();
+    const { store } = context;
+    const { mainForkId, answer } = seedConversation(store);
+    const child = store.forkAtAnswer(answer.id);
+    store.setForkCoordination(mainForkId, true);
+    const { call } = await jobOn(context, mainForkId);
+    const requests = new RequestStore(store);
+
+    const refused = await call('request_fork_archive', { forkId: mainForkId });
+    expect(refused).toMatchObject({ isError: true });
+    expect(refused.value).toMatch(/main fork cannot be archived/);
+
+    const archive = await call('request_fork_archive', { forkId: child.id });
+    expect(archive.value).toMatchObject({ status: 'waiting for approval' });
+    expect(store.fork(child.id).archivedAt).toBeNull();
+    requests.decide(archive.value.requestId, { decision: 'approve' });
+    const archivedAt = store.fork(child.id).archivedAt;
+    expect(archivedAt).not.toBeNull();
+
+    // Asking again for what is already so changes nothing, not even the time it was archived.
+    const again = await call('request_fork_archive', { forkId: child.id, archived: true });
+    requests.decide(again.value.requestId, { decision: 'approve' });
+    expect(store.fork(child.id).archivedAt).toBe(archivedAt);
+
+    const restore = await call('request_fork_archive', { forkId: child.id, archived: false });
+    requests.decide(restore.value.requestId, { decision: 'approve' });
+    expect(store.fork(child.id).archivedAt).toBeNull();
+  });
+
+  it('archive at once under the Autonomous forks area, and fail for a queued message', async () => {
+    const context = createTestApp();
+    const { store } = context;
+    const { mainForkId, explorationId, answer } = seedConversation(store);
+    const child = store.forkAtAnswer(answer.id);
+    const other = store.forkAtAnswer(answer.id);
+    store.setForkCoordination(mainForkId, true);
+    store.setForkAutonomous(mainForkId, ['forks']);
+    const { call } = await jobOn(context, mainForkId);
+
+    const archived = await call('request_fork_archive', { forkId: child.id });
+    expect(archived.value).toMatchObject({ status: 'done' });
+    expect(store.fork(child.id).archivedAt).not.toBeNull();
+
+    store.submit(explorationId, other.id, 'Still waiting');
+    const failed = await call('request_fork_archive', { forkId: other.id });
+    expect(failed.value).toMatchObject({ status: 'failed' });
+    expect(JSON.stringify(failed.value)).toMatch(/still queued/);
+    expect(store.fork(other.id).archivedAt).toBeNull();
   });
 
   it('create waiting requests and change nothing', async () => {
