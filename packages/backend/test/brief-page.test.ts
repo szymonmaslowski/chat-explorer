@@ -118,6 +118,14 @@ describe("the reader's ask for a fresh Brief", () => {
       seenUpTo: answer.id,
     });
     expect(runs.takeBriefAsk(mainForkId, lease.leaseId)).toBeNull();
+    // Its reply is the Brief alone, so the answer tool posts nothing until that turn ends.
+    expect(() => runs.answer(mainForkId, lease.leaseId, 'Posted during the ask.')).toThrow(
+      /being asked for its Brief/,
+    );
+    runs.finishTurn(mainForkId, lease.leaseId, handed, { askedBrief: true });
+    expect(runs.answer(mainForkId, lease.leaseId, 'Posted after it.').content).toBe(
+      'Posted after it.',
+    );
 
     runs.askForBrief(mainForkId);
     runs.finishTurn(mainForkId, lease.leaseId, handed);

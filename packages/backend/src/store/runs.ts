@@ -159,7 +159,9 @@ export class RunStore {
   takeBriefAsk(forkId: string, leaseId: string) {
     this.requireLease(forkId, leaseId);
     if (!this.briefAsks.delete(forkId)) return null;
-    return this.chats.briefAskOnDemand(forkId);
+    const ask = this.chats.briefAskOnDemand(forkId);
+    if (ask) this.askingBrief.add(leaseId);
+    return ask;
   }
 
   hasBriefAsk(forkId: string) {
