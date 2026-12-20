@@ -22,14 +22,12 @@ const unchangedAtEnd = /(?:^|\n)<brief-unchanged\/>\s*$/;
 
 // Splits a reply into the text to show and what it says about the Brief. Only a block or marker that
 // ends the reply, starting on a line of its own, counts, so a reply that merely mentions one keeps its
-// text. One that is empty, over the limit or the whole reply stays in the text too, so nothing is lost
-// silently.
+// text. A block that is empty or over the limit stays in the text too, so nothing is lost silently.
+// A reply may be only a block or the marker, as the answer to the ask is: its text is then empty.
 export function takeBrief(content: string): { content: string; update: BriefUpdate | null } {
   const unchanged = unchangedAtEnd.exec(content);
   if (unchanged) {
-    const rest = content.slice(0, unchanged.index).trimEnd();
-    if (rest.trim() === '') return { content, update: null };
-    return { content: rest, update: { kind: 'unchanged' } };
+    return { content: content.slice(0, unchanged.index).trimEnd(), update: { kind: 'unchanged' } };
   }
   const closing = closingAtEnd.exec(content);
   if (!closing) return { content, update: null };
@@ -38,8 +36,14 @@ export function takeBrief(content: string): { content: string; update: BriefUpda
   if (start === -1) return { content, update: null };
   const text = content.slice(start + openTag.length, closing.index).trim();
   const rest = content.slice(0, start).trimEnd();
-  if (text === '' || text.length > briefMaxLength || rest.trim() === '') {
-    return { content, update: null };
-  }
+  if (text === '' || text.length > briefMaxLength) return { content, update: null };
   return { content: rest, update: { kind: 'new', text } };
+}
+
+// Sent to the agent right after a turn that left the fork's Brief out of date, on the same session.
+// A fork with no Brief yet can only write one.
+export function briefAsk(hasBrief: boolean) {
+  return hasBrief
+    ? `Reply with only this fork's Brief in a <brief> block, or ${briefUnchangedMarker} if it hasn't changed.`
+    : "Reply with only this fork's Brief in a <brief> block: it has none yet.";
 }

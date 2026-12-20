@@ -346,16 +346,29 @@ export class RunStore {
   // Every message handed to the engine up to `upToMessageId` is answered once its turn ends. With
   // `more`, messages sent after the turn began are still to be answered, by a turn that follows:
   // the fork keeps answering, and they stay unhandled until that turn ends.
-  finishTurn(forkId: string, leaseId: string, upToMessageId: string, more = false) {
+  // When the turn left the fork's Brief out of date, the runner asks for it at once, on the same
+  // session; the fork stays working until that ask's turn ends too, with `askedBrief`, which asks
+  // nothing more.
+  finishTurn(
+    forkId: string,
+    leaseId: string,
+    upToMessageId: string,
+    options: { more?: boolean; askedBrief?: boolean } = {},
+  ) {
     this.requireLease(forkId, leaseId);
+    const briefAsk =
+      options.more || options.askedBrief
+        ? null
+        : this.chats.briefAskAfterTurn(forkId, upToMessageId);
     this.update(forkId, {
       input_cursor: upToMessageId,
       failed_attempts: 0,
       cut_off: 0,
-      status: more ? 'working' : 'idle',
+      status: options.more || briefAsk ? 'working' : 'idle',
       status_detail: null,
     });
     this.publishRun(forkId);
+    return { briefAsk };
   }
 
   answer(forkId: string, leaseId: string, content: string) {
@@ -372,10 +385,11 @@ export class RunStore {
     return message;
   }
 
-  // The reply that ends a turn. A "[no reply]" posts nothing, though a Brief it carries is kept.
-  finalAnswer(forkId: string, leaseId: string, content: string) {
+  // The reply that ends a turn. One with no text, or "[no reply]", posts nothing, though a Brief it
+  // carries is kept.
+  finalAnswer(forkId: string, leaseId: string, content: string, seenUpTo: string) {
     this.requireLease(forkId, leaseId);
-    if (this.chats.keepBriefOfNoReply(forkId, content)) return null;
+    if (this.chats.keepBriefOfNoReply(forkId, content, seenUpTo)) return null;
     return this.answer(forkId, leaseId, content);
   }
 

@@ -68,10 +68,11 @@ async function chatWithLongText(request: APIRequestContext) {
     explorationId,
     waitMs: 5_000,
   });
-  await runner.call(`forks/${mainForkId}/input`, { leaseId: lease.leaseId });
+  const { messages } = await runner.call(`forks/${mainForkId}/input`, { leaseId: lease.leaseId });
   await runner.tool(lease.toolsToken, 'set_fork_summary', { summary: longTitle });
   await runner.call(`forks/${mainForkId}/answer`, {
     leaseId: lease.leaseId,
+    seenUpTo: messages.at(-1).id,
     content: [
       `A rule: ${unbroken}`,
       `A link: ${longUrl}`,

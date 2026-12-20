@@ -82,12 +82,22 @@ export class RunnerClient {
     return this.fork(lease, 'turn/start', {});
   }
 
-  finishTurn(lease: Lease, upToMessageId: string, more = false) {
-    return this.fork(lease, 'turn/finish', { upToMessageId, more });
+  // `briefAsk` is what to ask the engine at once, when the turn left the fork's Brief out of date.
+  finishTurn(
+    lease: Lease,
+    upToMessageId: string,
+    options: { more?: boolean; askedBrief?: boolean } = {},
+  ) {
+    return this.fork<{ briefAsk: string | null }>(lease, 'turn/finish', {
+      upToMessageId,
+      ...options,
+    });
   }
 
-  answer(lease: Lease, content: string) {
-    return this.fork(lease, 'answer', { content });
+  // `seenUpTo` is the newest message handed to the engine, where a reply that posts nothing keeps
+  // its Brief.
+  answer(lease: Lease, content: string, seenUpTo: string) {
+    return this.fork(lease, 'answer', { content, seenUpTo });
   }
 
   activity(lease: Lease, activity: { afterMessageId: string; kind: ActivityKind; text: string }) {

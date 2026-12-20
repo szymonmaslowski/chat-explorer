@@ -78,6 +78,7 @@ import {
 } from '@chat-explorer/shared/fork-groups.js';
 import { defaultGroupName, noteForkMessage, reorderedIds } from '@chat-explorer/shared/notes.js';
 import {
+  briefAsk,
   briefUnchangedMarker,
   takeBrief,
   type BriefUpdate,
@@ -787,6 +788,9 @@ export class ChatStore {
   // A reply's text without its Brief, which becomes the fork's Brief once the reply is stored.
   private appendReply(fork: ForkRow, reply: string) {
     const { content, update } = takeBrief(reply);
+    if (content.trim() === '') {
+      throw new StoreError('invalid', 'A reply needs some text besides its Brief.');
+    }
     const appended = this.appendMessage(fork, 'assistant', repairMarkdown(content), 'live');
     this.keepFilesShownIn(appended.message);
     const brief = update === null ? null : this.keepBrief(fork.id, appended.message.id, update);
@@ -1136,29 +1140,45 @@ export class ChatStore {
     return toMessage(message);
   }
 
-  // A final reply that posts nothing, because everything went out mid-turn, may still bring a Brief:
-  // it goes with the newest of those answers. An answer from before the user's newest message
-  // belongs to an earlier turn, so with none since, the Brief is dropped and the next turn gets the
-  // reminder. False for a reply that has text to post.
-  keepBriefOfNoReply(forkId: string, content: string) {
+  // A final reply that posts nothing (no text, or "[no reply]") may still bring a Brief, as the answer
+  // to the ask does. It goes with the newest message the turn saw. False for a reply with text to
+  // post.
+  keepBriefOfNoReply(forkId: string, content: string, seenUpTo: string) {
     const fork = this.requireWritableFork(forkId);
     const { content: text, update } = takeBrief(content);
-    if (text.trim() !== noReply) return false;
+    if (text.trim() !== '' && text.trim() !== noReply) return false;
     if (update === null) return true;
-    const path = this.pathTo(fork.tip_message_id);
-    const lastUser = path.findLastIndex((row) => row.role === 'user');
-    const thisTurn = path
-      .slice(lastUser + 1)
-      .findLast((row) => row.fork_id === fork.id && row.role === 'assistant');
-    if (thisTurn) {
-      const brief = this.keepBrief(fork.id, thisTurn.id, update);
-      if (brief) this.publish([[fork.exploration_id, { type: 'brief.updated', brief }]]);
-    } else {
-      console.warn(
-        `Dropped the Brief of fork ${fork.id}: its turn ended with no answer to keep it.`,
-      );
+    const seen = this.newestSeen(fork, seenUpTo);
+    if (!seen) {
+      console.warn(`Dropped the Brief of fork ${fork.id}: ${seenUpTo} is not in the fork.`);
+      return true;
     }
+    const brief = this.keepBrief(fork.id, seen.id, update);
+    if (brief) this.publish([[fork.exploration_id, { type: 'brief.updated', brief }]]);
     return true;
+  }
+
+  // What to ask the agent right after its turn, when the fork's Brief doesn't cover the newest
+  // message that turn saw; null when it does.
+  briefAskAfterTurn(forkId: string, seenUpTo: string) {
+    const fork = this.requireForkRow(forkId);
+    const seen = this.newestSeen(fork, seenUpTo);
+    if (!seen) return null;
+    const brief = this.forkBrief(fork.id);
+    return brief?.coversMessageId === seen.id ? null : briefAsk(brief !== null);
+  }
+
+  // The newest message a turn saw: its own newest answer, or else the newest message handed to it.
+  // A message the reader sent after that wasn't seen, though it may be newer on the fork's path.
+  private newestSeen(fork: ForkRow, seenUpTo: string) {
+    const path = this.pathTo(fork.tip_message_id);
+    const handed = path.findIndex((row) => row.id === seenUpTo);
+    if (handed === -1) return null;
+    return path
+      .slice(handed)
+      .findLast(
+        (row, index) => index === 0 || (row.fork_id === fork.id && row.role === 'assistant'),
+      );
   }
 
   // An answer from a runner's turn. It goes after the fork's newest message, which may be one the

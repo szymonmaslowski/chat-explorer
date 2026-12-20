@@ -14,12 +14,13 @@ async function longChatWithCard(request: APIRequestContext, cards = 1) {
     explorationId,
     waitMs: 5_000,
   });
-  await runner.call(`forks/${mainForkId}/input`, { leaseId: lease.leaseId });
+  const { messages } = await runner.call(`forks/${mainForkId}/input`, { leaseId: lease.leaseId });
   for (let card = 1; card <= cards; card++) {
     if (card > 1) {
       await runner.call(`forks/${mainForkId}/answer`, {
         leaseId: lease.leaseId,
         content: `Answer ${card - 1}.`,
+        seenUpTo: messages.at(-1).id,
       });
     }
     await runner.tool(lease.toolsToken, 'request_fork', {
