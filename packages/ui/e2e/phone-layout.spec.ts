@@ -74,15 +74,14 @@ test('keeps a fork header short, with every action in one menu', async ({
   await page.goto(`/e/${explorationId}/f/${fork.id}`);
   const header = page.locator('.exploration-header');
   await expect(header.locator('.title')).toHaveText(longTitle);
-  // Before the menu, four buttons sat beside the name and its ID took a row of its own. Now the
-  // name has the row's whole width but the menu button and scrolling to the bottom, and wraps to
-  // two lines at most, whatever the font's width.
+  // The name shares its row only with the Brief | Thread switch, and wraps to two lines at most,
+  // whatever the font's width. The ID and the fork's buttons share the row under it.
   const titleRow = header.locator('.title-row');
   const rowBox = (await titleRow.boundingBox())!;
   const titleBox = (await header.locator('.title-group').boundingBox())!;
-  const buttonsBox = (await titleRow.locator('.title-actions').boundingBox())!;
+  const switchBox = (await titleRow.getByRole('navigation', { name: 'Fork view' }).boundingBox())!;
   const rowGap = await titleRow.evaluate((row) => parseFloat(getComputedStyle(row).columnGap));
-  expect(titleBox.width).toBeGreaterThanOrEqual(rowBox.width - buttonsBox.width - rowGap - 1);
+  expect(titleBox.width).toBeGreaterThanOrEqual(rowBox.width - switchBox.width - rowGap - 1);
   const lineHeight = await header
     .locator('.title')
     .evaluate((title) => parseFloat(getComputedStyle(title).lineHeight));
@@ -113,24 +112,21 @@ test('keeps a fork header short, with every action in one menu', async ({
       [scrollBox.x + 1, scrollBox.y + scrollBox.height / 2],
     ),
   ).toBe('Scroll to the bottom');
-  // The bookmarks badge, scrolling to the bottom and the menu button.
-  await expect(titleRow.getByRole('button')).toHaveCount(3);
-  await expect(header.locator('code')).toHaveCount(0);
+  // The bookmarks badge by the name; the ID's copy button, scrolling to the bottom and the menu
+  // button on the row under it.
+  await expect(titleRow.getByRole('button')).toHaveCount(1);
+  const idRow = header.locator('.id-row');
+  await expect(idRow.locator('code')).toHaveText(fork.id);
+  await expect(idRow.getByRole('button')).toHaveCount(3);
+  await idRow.getByRole('button', { name: 'Copy ID' }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(fork.id);
 
   await header.getByRole('button', { name: 'Fork actions' }).click();
   const menu = page.getByRole('menu', { name: 'Fork actions' });
-  await expect(menu.getByRole('menuitem')).toHaveText([
-    `Copy ID ${fork.id}`,
-    /^Mark (un)?read\s*$/,
-    /^Archive fork\s*$/,
-  ]);
+  await expect(menu.getByRole('menuitem')).toHaveText([/^Mark (un)?read\s*$/, /^Archive fork\s*$/]);
   const menuBox = (await menu.boundingBox())!;
   expect(menuBox.x).toBeGreaterThanOrEqual(0);
   expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(360);
-
-  await menu.getByRole('menuitem', { name: /Copy ID/ }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(fork.id);
-  await expect(menu.getByRole('menuitem', { name: /Copied/ })).toBeVisible();
 
   // The bookmarks open from the badge by the name, not from the menu.
   await header.locator('.title-group').getByRole('button', { name: 'Bookmarks (1)' }).click();
@@ -220,22 +216,30 @@ test('works the fork actions menu from the keyboard', async ({ page, request }) 
   ).json();
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, 'First answer.');
+  const [main] = (
+    (await (await request.get(`/api/explorations/${explorationId}`)).json()) as Snapshot
+  ).forks;
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId: main!.id, globalMessage: 'Keyboard fork', newFork: true },
+  });
+  await deliverAndAnswer(request, explorationId, 'The answer in the fork.');
   await detachFakeSession(request);
-  // Read, so the item after Copy ID is Mark unread, which needs no confirming.
+  // Read, so the first item is Mark unread, which needs no confirming, and Archive comes after it.
   const snapshot = (await (
     await request.get(`/api/explorations/${explorationId}`)
   ).json()) as Snapshot;
-  const answer = snapshot.messages.find((message) => message.role === 'assistant')!;
+  const fork = snapshot.forks.find((candidate) => candidate.summary === 'Keyboard fork')!;
+  const answers = snapshot.messages.filter((message) => message.role === 'assistant');
   await request.post(`/api/explorations/${explorationId}/read`, {
-    data: { messageIds: [answer.id] },
+    data: { messageIds: answers.map((answer) => answer.id) },
   });
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}/f/${fork.id}`);
   const button = page.locator('.exploration-header').getByRole('button', { name: 'Fork actions' });
   const menu = page.getByRole('menu', { name: 'Fork actions' });
 
   await button.focus();
   await page.keyboard.press('Enter');
-  await expect(menu.getByRole('menuitem', { name: /Copy ID/ })).toBeFocused();
+  await expect(menu.getByRole('menuitem', { name: 'Mark unread' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem').nth(1)).toBeFocused();
   await page.keyboard.press('ArrowUp');
@@ -247,7 +251,6 @@ test('works the fork actions menu from the keyboard', async ({ page, request }) 
 
   // A pick closes the menu and gives focus back to its button too.
   await page.keyboard.press('Enter');
-  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(menu).toHaveCount(0);
   await expect(button).toBeFocused();
@@ -435,7 +438,10 @@ test('grows an expanded saved comment in place, under the menus', async ({ page,
 test.describe('in a wide column', () => {
   test.use({ viewport: { width: 1100, height: 700 }, hasTouch: false });
 
-  test('keeps the fork actions beside its name, and its ID under it', async ({ page, request }) => {
+  test('keeps the fork actions beside its ID, and folds them into a menu when narrow', async ({
+    page,
+    request,
+  }) => {
     const { explorationId } = await (
       await request.post('/api/explorations', { data: { message: 'Start' } })
     ).json();
@@ -453,7 +459,7 @@ test.describe('in a wide column', () => {
     await page.setViewportSize({ width: 360, height: 700 });
     await expect(header.getByRole('button', { name: 'Fork actions' })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Scroll to the bottom' })).toBeVisible();
-    await expect(header.locator('.fork-id code')).toHaveCount(0);
+    await expect(header.locator('.fork-id code')).toHaveText(/^fork_/);
 
     // A menu left open while the column widens stays closed when it narrows again.
     await header.getByRole('button', { name: 'Fork actions' }).click();

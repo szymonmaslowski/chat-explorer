@@ -14,6 +14,7 @@ import CommentLayer from '../components/CommentLayer.vue';
 import ConfirmButton from '../components/ConfirmButton.vue';
 import ExplorationHeader from '../components/ExplorationHeader.vue';
 import ForkArchiveControl from '../components/ForkArchiveControl.vue';
+import ForkBriefView from '../components/ForkBriefView.vue';
 import ForkTitleIcons from '../components/ForkTitleIcons.vue';
 import ConversationMessage from '../components/ConversationMessage.vue';
 import QueuedSubmissionCard from '../components/QueuedSubmissionCard.vue';
@@ -43,6 +44,7 @@ import {
   mainFork,
 } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
+import { forkPageView } from '../lib/fork-page-view';
 import { keepSameList, keepSameMap, noItems } from '../lib/stable';
 import { awaitsAnswer, isUnread, waitsForOfflineRunner } from '../lib/read-state';
 import {
@@ -64,6 +66,7 @@ const props = defineProps<{ explorationId: string; forkId?: string }>();
 const nearBottomPx = 200;
 
 const route = useRoute();
+const view = computed(() => forkPageView(route.query));
 const router = useRouter();
 const { mapColumn } = useLayout();
 const commentLayer = ref<InstanceType<typeof CommentLayer> | null>(null);
@@ -465,6 +468,7 @@ watch(
       :state="state"
       page="fork"
       :fork="fork ?? undefined"
+      :view="view"
       class="top"
       data-sticky-header
     >
@@ -541,6 +545,8 @@ watch(
     <p v-else-if="state.status === 'deleted'" class="muted">This chat was deleted.</p>
     <p v-else-if="state.status === 'error'" class="muted">Could not load this chat.</p>
     <p v-else-if="!fork" class="muted">This fork does not exist.</p>
+
+    <ForkBriefView v-else-if="view === 'brief'" :brief="state.briefs.get(fork.id) ?? null" />
 
     <template v-else>
       <p v-if="path.length === 0" class="muted">
