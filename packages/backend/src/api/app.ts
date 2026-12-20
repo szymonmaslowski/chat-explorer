@@ -388,6 +388,11 @@ export function createApp(options: AppOptions) {
     return context.json({ ok: true });
   });
 
+  app.post('/api/forks/:id/brief-ask', (context) => {
+    options.runs.askForBrief(context.req.param('id'));
+    return context.json({ ok: true });
+  });
+
   app.post('/api/forks/:id/retry', (context) => {
     options.runs.retry(context.req.param('id'));
     return context.json({ ok: true });

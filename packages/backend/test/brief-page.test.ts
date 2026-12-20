@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTestStore, seedConversation } from './helpers.js';
+import { createTestApp, createTestStore, seedConversation } from './helpers.js';
 
 const withBrief = (answer: string, brief: string) => `${answer}\n\n<brief>\n${brief}\n</brief>`;
 
@@ -72,5 +72,63 @@ describe("a fork's Brief on the page", () => {
         brief: expect.objectContaining({ text: 'After the quick part', coversMessageId: quick.id }),
       },
     ]);
+  });
+});
+
+describe("the reader's ask for a fresh Brief", () => {
+  it('is refused for a fork with no session, a working fork and a fork the terminal answers', async () => {
+    const { request, store, runs } = createTestApp();
+    const { explorationId, mainForkId } = seedConversation(store);
+    const ask = async () => request(`/api/forks/${mainForkId}/brief-ask`, { method: 'POST' });
+
+    expect((await ask()).status).toBe(400);
+    expect((await (await ask()).json()).error).toBe('invalid');
+
+    store.submit(explorationId, mainForkId, 'A question');
+    const lease = runs.claim(mainForkId, 'runner-a')!;
+    runs.recordSession(mainForkId, lease.leaseId, 'session-1');
+    const working = await ask();
+    expect(working.status).toBe(400);
+    expect(await working.text()).toContain('The fork is working');
+
+    const handed = runs.pendingInput(mainForkId, lease.leaseId).at(-1)!.id;
+    runs.answer(mainForkId, lease.leaseId, 'An answer.');
+    runs.finishTurn(mainForkId, lease.leaseId, handed, { askedBrief: true });
+    expect((await ask()).status).toBe(200);
+    expect(runs.hasBriefAsk(mainForkId)).toBe(true);
+
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 's', takeover: false });
+    const terminal = await ask();
+    expect(await terminal.text()).toContain('The terminal answers this fork');
+  });
+
+  it('is handed to the runner with the newest message, and dropped by a turn that ends', () => {
+    const { store, runs } = createTestStore();
+    const { explorationId, mainForkId } = seedConversation(store);
+    store.submit(explorationId, mainForkId, 'A question');
+    const lease = runs.claim(mainForkId, 'runner-a')!;
+    runs.recordSession(mainForkId, lease.leaseId, 'session-1');
+    const handed = runs.pendingInput(mainForkId, lease.leaseId).at(-1)!.id;
+    const answer = runs.answer(mainForkId, lease.leaseId, 'An answer.');
+    runs.finishTurn(mainForkId, lease.leaseId, handed, { askedBrief: true });
+
+    runs.askForBrief(mainForkId);
+    expect(runs.takeBriefAsk(mainForkId, lease.leaseId)).toEqual({
+      text: "Reply with only this fork's Brief in a <brief> block: it has none yet.",
+      seenUpTo: answer.id,
+    });
+    expect(runs.takeBriefAsk(mainForkId, lease.leaseId)).toBeNull();
+    // Its reply is the Brief alone, so the answer tool posts nothing until that turn ends.
+    expect(() => runs.answer(mainForkId, lease.leaseId, 'Posted during the ask.')).toThrow(
+      /being asked for its Brief/,
+    );
+    runs.finishTurn(mainForkId, lease.leaseId, handed, { askedBrief: true });
+    expect(runs.answer(mainForkId, lease.leaseId, 'Posted after it.').content).toBe(
+      'Posted after it.',
+    );
+
+    runs.askForBrief(mainForkId);
+    runs.finishTurn(mainForkId, lease.leaseId, handed);
+    expect(runs.hasBriefAsk(mainForkId)).toBe(false);
   });
 });

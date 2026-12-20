@@ -180,7 +180,9 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
         if (runs.stopRequested(forkId, leaseId)) return { messages: [], stop: true };
         if (runs.restartRequested(leaseId)) return { messages: [], stop: false };
         const pending = runs.pendingInput(forkId, leaseId, after);
-        return pending.length > 0 ? { messages: pending, stop: false } : null;
+        if (pending.length > 0) return { messages: pending, stop: false };
+        // The reader's ask for a fresh Brief waits behind any message, whose turn writes one.
+        return runs.hasBriefAsk(forkId) ? { messages: [], stop: false } : null;
       },
       waitMs,
       context.req.raw.signal,
@@ -198,8 +200,11 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
         coding,
         model,
         network,
+        briefAsk: null,
       });
     }
+    const briefAsk =
+      input.messages.length === 0 && !input.stop ? runs.takeBriefAsk(forkId, leaseId) : null;
     // What happened elsewhere, and what the user decided on this fork's requests, go before the
     // next message.
     const news =
@@ -216,6 +221,7 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
       coding,
       model,
       network,
+      briefAsk,
     });
   });
 

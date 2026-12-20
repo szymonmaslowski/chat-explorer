@@ -753,6 +753,68 @@ describe('the runner', () => {
     await runner.stop();
   });
 
+  it('asks a live engine for a fresh Brief when the reader asks', async () => {
+    const { runner, engineRuns, runs, store, explorationId, mainForkId, messages } = setup();
+    runner.start();
+    store.submit(explorationId, mainForkId, 'First');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: 'One.',
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+    const before = messages().length;
+
+    runs.askForBrief(mainForkId);
+    await until(() => engineRuns[0]!.sent.length === 2);
+    expect(engineRuns[0]!.sent[1]).toMatch(/^Reply with only this fork's Brief/);
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: '<brief>\nFresh on request.\n</brief>',
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => store.forkBrief(mainForkId)?.text === 'Fresh on request.');
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+    expect(messages()).toHaveLength(before);
+    expect(store.forkBrief(mainForkId)!.coversMessageId).toBe(messages().at(-1)!.id);
+    expect(engineRuns).toHaveLength(1);
+    await runner.stop();
+  });
+
+  it('claims an idle fork to ask its resumed session for a fresh Brief', async () => {
+    const { runner, engineRuns, runs, store, explorationId, mainForkId, messages } = setup({
+      idleCloseMs: 30,
+    });
+    runner.start();
+    store.submit(explorationId, mainForkId, 'First');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: 'One.',
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => runner.activeForks.length === 0);
+
+    runs.askForBrief(mainForkId);
+    await until(() => engineRuns[1]?.sent.length === 1);
+    expect(engineRuns[1]!.spec).toMatchObject({ resume: true, sessionId });
+    expect(engineRuns[1]!.sent[0]).toMatch(/^Reply with only this fork's Brief/);
+    engineRuns[1]!.emit({
+      type: 'turn-finished',
+      answer: '<brief-unchanged/>',
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => store.forkBrief(mainForkId)?.coversMessageId === messages().at(-1)!.id);
+    await runner.stop();
+  });
+
   it('gives a waiting fork the slot of the fork idle longest when every slot is taken', async () => {
     const { runner, engineRuns, store, explorationId, mainForkId } = setup();
     const second = seedConversation(store);

@@ -398,6 +398,10 @@ class ForkWorker {
         await this.send(input.messages, input.others, input.briefReminder);
         continue;
       }
+      if (input.briefAsk && !this.turnOpen) {
+        await this.askOnDemand(input.briefAsk);
+        continue;
+      }
       const now = Date.now();
       if (this.turnOpen && now - this.lastEventAt > this.timings.stuckMs) {
         await this.failAndStop('The answer stopped making progress.');
@@ -563,6 +567,16 @@ class ForkWorker {
     this.idleSinceAt = Date.now();
     if (this.restartAfterTurn) void this.close();
     else this.onIdle();
+  }
+
+  // The reader asked for a fresh Brief: a turn of its own, which the engine answers from the session
+  // it resumed, having seen the fork up to `seenUpTo`.
+  private async askOnDemand(ask: NonNullable<RunInput['briefAsk']>) {
+    this.newestSentId ??= ask.seenUpTo;
+    this.coveredId = this.newestSentId;
+    this.turnOpen = true;
+    await this.options.client.startTurn(this.lease);
+    await this.askForBrief(ask.text);
   }
 
   // The turn stays open for one more input, which answers with the Brief alone.

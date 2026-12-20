@@ -1181,6 +1181,14 @@ export class ChatStore {
     return brief?.coversMessageId === seen.id ? null : briefAsk(brief !== null);
   }
 
+  // What to ask a fork's engine when the reader wants a fresh Brief: the fork's newest message is
+  // the one it covers once written, as the engine saw every message up to there.
+  briefAskOnDemand(forkId: string) {
+    const fork = this.requireForkRow(forkId);
+    if (fork.tip_message_id === null) return null;
+    return { text: briefAsk(this.forkBrief(fork.id) !== null), seenUpTo: fork.tip_message_id };
+  }
+
   // The newest message a turn saw: its own newest answer, or else the newest message handed to it.
   // A message the reader sent after that wasn't seen, though it may be newer on the fork's path.
   private newestSeen(fork: ForkRow, seenUpTo: string) {
