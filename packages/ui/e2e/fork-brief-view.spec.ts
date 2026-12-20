@@ -35,7 +35,7 @@ test("switches a fork's page between its Brief and its thread", async ({ page, r
   await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
 });
 
-test("shows the Brief from Claude's reply, and the next one as it arrives", async ({
+test("shows the Brief from the agent's reply, and the next one as it arrives", async ({
   page,
   request,
 }) => {
