@@ -31,7 +31,7 @@ test('copies a fork id from under its name and from its card on the board', asyn
   const redis = forks.find((fork) => fork.summary === 'What about Redis?')!;
 
   // Under the fork's name in its header.
-  await page.goto(`/e/${explorationId}/f/${redis.id}`);
+  await page.goto(`/e/${explorationId}/f/${redis.id}?view=thread`);
   const idRow = page.locator('.exploration-header .fork-id');
   await expect(idRow.locator('code')).toHaveText(redis.id);
   await idRow.getByRole('button', { name: 'Copy ID' }).click();

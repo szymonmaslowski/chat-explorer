@@ -1,5 +1,11 @@
 import { expect } from '@playwright/test';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './helpers';
+import {
+  attachFakeSession,
+  deliverAndAnswer,
+  detachFakeSession,
+  test,
+  showThread,
+} from './helpers';
 
 test('sends a reply to a new fork and leaves the current fork as it was', async ({
   page,
@@ -11,7 +17,7 @@ test('sends a reply to a new fork and leaves the current fork as it was', async 
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, 'Use HTTP caching.');
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await page.getByPlaceholder('Reply to Claude').fill('What about Redis instead?');
   await page.getByLabel('New fork').check();
   await expect(page.locator('.reply-bar .summary')).toHaveText('new fork with message');
@@ -28,6 +34,7 @@ test('sends a reply to a new fork and leaves the current fork as it was', async 
   await expect(page.locator('.conversation')).not.toContainText('Redis works too.');
 
   await link.click();
+  await showThread(page);
   await expect(page.locator('.conversation')).toContainText('What about Redis instead?');
   await expect(page.locator('.conversation')).toContainText('Redis works too.');
   await expect(page.locator('.fork-point')).toContainText('Forked from');

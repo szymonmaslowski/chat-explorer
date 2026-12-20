@@ -46,7 +46,7 @@ test('shows the comments an answer part answers as cards above it', async ({ pag
   });
   await detachFakeSession(request);
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const reply = page.locator('.message.assistant').last();
   const cards = reply.locator('.answer-card');
   await expect(cards).toHaveCount(2);
@@ -119,7 +119,7 @@ test('keeps general comments and the reply text as sent cards the answer leads b
   });
   await detachFakeSession(request);
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const sent = page.locator('.message-comments .comment-card.submitted');
   await expect(sent).toHaveText([
     /sent\s*Mind the costs too\.$/,
@@ -180,7 +180,7 @@ test.describe('on a phone', () => {
     await deliverAndAnswer(request, explorationId, `[c:${comment.id}]\nThey repeat.`);
     await detachFakeSession(request);
 
-    await page.goto(`/e/${explorationId}`);
+    await page.goto(`/e/${explorationId}?view=thread`);
     const card = page.locator('.message.assistant').last().locator('.answer-card');
     await card.getByRole('link', { name: 'Show the comment' }).click();
     const opened = page.locator('.opened-comments .comment-card', { hasText: 'Why these?' });
@@ -202,7 +202,7 @@ test('shows a remote image in an answer as a link to it, and loads nothing', asy
   await deliverAndAnswer(request, explorationId, '![A chart](https://example.com/chart.png)');
   await detachFakeSession(request);
   const remote = page.waitForRequest(/example\.com/, { timeout: 1000 }).catch(() => null);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const link = page.getByRole('link', { name: 'Image from example.com: A chart' });
   await expect(link).toHaveAttribute('href', 'https://example.com/chart.png');
   await expect(page.locator('.message.assistant img')).toHaveCount(0);
@@ -219,7 +219,7 @@ test('aligns the columns of a table in an answer under the Content-Security-Poli
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, '| Name | Cost |\n|:--|--:|\n| Redis | 12 |');
   await detachFakeSession(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const cost = page.locator('.message.assistant td', { hasText: '12' });
   await expect(cost).toHaveCSS('text-align', 'right');
   await expect(page.locator('.message.assistant th', { hasText: 'Name' })).toHaveCSS(
@@ -267,7 +267,7 @@ test('shows the markdown of a comment on the card that answers it', async ({ pag
   });
   await detachFakeSession(request);
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const card = page.locator('.message.assistant').last().locator('.answer-card');
   await expect(card).toHaveAttribute('data-text', body);
   // The card holds paragraphs and lists, so it is a block element.

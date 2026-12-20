@@ -137,7 +137,7 @@ test('a tapped paragraph after a nested list is a block of its own', async ({ pa
     explorationId,
     '1. **When to build.** Options:\n\n   - A: first.\n   - B: last.\n\n   I would choose A.\n\n2. Limits.',
   );
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const answer = page.locator('.message.assistant [data-anchor-root]');
   const choice = answer.locator('li > p', { hasText: 'I would choose A.' });
 

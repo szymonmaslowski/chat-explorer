@@ -18,7 +18,7 @@ test('keeps comments and a submit made offline and sends them when the connectio
   request,
 }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await expect(page.locator('.message.assistant')).toBeVisible();
 
   await context.setOffline(true);
@@ -59,7 +59,7 @@ test('keeps comments and a submit made offline and sends them when the connectio
 
 test('sends changes made offline when the page opens again', async ({ page, context, request }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await expect(page.locator('.message.assistant')).toBeVisible();
 
   await context.setOffline(true);
@@ -72,7 +72,7 @@ test('sends changes made offline when the page opens again', async ({ page, cont
 
   await context.setOffline(false);
   const reopened = await context.newPage();
-  await reopened.goto(`/e/${explorationId}`);
+  await reopened.goto(`/e/${explorationId}?view=thread`);
   await clickQuotedText(reopened, 'Caching');
   await expect(reopened.locator('.comment-card')).toContainText('Saved before the page closed');
   await expect
@@ -86,7 +86,7 @@ test("shows the session's state when the page opens from the device's copy", asy
   request,
 }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await expect(page.locator('.status .label')).toHaveText('detached');
   // The device saves its copy a moment after a change.
   await page.waitForTimeout(1_500);
@@ -94,7 +94,7 @@ test("shows the session's state when the page opens from the device's copy", asy
 
   await attachFakeSession(request, explorationId);
   const reopened = await context.newPage();
-  await reopened.goto(`/e/${explorationId}`);
+  await reopened.goto(`/e/${explorationId}?view=thread`);
   await expect(reopened.locator('.status .label')).toHaveText('paused');
   await detachFakeSession(request);
 });
@@ -105,7 +105,7 @@ test('keeps an edit started offline open when the connection is back', async ({
   request,
 }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await selectAnswer(page);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await page.getByPlaceholder('Your comment').fill('First version');
@@ -176,7 +176,7 @@ test('sends a read mark made offline once the connection is back', async ({
   request,
 }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const answer = page.locator('.message.assistant');
   await expect(answer).toHaveAttribute('data-unread', 'true');
 

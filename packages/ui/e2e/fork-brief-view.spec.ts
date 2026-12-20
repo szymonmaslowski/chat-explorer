@@ -5,8 +5,10 @@ import {
   deliverAndAnswer,
   detachFakeSession,
   test,
+  showThread,
 } from './helpers';
 import { fakeRunner } from './coordinator-helpers';
+import { checkEveryMs, seenAfterMs } from '../src/lib/read-timing';
 
 const header = '.exploration-header';
 
@@ -175,4 +177,61 @@ test('reports why a fork cannot be asked', async ({ page, request }) => {
   await expect(behind.getByRole('alert')).toHaveText(
     'This fork has no session to ask yet: send it a message.',
   );
+});
+
+test('switching to the Thread of a long fork lands at its end', async ({ page, request }) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Question 0' } })
+  ).json();
+  await attachFakeSession(request, explorationId);
+  const long = (round: number) =>
+    Array.from({ length: 8 }, (_, line) => `Answer ${round}, paragraph ${line + 1}.`).join('\n\n');
+  const forkId = (await mainForkId(request, explorationId))!;
+  for (let round = 0; round < 8; round++) {
+    if (round > 0) {
+      await request.post(`/api/explorations/${explorationId}/submit`, {
+        data: { forkId, globalMessage: `Question ${round}` },
+      });
+    }
+    await deliverAndAnswer(request, explorationId, long(round));
+  }
+  await detachFakeSession(request);
+  // All read, so the Thread opens at its end rather than at a first unread answer.
+  const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
+  await request.post(`/api/explorations/${explorationId}/read`, {
+    data: {
+      messageIds: snapshot.messages
+        .filter((message: { role: string }) => message.role === 'assistant')
+        .map((message: { id: string }) => message.id),
+    },
+  });
+
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.goto(`/e/${explorationId}`);
+  await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await showThread(page);
+  await expect(page.getByText('Answer 7, paragraph 8.')).toBeInViewport();
+  await expect(page.getByPlaceholder('Reply to Claude')).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+});
+
+test('keeps an unread answer unread, and marked, while the page shows the Brief', async ({
+  page,
+  request,
+}) => {
+  const explorationId = await answeredChat(request);
+  await page.goto(`/e/${explorationId}`);
+  await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
+  const header = page.locator('.exploration-header');
+  await expect(header.getByRole('img', { name: 'New answer' })).toBeVisible();
+  // Longer than an answer on screen takes to count as read, and one check after it.
+  await page.waitForTimeout(seenAfterMs + 2 * checkEveryMs);
+  const unread = async () =>
+    (await (await request.get(`/api/explorations/${explorationId}`)).json()).messages.filter(
+      (message: { role: string; readAt: number | null }) =>
+        message.role === 'assistant' && message.readAt === null,
+    ).length;
+  expect(await unread()).toBe(1);
+  await expect(header.getByRole('img', { name: 'New answer' })).toBeVisible();
 });

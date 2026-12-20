@@ -15,7 +15,7 @@ test('starts a fork from a comment at once, leaving the other drafts and the rep
   request,
 }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await selectAnswer(page);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await page.getByPlaceholder('Your comment').fill('Keep this inline');
@@ -52,7 +52,7 @@ test('starts a fork from a comment at once, leaving the other drafts and the rep
 });
 
 test('starts a fork from a saved fork comment at once', async ({ page, request }) => {
-  await page.goto(`/e/${await answeredChat(request)}`);
+  await page.goto(`/e/${await answeredChat(request)}?view=thread`);
   await selectAnswer(page);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await page.getByPlaceholder('Your comment').fill('Later fork');
@@ -104,7 +104,7 @@ test('joins comments into one fork, unlinks one and ungroups the rest', async ({
       },
     });
   }
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const card = (name: string) => page.locator('.comment-card', { hasText: `About ${name}` });
   const summary = page.locator('.reply-bar .summary');
   await expect(summary).toHaveText('2 forks, 1 comment');

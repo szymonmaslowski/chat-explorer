@@ -51,7 +51,7 @@ test('shows what the runner does in a fork, its usage, and stops it on request',
     contextWindow: 1_000_000,
   });
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const status = page.locator('.exploration-header .status');
   await expect(status).toHaveText('working');
   // The dot of a working fork pulses in the warning colour.
@@ -140,7 +140,7 @@ test('shows the steps after a mid-turn answer, or a fork made at it, in a new se
   await request.post(`/api/messages/${answer.id}/fork`, { data: {} });
   await step('Writing the docs');
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const groups = page.locator('.activity-group');
   await expect(groups).toHaveCount(3);
   await expect(groups.nth(0)).toContainText('Worked');
@@ -178,7 +178,7 @@ test('offers Retry on a fork whose runner failed too often', async ({ page, requ
       reason: 'Docker is not running.',
     });
   }
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const alert = page.getByRole('alert').filter({ hasText: 'Claude could not answer' });
   await expect(alert).toContainText('Docker is not running.');
   await alert.getByRole('button', { name: 'Retry' }).click();
@@ -208,7 +208,7 @@ test('says before sending when a coding fork would wait for memory, and while it
   };
   await runner.call('capacity', { capacity });
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const hint = page.locator('.coding-room');
   await expect(hint).toHaveText(
     "Docker is low on memory: 0.8 GB free, and a coding fork needs 2.5 GB to start. A message sent now waits until there's room.",
@@ -261,7 +261,7 @@ test("offers a coding fork the runner's credentials and hosts, and restarts its 
   const network = async () =>
     (await (await request.get(`/api/explorations/${explorationId}`)).json()).forks[0].network;
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await page.getByRole('button', { name: 'Chat settings' }).click();
   const forkSettings = page.getByRole('region', { name: 'This fork' });
   await expect(forkSettings).toContainText(
@@ -302,7 +302,7 @@ test('restarts the container of a fork with coding off, while its runner holds o
     await request.post('/api/explorations', { data: { message: 'Research caching' } })
   ).json();
   const runner = fakeRunner(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await page.getByRole('button', { name: 'Chat settings' }).click();
   const forkSettings = page.getByRole('region', { name: 'This fork' });
   const restart = forkSettings.getByRole('button', { name: 'Restart container' });
@@ -381,7 +381,7 @@ test("shows a comment another fork's agent drafted, and its correction live", as
   });
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  await page.goto(`/e/${explorationId}/f/${mainForkId}?view=thread`);
   // Drafts starting with "Marker:" only show the test that the page has caught up; see below.
   const card = page.locator('.comment-card.draft').filter({ hasNotText: 'Marker:' });
   await expect(card).toContainText('From the side fork: compare with Memcached.');

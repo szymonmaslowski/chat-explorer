@@ -25,6 +25,7 @@ import { useCopied } from '../composables/useCopied';
 import { armedChip, chipAt, touched } from '../lib/reference-click';
 import { blockClipboardText } from '../lib/clipboard';
 import { scrollToAndFlash } from '../lib/flash';
+import { threadQuery } from '../lib/fork-page-view';
 import {
   blockIndexAt,
   blockTextRange,
@@ -752,7 +753,10 @@ function closeEditor(editor: OpenEditor, savedCommentId: string | null) {
 
 function openSubmitted(comment: Comment) {
   if (comment.createdForkId) {
-    void router.push(`/e/${props.explorationId}/f/${comment.createdForkId}`);
+    void router.push({
+      path: `/e/${props.explorationId}/f/${comment.createdForkId}`,
+      query: threadQuery,
+    });
   } else if (comment.createdNoteId) {
     void router.push(`/e/${props.explorationId}/notes#n-${comment.createdNoteId}`);
   } else if (comment.replyMessageId) {

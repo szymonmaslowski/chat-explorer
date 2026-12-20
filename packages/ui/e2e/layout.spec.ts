@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
-import { answeredChat, test } from './helpers';
+import { answeredChat, test, showThread } from './helpers';
 
 // A chat with its main fork and one fork from its answer.
 async function chatWithFork(request: APIRequestContext) {
@@ -40,6 +40,7 @@ test.describe('on a wide screen', () => {
       `/e/${explorationId}/f/${forkId}`,
     );
     await expect(headerLinks(page)).toHaveText('');
+    await showThread(page);
     const conversation = await page.locator('.main-column .conversation').boundingBox();
     expect(conversation!.width).toBeGreaterThan(800);
     await expect(mapColumn(page).locator('.controls')).toHaveCount(0);
@@ -63,7 +64,7 @@ test.describe('on a wide screen', () => {
       await page.mouse.up();
     };
 
-    await page.goto(`/e/${explorationId}`);
+    await page.goto(`/e/${explorationId}?view=thread`);
     await expect(mapColumn(page)).toBeVisible();
     const defaults = { chats: await width(chatsColumn(page)), map: await width(mapColumn(page)) };
     await drag('Resize the chats list', 100);
@@ -77,12 +78,12 @@ test.describe('on a wide screen', () => {
     expect(await width(chatsColumn(page))).toBeCloseTo(dragged.chats, -1);
     expect(await width(mapColumn(page))).toBeCloseTo(dragged.map, -1);
 
-    await page.goto(`/e/${otherId}`);
+    await page.goto(`/e/${otherId}?view=thread`);
     await expect(mapColumn(page)).toBeVisible();
     expect(await width(chatsColumn(page))).toBe(defaults.chats);
     expect(await width(mapColumn(page))).toBe(defaults.map);
 
-    await page.goto(`/e/${explorationId}`);
+    await page.goto(`/e/${explorationId}?view=thread`);
     await page.getByRole('separator', { name: 'Resize the map' }).dblclick();
     await expect
       .poll(async () => Math.abs((await width(mapColumn(page))) - (defaults.map - 100)))
@@ -98,6 +99,7 @@ test.describe('on a wide screen', () => {
     await page.locator(`.main-column .exploration a[href="/e/${explorationId}"]`).click();
     await expect(chatsColumn(page)).toBeVisible();
     await expect(mapColumn(page).locator('.fork-box.current')).toHaveCount(1);
+    await showThread(page);
     await expect(page.locator('.main-column .conversation')).toContainText('Caching keeps');
   });
 
@@ -124,7 +126,7 @@ test.describe('on a medium screen', () => {
     request,
   }) => {
     const { explorationId, forkId } = await chatWithFork(request);
-    await page.goto(`/e/${explorationId}/f/${forkId}`);
+    await page.goto(`/e/${explorationId}/f/${forkId}?view=thread`);
     await expect(chatsColumn(page)).toHaveCount(0);
     await expect(mapColumn(page)).toBeVisible();
     await expect(headerLinks(page)).toHaveText('');
@@ -142,7 +144,7 @@ test.describe('on a medium screen', () => {
     const { explorationId, forkId } = await chatWithFork(request);
     // Short, so the map overflows its column and scrolls.
     await page.setViewportSize({ width: 1300, height: 260 });
-    await page.goto(`/e/${explorationId}/f/${forkId}`);
+    await page.goto(`/e/${explorationId}/f/${forkId}?view=thread`);
     await expect(mapColumn(page).locator('.fork-box')).toHaveCount(2);
     await context.setOffline(true);
     await expect(page.locator('.banners')).toContainText('Offline');
@@ -162,7 +164,7 @@ test('keeps the reply box at the bottom of the screen in a short chat', async ({
   page,
   request,
 }) => {
-  await page.goto(`/e/${await answeredChat(request)}`);
+  await page.goto(`/e/${await answeredChat(request)}?view=thread`);
   const submit = page.getByRole('button', { name: 'Submit' });
   await expect(submit).toBeVisible();
   const viewport = page.viewportSize()!;

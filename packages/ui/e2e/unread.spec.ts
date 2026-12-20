@@ -19,7 +19,7 @@ test('marks a new answer, clears it once seen, and marks it unread again', async
   await expect(chat.getByRole('img', { name: 'New answer' })).toBeVisible();
 
   await page.clock.install();
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const answer = page.locator('.message.assistant');
   await expect(answer).toHaveAttribute('data-unread', 'true');
   await expect(answer.locator('.new-label')).toHaveText('New');
@@ -27,7 +27,7 @@ test('marks a new answer, clears it once seen, and marks it unread again', async
   await page.goBack();
   await expect(chat.getByRole('img', { name: 'New answer' })).toBeVisible();
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await page.clock.runFor(3_500);
   await expect(answer).not.toHaveAttribute('data-unread');
   await expect(answer.locator('.new-label')).toHaveText('New');
@@ -39,7 +39,7 @@ test('marks a new answer, clears it once seen, and marks it unread again', async
 
   await page.goto('/');
   await expect(chat.getByRole('img', { name: 'New answer' })).toBeVisible();
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await page.clock.runFor(3_500);
   await expect(answer).not.toHaveAttribute('data-unread');
   await page.getByRole('button', { name: 'Mark unread', exact: true }).click();
@@ -84,7 +84,7 @@ test('opens a fork at its first unread answer and marks forks with new answers',
   await deliverAndAnswer(request, explorationId, 'The side answer.');
   await detachFakeSession(request);
 
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const second = page.locator('.message.assistant').filter({ hasText: 'The second answer.' });
   await expect(second).toBeInViewport();
   await expect(page.locator('.message.user').first()).not.toBeInViewport();

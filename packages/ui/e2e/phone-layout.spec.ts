@@ -71,7 +71,7 @@ test('keeps a fork header short, with every action in one menu', async ({
     data: { forkId: fork.id, messageId: answer.id, quote: 'answer', startOffset: 4, endOffset: 10 },
   });
 
-  await page.goto(`/e/${explorationId}/f/${fork.id}`);
+  await page.goto(`/e/${explorationId}/f/${fork.id}?view=thread`);
   const header = page.locator('.exploration-header');
   await expect(header.locator('.title')).toHaveText(longTitle);
   // The name shares its row only with the Brief | Thread switch, and wraps to two lines at most,
@@ -164,7 +164,7 @@ test('marks the fork name with its bookmarks, an unread answer and archiving', a
   const fork = snapshot.forks.find((candidate) => candidate.summary === 'Icons fork')!;
   const answer = snapshot.messages.findLast((message) => message.forkId === fork.id)!;
 
-  await page.goto(`/e/${explorationId}/f/${fork.id}`);
+  await page.goto(`/e/${explorationId}/f/${fork.id}?view=thread`);
   const titleRow = page.locator('.exploration-header .title-row');
   const icons = titleRow.locator('.fork-title-icons');
   // No bookmarks: no bookmark icon. The new answer shows as the blue dot.
@@ -233,7 +233,7 @@ test('works the fork actions menu from the keyboard', async ({ page, request }) 
   await request.post(`/api/explorations/${explorationId}/read`, {
     data: { messageIds: answers.map((answer) => answer.id) },
   });
-  await page.goto(`/e/${explorationId}/f/${fork.id}`);
+  await page.goto(`/e/${explorationId}/f/${fork.id}?view=thread`);
   const button = page.locator('.exploration-header').getByRole('button', { name: 'Fork actions' });
   const menu = page.getByRole('menu', { name: 'Fork actions' });
 
@@ -291,7 +291,7 @@ test('fits the reply box to the screen with a long file name and drafts above it
       },
     });
   }
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const replyBar = page.locator('.reply-bar');
   const expectFits = async (parts: Locator[]) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -349,7 +349,7 @@ test('keeps Submit on the first line while the tools beside it wrap', async ({ p
   await detachFakeSession(request);
   // Narrower than the tools and Submit need on one line, as when read-aloud adds a button.
   await page.setViewportSize({ width: 280, height: 700 });
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const replyBar = page.locator('.reply-bar');
 
   const firstTool = (await replyBar.locator('.new-fork-toggle').boundingBox())!;
@@ -406,7 +406,7 @@ test('grows an expanded saved comment in place, under the menus', async ({ page,
   }
   // A short screen, as when a phone's keyboard is open.
   await page.setViewportSize({ width: 360, height: 520 });
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await page.getByRole('button', { name: 'Drafts' }).click();
   await page.getByRole('menuitem', { name: 'Show all drafts' }).click();
   const card = page.locator('.comment-card').first();
@@ -448,7 +448,7 @@ test.describe('in a wide column', () => {
     await attachFakeSession(request, explorationId);
     await deliverAndAnswer(request, explorationId, 'First answer.');
     await detachFakeSession(request);
-    await page.goto(`/e/${explorationId}`);
+    await page.goto(`/e/${explorationId}?view=thread`);
     const header = page.locator('.exploration-header');
     await expect(header.getByRole('button', { name: 'Scroll to the bottom' })).toBeVisible();
     await expect(header.getByRole('button', { name: /^Mark (un)?read$/ })).toBeVisible();
@@ -495,7 +495,7 @@ test('shows the fork actions menu over the reply box on a short screen', async (
   const fork = snapshot.forks.find((candidate) => candidate.summary === 'A fork to archive')!;
   // About a phone with its keyboard up.
   await page.setViewportSize({ width: 360, height: 420 });
-  await page.goto(`/e/${explorationId}/f/${fork.id}`);
+  await page.goto(`/e/${explorationId}/f/${fork.id}?view=thread`);
   await page.locator('.exploration-header').getByRole('button', { name: 'Fork actions' }).click();
   const last = page.getByRole('menu', { name: 'Fork actions' }).getByRole('menuitem').last();
   await expect(last).toHaveText(/Archive fork/);
@@ -521,7 +521,7 @@ test('keeps the banner with the unsent count at the top of a long fork', async (
   );
   await deliverAndAnswer(request, explorationId, long);
   await detachFakeSession(request);
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   await expect(page.getByText('Line 40 of the answer.')).toBeAttached();
   const banners = page.locator('.banners');
   const header = page.locator('.exploration-header');
@@ -587,7 +587,7 @@ test.describe('on a phone that fits the page to its widest line', () => {
     );
     await detachFakeSession(request);
 
-    await page.goto(`/e/${explorationId}/f/${forkId}`);
+    await page.goto(`/e/${explorationId}/f/${forkId}?view=thread`);
     const label = page.locator('.message.assistant a.ref-worded .ref-label');
     await expect(label).toContainText('Token use of new forks');
     const layout = await page.evaluate(() => ({
@@ -617,7 +617,7 @@ test('keeps the reply box above the gesture bar by its maximum inset, which neve
   ).json();
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, 'First answer.');
-  await page.goto(`/e/${explorationId}`);
+  await page.goto(`/e/${explorationId}?view=thread`);
   const dock = page.locator('.dock');
   await expect(dock).toBeVisible();
   // The inset is 0 while Chrome shows its bottom bar; only the maximum stays at the bar's height.
@@ -642,7 +642,7 @@ for (const width of [360, 390]) {
     await deliverAndAnswer(request, explorationId, answer);
     await detachFakeSession(request);
 
-    await page.goto(`/e/${explorationId}`);
+    await page.goto(`/e/${explorationId}?view=thread`);
     await expect(page.getByText('Paragraph 60.')).toBeAttached();
     const header = page.locator('.exploration-header');
     const scroll = header.getByRole('button', { name: 'Scroll to the bottom' });
