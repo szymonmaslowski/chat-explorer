@@ -25,17 +25,15 @@ export function bringToReadingLine(element: HTMLElement) {
   window.scrollBy({ top: box.top - targetTop, behavior: 'smooth' });
 }
 
-function distanceToEdge(element: HTMLElement, edge: 'start' | 'end') {
-  const { top, bottom } = visibleArea();
-  const box = element.getBoundingClientRect();
-  return edge === 'start' ? box.top - top - topMarginPx : box.bottom - bottom + topMarginPx;
+function distanceToStart(element: HTMLElement) {
+  return element.getBoundingClientRect().top - visibleArea().top - topMarginPx;
 }
 
-// Brings the start of the element just under the header, or its end just above the dock.
-export function scrollToEdge(element: HTMLElement, edge: 'start' | 'end') {
-  window.scrollBy({ top: distanceToEdge(element, edge), behavior: 'smooth' });
+// Brings the start of the element just under the header.
+export function scrollToStart(element: HTMLElement) {
+  window.scrollBy({ top: distanceToStart(element), behavior: 'smooth' });
 }
 
 // The page scroll position that brings the start of the element just under the header.
 export const scrollTopAtStartOf = (element: HTMLElement) =>
-  window.scrollY + distanceToEdge(element, 'start');
+  window.scrollY + distanceToStart(element);

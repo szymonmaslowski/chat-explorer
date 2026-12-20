@@ -14,7 +14,7 @@ import { referenceLookup } from '../lib/reference-lookup';
 import LinkedText from './LinkedText.vue';
 import { formatDateTime } from '../lib/date-time';
 import { isUnread } from '../lib/read-state';
-import { bringToReadingLine, scrollToEdge } from '../lib/reading-line';
+import { bringToReadingLine, scrollToStart } from '../lib/reading-line';
 import { speechBlocks, type SpokenElement } from '../lib/speech-blocks';
 import { openExploration } from '../stores/exploration';
 import { checkSpeechAvailable, playBlock, playFrom, speech, togglePause } from '../stores/speech';
@@ -76,17 +76,17 @@ const listedFiles = computed(() =>
 const content = ref<HTMLElement | null>(null);
 const article = ref<HTMLElement | null>(null);
 const jumpable = computed(() => props.message.role === 'assistant' && props.message.content !== '');
-const jumpTo = (edge: 'start' | 'end') => article.value && scrollToEdge(article.value, edge);
+const goToStart = () => article.value && scrollToStart(article.value);
 function goToNextAnswer() {
   const nextAnswer = props.nextAnswerId && document.getElementById(`m-${props.nextAnswerId}`);
-  if (nextAnswer) scrollToEdge(nextAnswer, 'start');
+  if (nextAnswer) scrollToStart(nextAnswer);
 }
 // An answer's header sticks under the page's header while the answer is read; a click on it brings
 // the answer's start back, and the header with it.
 function onHeaderClick(event: MouseEvent) {
   if (!jumpable.value) return;
   if (event.target instanceof Element && event.target.closest('button, a')) return;
-  jumpTo('start');
+  goToStart();
 }
 const blocks = shallowRef<SpokenElement[]>([]);
 const speakable = computed(
@@ -397,7 +397,7 @@ onMounted(findBlocks);
         class="listen"
         aria-label="Go to the start of the answer"
         title="Go to the start of the answer"
-        @click="jumpTo('start')"
+        @click="goToStart"
       >
         <MediaIcon name="to-start" />
       </button>
