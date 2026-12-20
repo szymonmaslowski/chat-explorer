@@ -190,7 +190,10 @@ test("goes from an answer to the start of the next answer, past the user's messa
 
   await expect(second.getByRole('button', { name: 'Go to the next answer' })).toHaveCount(0);
 
-  await second.getByRole('button', { name: 'Go to the start of the answer' }).click();
+  const startButton = second.getByRole('button', { name: 'Go to the start of the answer' });
+  await startButton.scrollIntoViewIfNeeded();
+  await expect(second.getByText('Second paragraph 1.', { exact: true })).not.toBeInViewport();
+  await startButton.click();
   await expect(second.getByText('Second paragraph 1.', { exact: true })).toBeInViewport();
   await expect(second.getByText('Second paragraph 40.')).not.toBeInViewport();
 });
