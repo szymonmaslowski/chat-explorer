@@ -49,6 +49,7 @@ describe('the context of a new engine session', () => {
       /end every final reply with one of these.*<brief>.*<brief-unchanged\/>/,
     );
     expect(systemPrompt).not.toContain('set_brief');
+    expect(systemPrompt).toContain("[no reply] and nothing else but the fork's Brief below it");
   });
 
   it("runs a fork on its own model, or on the chat's when it picks none", () => {
