@@ -180,9 +180,10 @@ describe('fork briefs', () => {
     store.addRunnerAnswer(mainForkId, withBrief('One.', 'Still true'));
     store.submit(explorationId, mainForkId, 'Quick');
     const lease = runs.claim(mainForkId, 'runner-a')!;
+    const handed = runs.pendingInput(mainForkId, lease.leaseId).at(-1)!.id;
     const quick = runs.answer(mainForkId, lease.leaseId, 'The quick part.');
     expect(
-      runs.finalAnswer(mainForkId, lease.leaseId, '[no reply]\n<brief-unchanged/>'),
+      runs.finalAnswer(mainForkId, lease.leaseId, '[no reply]\n<brief-unchanged/>', handed),
     ).toBeNull();
     expect(store.forkBrief(mainForkId)).toMatchObject({
       text: 'Still true',
@@ -195,17 +196,23 @@ describe('fork briefs', () => {
     const { explorationId, mainForkId } = seedConversation(store);
     store.submit(explorationId, mainForkId, 'Quick and long');
     const lease = runs.claim(mainForkId, 'runner-a')!;
+    const handed = runs.pendingInput(mainForkId, lease.leaseId).at(-1)!.id;
     const quick = runs.answer(mainForkId, lease.leaseId, 'The quick part.');
     const count = store.readFork(mainForkId).messages.length;
     expect(
-      runs.finalAnswer(mainForkId, lease.leaseId, withBrief('[no reply]', 'All answered.')),
+      runs.finalAnswer(mainForkId, lease.leaseId, withBrief('[no reply]', 'All answered.'), handed),
     ).toBeNull();
     expect(store.readFork(mainForkId).messages).toHaveLength(count);
     expect(store.forkBrief(mainForkId)).toMatchObject({
       text: 'All answered.',
       coversMessageId: quick.id,
     });
-    const final = runs.finalAnswer(mainForkId, lease.leaseId, withBrief('Done.', 'Finished.'));
+    const final = runs.finalAnswer(
+      mainForkId,
+      lease.leaseId,
+      withBrief('Done.', 'Finished.'),
+      handed,
+    );
     expect(final).toMatchObject({ content: 'Done.' });
   });
 });

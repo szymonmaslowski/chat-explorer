@@ -43,12 +43,16 @@ function fakeEngine(exitDelayMs = 0) {
       const run: FakeRun = {
         spec,
         sent: [],
-        // Like an agent following its instructions, every answer ends with what it says of the
-        // Brief, so these tests' turns get no reminder.
+        // Like an agent following its instructions, every answer ends with the fork's Brief, so
+        // these tests' turns are neither reminded nor asked for one. A test that writes its own
+        // Brief, or posts nothing, says so itself.
         emit: (event) => {
           const said =
-            event.type === 'turn-finished' && !event.failed && event.answer !== '[no reply]'
-              ? { ...event, answer: `${event.answer}\n\n<brief-unchanged/>` }
+            event.type === 'turn-finished' &&
+            !event.failed &&
+            event.answer !== '[no reply]' &&
+            !event.answer.includes('<brief')
+              ? { ...event, answer: `${event.answer}\n\n<brief>\nA fake Brief.\n</brief>` }
               : event;
           listeners.forEach((listener) => listener(said));
         },
@@ -295,10 +299,19 @@ describe('the runner', () => {
       failed: false,
       contextWindow: null,
     });
+    // The ask comes at once; its reply has no Brief either, so the next turn is reminded.
+    await until(() => engineRuns[0]!.sent.length === 3);
+    expect(engineRuns[0]!.sent[2]).toMatch(/^Reply with only this fork's Brief/);
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: '[no reply]',
+      failed: false,
+      contextWindow: null,
+    });
     await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
     store.submit(explorationId, mainForkId, 'Next');
-    await until(() => engineRuns[0]!.sent.length === 3);
-    expect(engineRuns[0]!.sent[2]).toMatch(/^Your last reply had no Brief[\s\S]*Next$/);
+    await until(() => engineRuns[0]!.sent.length === 4);
+    expect(engineRuns[0]!.sent[3]).toMatch(/^Your last reply had no Brief[\s\S]*Next$/);
     await runner.stop();
   });
 
@@ -335,8 +348,75 @@ describe('the runner', () => {
       failed: false,
       contextWindow: null,
     });
+    // The turn left the Brief behind, so the engine is asked for it at once, on the same session.
+    await until(() => engineRuns[0]!.sent.length === 2);
+    expect(engineRuns[0]!.sent[1]).toMatch(/^Reply with only this fork's Brief/);
+    expect(store.snapshot(explorationId).forkRuns[0]?.status).toBe('working');
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: '<brief>\nAnswered Quick.\n</brief>',
+      failed: false,
+      contextWindow: null,
+    });
     await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
     expect(messages()).toHaveLength(before);
+    expect(store.forkBrief(mainForkId)).toMatchObject({
+      text: 'Answered Quick.',
+      coversMessageId: messages().at(-1)!.id,
+    });
+    await runner.stop();
+  });
+
+  it('posts nothing of the reply to the Brief ask, and keeps only its Brief', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId, messages } = setup();
+    runner.start();
+    store.submit(explorationId, mainForkId, 'Quick');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    const before = messages().length;
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: '[no reply]',
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => engineRuns[0]!.sent.length === 2);
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: "Here's the updated Brief:\n\n<brief>\nAnswered Quick.\n</brief>",
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+    expect(messages()).toHaveLength(before);
+    expect(store.forkBrief(mainForkId)).toMatchObject({ text: 'Answered Quick.' });
+    await runner.stop();
+  });
+
+  it('asks for the Brief only once, and holds a message sent meanwhile for the next turn', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId, messages } = setup();
+    runner.start();
+    store.submit(explorationId, mainForkId, 'First');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: '[no reply]',
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => engineRuns[0]!.sent.length === 2);
+    store.submit(explorationId, mainForkId, 'Sent during the ask');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(engineRuns[0]!.sent).toHaveLength(2);
+    // The ask's reply has no Brief either: no second ask, and the held message starts a turn.
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: '[no reply]',
+      failed: false,
+      contextWindow: null,
+    });
+    await until(() => engineRuns[0]!.sent.length === 3);
+    expect(engineRuns[0]!.sent[2]).toMatch(/Sent during the ask$/);
+    expect(messages().at(-1)?.text).toBe('Sent during the ask');
     await runner.stop();
   });
 

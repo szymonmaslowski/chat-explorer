@@ -70,7 +70,11 @@ async function startTurn(request: APIRequestContext, explorationId: string, fork
   const { messages } = await runner(`forks/${forkId}/input`, { leaseId: lease.leaseId });
   await runner(`forks/${forkId}/turn/start`, { leaseId: lease.leaseId });
   return async () => {
-    await runner(`forks/${forkId}/answer`, { leaseId: lease.leaseId, content: 'Done.' });
+    await runner(`forks/${forkId}/answer`, {
+      leaseId: lease.leaseId,
+      content: 'Done.',
+      seenUpTo: messages.at(-1).id,
+    });
     await runner(`forks/${forkId}/turn/finish`, {
       leaseId: lease.leaseId,
       upToMessageId: messages.at(-1).id,

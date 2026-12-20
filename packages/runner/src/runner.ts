@@ -249,6 +249,11 @@ class ForkWorker {
   private exited: Promise<void> = Promise.resolve();
   private releaseMemory: (() => void) | null = null;
   private restartAfterTurn = false;
+  // After a turn that left the fork's Brief out of date, the engine is asked for it at once, on the
+  // same session. Messages that come meanwhile wait until that ask's turn ends.
+  private askingBrief = false;
+  private askEnded: Promise<void> = Promise.resolve();
+  private endAsk = () => {};
 
   constructor(
     private readonly lease: Lease,
@@ -385,6 +390,10 @@ class ForkWorker {
         return;
       }
       this.followHosts(input.network);
+      if (input.messages.length > 0 && this.askingBrief) {
+        await Promise.race([this.askEnded, aborted(this.abort.signal)]);
+        continue;
+      }
       if (input.messages.length > 0) {
         await this.send(input.messages, input.others, input.briefReminder);
         continue;
@@ -509,7 +518,10 @@ class ForkWorker {
         }
         const answer = event.answer.trim();
         // A "[no reply]" that carries a Brief still goes to the daemon, which keeps only the Brief.
-        if (answer && answer !== noReply) await client.answer(this.lease, event.answer);
+        // So does the reply to the Brief ask, of which the daemon posts nothing.
+        if (answer && (answer !== noReply || this.askingBrief)) {
+          await client.answer(this.lease, event.answer, this.newestSentId!, this.askingBrief);
+        }
         await this.endTurn();
     }
   }
@@ -523,7 +535,7 @@ class ForkWorker {
     this.clearFollowUpTimer();
     const covered = this.coveredId ?? this.newestSentId!;
     if (covered !== this.newestSentId) {
-      await client.finishTurn(this.lease, covered, true);
+      await client.finishTurn(this.lease, covered, { more: true });
       this.coveredId = this.newestSentId;
       this.turnActive = false;
       this.lastEventAt = Date.now();
@@ -536,11 +548,35 @@ class ForkWorker {
       }, this.timings.followUpMs);
       return;
     }
-    await client.finishTurn(this.lease, covered);
+    const { briefAsk } = await client.finishTurn(this.lease, covered, {
+      askedBrief: this.askingBrief,
+    });
+    if (briefAsk && !this.askingBrief && !this.restartAfterTurn) {
+      await this.askForBrief(briefAsk);
+      return;
+    }
+    if (this.askingBrief) {
+      this.askingBrief = false;
+      this.endAsk();
+    }
     this.turnOpen = false;
     this.idleSinceAt = Date.now();
     if (this.restartAfterTurn) void this.close();
     else this.onIdle();
+  }
+
+  // The turn stays open for one more input, which answers with the Brief alone.
+  private async askForBrief(ask: string) {
+    this.askingBrief = true;
+    this.askEnded = new Promise((resolve) => (this.endAsk = resolve));
+    this.turnActive = false;
+    this.lastEventAt = Date.now();
+    await this.options.client.activity(this.lease, {
+      afterMessageId: this.newestSentId!,
+      kind: 'progress',
+      text: 'Updating the Brief',
+    });
+    this.engineRun!.send(ask);
   }
 
   private clearFollowUpTimer() {

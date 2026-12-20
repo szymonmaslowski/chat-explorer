@@ -70,6 +70,24 @@ describe('job tools', () => {
     );
   });
 
+  it('refuses the answer tool while the fork is asked for its Brief', async () => {
+    const { connect, call, lease, runs, store, mainForkId, question } = await setup();
+    const client = await connect(lease.toolsToken);
+    await call(client, 'answer', { text: 'An answer with no Brief.' });
+    const { briefAsk } = runs.finishTurn(mainForkId, lease.leaseId, question.id);
+    expect(briefAsk).not.toBeNull();
+    const count = store.readFork(mainForkId).messages.length;
+
+    const during = await call(client, 'answer', { text: "Here's the Brief, posted." });
+    expect(during).toMatchObject({ isError: true });
+    expect(during.value).toMatch(/being asked for its Brief/);
+    expect(store.readFork(mainForkId).messages).toHaveLength(count);
+
+    // The ask's own turn ends, and the tool posts again.
+    runs.finishTurn(mainForkId, lease.leaseId, question.id, { askedBrief: true });
+    expect((await call(client, 'answer', { text: 'Posted again.' })).isError).toBe(false);
+  });
+
   it('offers no set_brief tool: the Brief comes in a reply', async () => {
     const { connect, lease } = await setup();
     const client = await connect(lease.toolsToken);

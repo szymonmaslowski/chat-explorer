@@ -58,8 +58,14 @@ describe("a fork's Brief on the page", () => {
     const { explorationId, mainForkId } = seedConversation(store);
     store.submit(explorationId, mainForkId, 'Quick');
     const lease = runs.claim(mainForkId, 'runner-a')!;
+    const handed = runs.pendingInput(mainForkId, lease.leaseId).at(-1)!.id;
     const quick = runs.answer(mainForkId, lease.leaseId, 'The quick part.');
-    runs.finalAnswer(mainForkId, lease.leaseId, withBrief('[no reply]', 'After the quick part'));
+    runs.finalAnswer(
+      mainForkId,
+      lease.leaseId,
+      withBrief('[no reply]', 'After the quick part'),
+      handed,
+    );
     expect(events.filter((event) => event.type === 'brief.updated')).toEqual([
       {
         type: 'brief.updated',

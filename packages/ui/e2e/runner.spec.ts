@@ -133,6 +133,7 @@ test('shows the steps after a mid-turn answer, or a fork made at it, in a new se
   const answer = await runner.call(`${fork}/answer`, {
     leaseId: lease.leaseId,
     content: 'Started: cloned.',
+    seenUpTo: messages[0].id,
   });
   await step('Editing the backend');
   await step('Running the tests');
@@ -341,7 +342,11 @@ test("shows a comment another fork's agent drafted, and its correction live", as
   const mainForkId = main.lease.forkId;
   const mainFork = `forks/${mainForkId}`;
   await runner.call(`${mainFork}/turn/start`, { leaseId: main.lease.leaseId });
-  await runner.call(`${mainFork}/answer`, { leaseId: main.lease.leaseId, content: 'Use Redis.' });
+  await runner.call(`${mainFork}/answer`, {
+    leaseId: main.lease.leaseId,
+    content: 'Use Redis.',
+    seenUpTo: main.messages.at(-1).id,
+  });
   await runner.call(`${mainFork}/turn/finish`, {
     leaseId: main.lease.leaseId,
     upToMessageId: main.messages.at(-1).id,

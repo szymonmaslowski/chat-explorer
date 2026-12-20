@@ -97,7 +97,9 @@ describe('leases', () => {
       const question = ask('A question');
       const lease = runs.claim(mainForkId, 'runner-a')!;
       runs.startTurn(mainForkId, lease.leaseId);
+      // A turn that wrote no Brief, then the ask for it.
       runs.finishTurn(mainForkId, lease.leaseId, question.id);
+      runs.finishTurn(mainForkId, lease.leaseId, question.id, { askedBrief: true });
       clock.now += leaseMs + 1;
       ask('Another question');
       expect(runs.claim(mainForkId, 'runner-b')!.cutOff).toBe(false);
@@ -276,7 +278,10 @@ describe('status from the runner', () => {
     const { runs, ask, clock, explorationId, mainForkId } = setup();
     ask('A question');
     const lease = runs.claim(mainForkId, 'runner-a')!;
-    runs.finishTurn(mainForkId, lease.leaseId, runs.pendingInput(mainForkId, lease.leaseId)[0]!.id);
+    const handled = runs.pendingInput(mainForkId, lease.leaseId)[0]!.id;
+    // A turn that wrote no Brief, then the ask for it.
+    runs.finishTurn(mainForkId, lease.leaseId, handled);
+    runs.finishTurn(mainForkId, lease.leaseId, handled, { askedBrief: true });
     for (let beat = 0; beat < 6; beat++) {
       clock.now += 20_000;
       runs.heartbeat(mainForkId, lease.leaseId);
@@ -324,7 +329,7 @@ describe('archiving a fork with a run', () => {
       expect.objectContaining({ code: 'invalid' }),
     );
     runs.startTurn(child!.id, lease.leaseId);
-    runs.answer(child!.id, lease.leaseId, 'Done.');
+    runs.answer(child!.id, lease.leaseId, 'Done.\n\n<brief>\nAn archived child.\n</brief>');
     runs.finishTurn(child!.id, lease.leaseId, question.id);
     expect(store.archiveFork(child!.id).archivedAt).not.toBeNull();
   });

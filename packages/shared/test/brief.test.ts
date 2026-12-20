@@ -24,17 +24,21 @@ describe('taking the Brief out of a reply', () => {
     }
   });
 
-  it('keeps a block in the text when it is empty, too long or the whole reply', () => {
+  it('keeps a block in the text when it is empty or too long', () => {
     const tooLong = `The answer.\n<brief>\n${'x'.repeat(briefMaxLength + 1)}\n</brief>`;
-    for (const reply of [
-      'The answer.\n<brief>\n  \n</brief>',
-      tooLong,
-      '<brief>\nOnly this\n</brief>',
-    ]) {
+    for (const reply of ['The answer.\n<brief>\n  \n</brief>', tooLong]) {
       expect(takeBrief(reply)).toEqual({ content: reply, update: null });
     }
     const atLimit = `The answer.\n<brief>${'x'.repeat(briefMaxLength)}</brief>`;
     expect(takeBrief(atLimit).update).toEqual({ kind: 'new', text: 'x'.repeat(briefMaxLength) });
+  });
+
+  it('takes a reply that is only a block, leaving no text, as the answer to the ask is', () => {
+    expect(takeBrief('<brief>\nOnly this\n</brief>')).toEqual({
+      content: '',
+      update: { kind: 'new', text: 'Only this' },
+    });
+    expect(takeBrief('<brief-unchanged/>')).toEqual({ content: '', update: { kind: 'unchanged' } });
   });
 
   it('takes only the last of two blocks', () => {
@@ -53,12 +57,11 @@ describe('taking the unchanged marker out of a reply', () => {
     });
   });
 
-  it('leaves the marker in the text when it is not at the end, not on its own line, or alone', () => {
+  it('leaves the marker in the text when it is not at the end or not on its own line', () => {
     for (const reply of [
       'The answer.\n<brief-unchanged/>\nMore text after it.',
       'Say <brief-unchanged/> when nothing changed.',
       'The answer. <brief-unchanged/>',
-      '<brief-unchanged/>',
     ]) {
       expect(takeBrief(reply)).toEqual({ content: reply, update: null });
     }
