@@ -3,6 +3,7 @@
 export const briefMaxLength = 2_000;
 
 export interface ForkBrief {
+  forkId: string;
   text: string;
   updatedAt: number;
   // The reply the Brief came with; it describes the fork up to there. Null only for a Brief written

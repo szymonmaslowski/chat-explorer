@@ -3,6 +3,7 @@ import {
   toActionRequest,
   toActivity,
   toBookmark,
+  toForkBrief,
   toForkRun,
   toComment,
   toExploration,
@@ -15,6 +16,7 @@ import {
   type ActionRequestRow,
   type ActivityRow,
   type BookmarkRow,
+  type ForkBriefRow,
   type ForkRunRow,
   type CommentRow,
   type ExplorationRow,
@@ -377,6 +379,13 @@ export class ChatStore {
       forkRuns: this.db
         .all<ForkRunRow>('SELECT * FROM fork_runs WHERE exploration_id = ?', explorationId)
         .map(toForkRun),
+      briefs: this.db
+        .all<ForkBriefRow>(
+          `SELECT fork_briefs.* FROM fork_briefs JOIN forks ON forks.id = fork_briefs.fork_id
+           WHERE forks.exploration_id = ?`,
+          explorationId,
+        )
+        .map(toForkBrief),
       activities: this.db
         .all<ActivityRow>(
           'SELECT * FROM activities WHERE exploration_id = ? ORDER BY created_at, rowid',
@@ -473,6 +482,7 @@ export class ChatStore {
       notes: [],
       bookmarks: [],
       forkRuns: [],
+      briefs: [],
       activities: [],
       requests: [],
       deleted: [],
@@ -542,6 +552,15 @@ export class ChatStore {
         return push(set.bookmarks, row<BookmarkRow>('bookmarks'), toBookmark);
       case 'fork_run':
         return push(set.forkRuns, row<ForkRunRow>('fork_runs', 'fork_id'), toForkRun);
+      case 'fork_brief': {
+        const found = this.db.get<ForkBriefRow>(
+          `SELECT fork_briefs.* FROM fork_briefs JOIN forks ON forks.id = fork_briefs.fork_id
+           WHERE fork_briefs.fork_id = ? AND forks.exploration_id = ?`,
+          id,
+          explorationId,
+        );
+        return push(set.briefs, found, toForkBrief);
+      }
       case 'activity':
         return push(set.activities, row<ActivityRow>('activities'), toActivity);
       case 'request':
@@ -749,13 +768,8 @@ export class ChatStore {
 
   forkBrief(forkId: string): ForkBrief | null {
     const fork = this.requireForkRow(forkId);
-    const row = this.db.get<{
-      text: string;
-      updated_at: number;
-      covers_message_id: string | null;
-    }>('SELECT text, updated_at, covers_message_id FROM fork_briefs WHERE fork_id = ?', fork.id);
-    if (!row) return null;
-    return { text: row.text, updatedAt: row.updated_at, coversMessageId: row.covers_message_id };
+    const row = this.db.get<ForkBriefRow>('SELECT * FROM fork_briefs WHERE fork_id = ?', fork.id);
+    return row ? toForkBrief(row) : null;
   }
 
   // A line for the fork's next turn when its newest answer ended with neither a Brief nor the
@@ -775,8 +789,20 @@ export class ChatStore {
     const { content, update } = takeBrief(reply);
     const appended = this.appendMessage(fork, 'assistant', repairMarkdown(content), 'live');
     this.keepFilesShownIn(appended.message);
-    if (update !== null) this.keepBrief(fork.id, appended.message.id, update);
-    return appended;
+    const brief = update === null ? null : this.keepBrief(fork.id, appended.message.id, update);
+    return { ...appended, brief };
+  }
+
+  private publishReply(
+    explorationId: string,
+    message: MessageRow,
+    fork: ForkRow,
+    brief: ForkBrief | null,
+  ) {
+    this.publish([
+      [explorationId, { type: 'message.added', message: toMessage(message), fork: toFork(fork) }],
+    ]);
+    if (brief) this.publish([[explorationId, { type: 'brief.updated', brief }]]);
   }
 
   // One Brief per fork: each new one replaces the last and covers the fork up to its reply. A reply
@@ -790,7 +816,7 @@ export class ChatStore {
         this.now(),
         forkId,
       );
-      return;
+      return this.forkBrief(forkId);
     }
     this.db.run(
       `INSERT INTO fork_briefs (fork_id, text, updated_at, covers_message_id) VALUES (?, ?, ?, ?)
@@ -803,6 +829,7 @@ export class ChatStore {
       this.now(),
       messageId,
     );
+    return this.forkBrief(forkId);
   }
 
   forkMap(explorationId: string): ForkMapEntry[] {
@@ -1100,15 +1127,12 @@ export class ChatStore {
     if (tip.role !== 'user') {
       throw new StoreError('invalid', `Fork ${fork.id} is not awaiting an answer.`);
     }
-    const { message, fork: updatedFork } = this.db.transaction(() =>
-      this.appendReply(fork, input.content),
-    );
-    this.publish([
-      [
-        fork.exploration_id,
-        { type: 'message.added', message: toMessage(message), fork: toFork(updatedFork) },
-      ],
-    ]);
+    const {
+      message,
+      fork: updatedFork,
+      brief,
+    } = this.db.transaction(() => this.appendReply(fork, input.content));
+    this.publishReply(fork.exploration_id, message, updatedFork, brief);
     return toMessage(message);
   }
 
@@ -1127,7 +1151,8 @@ export class ChatStore {
       .slice(lastUser + 1)
       .findLast((row) => row.fork_id === fork.id && row.role === 'assistant');
     if (thisTurn) {
-      this.keepBrief(fork.id, thisTurn.id, update);
+      const brief = this.keepBrief(fork.id, thisTurn.id, update);
+      if (brief) this.publish([[fork.exploration_id, { type: 'brief.updated', brief }]]);
     } else {
       console.warn(
         `Dropped the Brief of fork ${fork.id}: its turn ended with no answer to keep it.`,
@@ -1140,15 +1165,12 @@ export class ChatStore {
   // reader sent while the agent was working; its tags say which messages it answers.
   addRunnerAnswer(forkId: string, content: string) {
     const fork = this.requireWritableFork(forkId);
-    const { message, fork: updatedFork } = this.db.transaction(() =>
-      this.appendReply(fork, content),
-    );
-    this.publish([
-      [
-        fork.exploration_id,
-        { type: 'message.added', message: toMessage(message), fork: toFork(updatedFork) },
-      ],
-    ]);
+    const {
+      message,
+      fork: updatedFork,
+      brief,
+    } = this.db.transaction(() => this.appendReply(fork, content));
+    this.publishReply(fork.exploration_id, message, updatedFork, brief);
     return toMessage(message);
   }
 
