@@ -1112,12 +1112,10 @@ export class ChatStore {
     return toMessage(message);
   }
 
-  // An answer from a runner's turn. It goes after the fork's newest message, which may be one the
-  // reader sent while Claude was working; its tags say which messages it answers.
   // A final reply that posts nothing, because everything went out mid-turn, may still bring a Brief:
   // it goes with the newest of those answers. An answer from before the user's newest message
-  // belongs to an earlier turn, so with none since, the Brief is dropped and the staleness line asks
-  // again next turn. False for a reply that has text to post.
+  // belongs to an earlier turn, so with none since, the Brief is dropped and the next turn gets the
+  // reminder. False for a reply that has text to post.
   keepBriefOfNoReply(forkId: string, content: string) {
     const fork = this.requireWritableFork(forkId);
     const { content: text, update } = takeBrief(content);
@@ -1138,6 +1136,8 @@ export class ChatStore {
     return true;
   }
 
+  // An answer from a runner's turn. It goes after the fork's newest message, which may be one the
+  // reader sent while the agent was working; its tags say which messages it answers.
   addRunnerAnswer(forkId: string, content: string) {
     const fork = this.requireWritableFork(forkId);
     const { message, fork: updatedFork } = this.db.transaction(() =>
