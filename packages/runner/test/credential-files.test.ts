@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -91,6 +92,15 @@ describe("a coding container's credential folder", () => {
     expect(gitconfig).toContain('password=$(cat /credentials/credential-0.token)');
     expect(gitconfig).not.toContain('github_pat_test');
     expect(gitconfig).not.toContain('git.home.example.com');
+  });
+
+  it('makes git ignore inode changes, which the shared workspace folder makes after each rewrite', () => {
+    const checkStat = execFileSync(
+      'git',
+      ['config', '--file', join(folder, 'gitconfig'), 'core.checkStat'],
+      { encoding: 'utf8' },
+    );
+    expect(checkStat.trim()).toBe('minimal');
   });
 
   it('sends SSH through the proxy, checking host keys against the ones given', () => {

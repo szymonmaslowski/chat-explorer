@@ -160,6 +160,8 @@ A fork with **Coding** switched on (Chat settings → This fork) runs in its con
 
 Switching coding on or off in a fork takes effect from its next message, which starts a new container and resumes the session. The image has git, an SSH client, curl, Python, make and g++ besides Node.
 
+Git in a coding container runs with `core.checkStat = minimal`. Docker Desktop's shared folder gives a file that git deletes and writes again a new inode a moment later, and with git's full check, `git rebase` and `git checkout` then take git's own writes for local changes and stop. The minimal check still compares size and whole-second times, and a fork can set it back in its own repository. Git on the Mac keeps its own setting.
+
 The runner's config also sets this machine's limits for coding containers. Leave a field out to keep its default:
 
 | Field              | Default | Meaning                                                                             |

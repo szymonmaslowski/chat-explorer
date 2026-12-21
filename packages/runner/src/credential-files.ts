@@ -122,8 +122,10 @@ function gitConfig(credentials: Credential[]) {
   );
   // git would first try the proxy without its sign-in, to learn which kind it wants.
   const proxy = '[http]\n\tproxyAuthMethod = basic\n';
-  const ssh = `[core]\n\tsshCommand = ssh -F ${credentialsMount}/ssh_config\n`;
-  return [ssh, proxy, ...tokenHelpers, signingConfig(credentials)].join('');
+  // The workspace's shared folder gives a file git deletes and writes again a new inode a moment
+  // later, so with the full check rebase and checkout take git's own fresh writes for edits.
+  const core = `[core]\n\tsshCommand = ssh -F ${credentialsMount}/ssh_config\n\tcheckStat = minimal\n`;
+  return [core, proxy, ...tokenHelpers, signingConfig(credentials)].join('');
 }
 
 // Signs every commit and tag with the fork's signing key, when it has one. ssh-keygen signs with
