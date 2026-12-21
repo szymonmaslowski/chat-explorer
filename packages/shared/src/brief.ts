@@ -1,6 +1,9 @@
-// A fork's Brief: a short paragraph on what the fork handles, its current goal and where it stands.
+// A fork's Brief, in markdown: a one-sentence goal, a description of a few paragraphs, then what
+// happened recently; lists are welcome.
 // The agent returns it at the end of a reply; the daemon keeps one per fork, replaced each time.
-export const briefMaxLength = 2_000;
+export const briefMaxLength = 3_000;
+// The user's rules for how a chat's forks write their Brief.
+export const briefInstructionsMaxLength = 4_000;
 
 export interface ForkBrief {
   forkId: string;
@@ -40,10 +43,27 @@ export function takeBrief(content: string): { content: string; update: BriefUpda
   return { content: rest, update: { kind: 'new', text } };
 }
 
-// Sent to the agent right after a turn that left the fork's Brief out of date, on the same session.
-// A fork with no Brief yet can only write one.
-export function briefAsk(hasBrief: boolean) {
-  return hasBrief
-    ? `Reply with only this fork's Brief in a <brief> block, or ${briefUnchangedMarker} if it hasn't changed.`
-    : "Reply with only this fork's Brief in a <brief> block: it has none yet.";
+// The user's rules, as the agent reads them wherever it is asked for a Brief; empty when none.
+export function briefRules(instructions: string) {
+  return instructions.trim() === ''
+    ? ''
+    : `Write the Brief following the user's rules for this chat, which win where they differ from the usual form:\n<brief-rules>\n${instructions.trim()}\n</brief-rules>`;
+}
+
+// Sent to an agent that already works under other rules, once, when the user changes or removes them.
+export function briefRulesChange(instructions: string) {
+  return instructions.trim() === ''
+    ? "The user removed this chat's rules for the Brief: write it in the usual form."
+    : `The user changed this chat's rules for the Brief. ${briefRules(instructions)}`;
+}
+
+// Sent to the agent right after a turn that left the fork's Brief out of date, or when the reader
+// asks for a fresh one, on the same session. It carries the current Brief, which a long session may
+// no longer hold, and the user's rules. A fork with no Brief yet can only write one.
+export function briefAsk(current: string | null, instructions: string) {
+  const ask =
+    current === null
+      ? "Reply with only this fork's Brief in a <brief> block: it has none yet."
+      : `Reply with only this fork's Brief in a <brief> block, or ${briefUnchangedMarker} if it hasn't changed. Its current Brief:\n<current-brief>\n${current}\n</current-brief>`;
+  return [ask, briefRules(instructions)].filter(Boolean).join('\n\n');
 }

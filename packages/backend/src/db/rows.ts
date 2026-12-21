@@ -47,6 +47,7 @@ export interface ExplorationRow {
   attached_seen_at: number | null;
   model: ClaudeModel;
   default_page: ChatDefaultPage;
+  brief_instructions: string;
   board_columns: string;
   background_session_id: string | null;
   archived_at: number | null;
@@ -245,6 +246,7 @@ export const toExploration = (row: ExplorationRow): Exploration => ({
   summary: row.summary,
   model: row.model,
   defaultPage: row.default_page,
+  briefInstructions: row.brief_instructions,
   boardColumns: JSON.parse(row.board_columns) as BoardColumn[],
   createdAt: row.created_at,
   updatedAt: row.updated_at,

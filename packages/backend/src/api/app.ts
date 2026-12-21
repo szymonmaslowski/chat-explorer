@@ -38,6 +38,7 @@ import type { RunStore } from '../store/runs.js';
 import type { ChatStore } from '../store/store.js';
 import { requestStoreFor } from '../store/requests.js';
 import { autonomousAreas } from '@chat-explorer/shared/requests.js';
+import { briefInstructionsMaxLength } from '@chat-explorer/shared/brief.js';
 import { requestDecisionSchema, requestDraftSchema } from './request-schemas.js';
 import { actionFromTool } from './request-tools.js';
 import { guardLocalRequests } from './guard.js';
@@ -80,8 +81,16 @@ const newExplorationBody = z
   })
   .refine((body) => body.message || body.fileIds.length > 0, 'Write a message or attach a file.');
 const explorationSettingsBody = z
-  .object({ model: model.optional(), defaultPage: z.enum(chatDefaultPages).optional() })
-  .refine((settings) => settings.model || settings.defaultPage, 'Nothing to change');
+  .object({
+    model: model.optional(),
+    defaultPage: z.enum(chatDefaultPages).optional(),
+    briefInstructions: z.string().max(briefInstructionsMaxLength).optional(),
+  })
+  .refine(
+    (settings) =>
+      settings.model || settings.defaultPage || settings.briefInstructions !== undefined,
+    'Nothing to change',
+  );
 const columnNameBody = z.object({ name: z.string() });
 const afterColumnBody = z.object({ afterColumnId: z.string().nullable() });
 const moveForkBody = z.object({
@@ -565,6 +574,9 @@ export function createApp(options: AppOptions) {
     if (settings.model) {
       exploration = store.setModel(explorationId, settings.model);
     }
+    if (settings.briefInstructions !== undefined) {
+      exploration = store.setBriefInstructions(explorationId, settings.briefInstructions);
+    }
     return context.json(exploration);
   });
 
@@ -983,7 +995,7 @@ export function createApp(options: AppOptions) {
     if (!exploration || !attachment?.live || attachment.sessionId !== sessionId) {
       return context.json({ explorationId: null, forks: [] });
     }
-    const { working, arrived } = hub.duringWork(exploration.id, attachment.shimId);
+    const { working, arrived, briefRules } = hub.duringWork(exploration.id, attachment.shimId);
     const followUps = options.runs.shimFollowUps(exploration.id, attachment.shimId);
     const steps = [
       ...texts.map((text) => ({ kind: 'text' as const, text })),
@@ -1000,7 +1012,7 @@ export function createApp(options: AppOptions) {
     }
     const shown = working.length > 0 || followUps.length > 0;
     const remind = shown && progressLines.count(attachment.shimId, texts.length > 0, tool !== null);
-    return context.json({ explorationId: exploration.id, forks: arrived, remind });
+    return context.json({ explorationId: exploration.id, forks: arrived, remind, briefRules });
   });
 
   internal.get('/sessions/:sessionId/exploration', (context) =>

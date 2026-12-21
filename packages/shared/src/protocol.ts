@@ -163,6 +163,9 @@ export type FeedbackResult =
   | {
       status: 'feedback';
       forks: PendingFork[];
+      // The user's rules for how the chat's forks write their Brief, when they set any. They hold for
+      // every fork in the batch, so they come once.
+      briefRules: string | null;
       notesNeedingTopic: NoteNeedingTopic[];
       notes: NotesIndex;
       // How the user decided on the main fork's requests since the session last heard.

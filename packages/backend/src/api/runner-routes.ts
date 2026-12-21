@@ -209,7 +209,11 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     // next message.
     const news =
       input.messages.length > 0
-        ? [runs.othersUpdate(forkId, leaseId), options.requests.takeOutcomes(forkId)]
+        ? [
+            runs.othersUpdate(forkId, leaseId),
+            options.requests.takeOutcomes(forkId),
+            runs.briefRulesUpdate(forkId, leaseId),
+          ]
         : [];
     const others = news.filter((part) => part !== null).join('\n\n') || null;
     const briefReminder = input.messages.length > 0 ? store.briefReminder(forkId) : null;
@@ -236,6 +240,7 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     });
     // A new session's digest covers the other forks so far; a resumed one hears from now on.
     if (!resume) runs.markOthersSeen(forkId, leaseId);
+    runs.markBriefRulesSeen(forkId, leaseId);
     return context.json(runContext);
   });
 

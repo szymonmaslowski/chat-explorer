@@ -19,6 +19,7 @@ import type { EventBus } from './event-bus.js';
 import { newId } from './ids.js';
 import type { ChatStore } from './store.js';
 import { type Lease, type PendingMessage, type RunUsage } from '@chat-explorer/shared/protocol.js';
+import { briefRulesChange } from '@chat-explorer/shared/brief.js';
 
 export const leaseMs = 60_000;
 
@@ -68,6 +69,9 @@ export class RunStore {
   // Leases whose engine is being asked for the fork's Brief: its reply is the Brief alone, so the
   // answer tool posts nothing meanwhile.
   private readonly askingBrief = new Set<string>();
+  // By lease: the chat's Brief rules the engine's standing instructions hold, which it got when it
+  // started. A change reaches a running engine once, in front of its next message.
+  private readonly briefRulesSeen = new Map<string, string>();
   // Forks the reader asked for a fresh Brief, waiting for the runner to ask the fork's engine. Lost
   // with a daemon restart; the reader can ask again.
   private readonly briefAsks = new Set<string>();
@@ -347,6 +351,7 @@ export class RunStore {
   stopped(forkId: string, leaseId: string, upToMessageId: string | null) {
     this.requireLease(forkId, leaseId);
     this.askingBrief.delete(leaseId);
+    this.briefRulesSeen.delete(leaseId);
     // A fork stopped before its engine had its messages, such as while it waited for memory or for
     // a credential, never handed them over. They count as handled all the same, or the fork would
     // be claimed again for them.
@@ -504,6 +509,21 @@ export class RunStore {
     return activity;
   }
 
+  markBriefRulesSeen(forkId: string, leaseId: string) {
+    const row = this.requireLease(forkId, leaseId);
+    this.briefRulesSeen.set(leaseId, this.chats.briefInstructions(row.exploration_id));
+  }
+
+  // The chat's Brief rules, when they changed since the engine last had them; null otherwise.
+  briefRulesUpdate(forkId: string, leaseId: string) {
+    const row = this.requireLease(forkId, leaseId);
+    const current = this.chats.briefInstructions(row.exploration_id);
+    const seen = this.briefRulesSeen.get(leaseId);
+    if (seen === undefined || seen === current) return null;
+    this.briefRulesSeen.set(leaseId, current);
+    return briefRulesChange(current);
+  }
+
   // The chat's messages up to this one count as heard by the fork's engine.
   markOthersSeen(forkId: string, leaseId: string) {
     const row = this.requireLease(forkId, leaseId);
@@ -568,6 +588,7 @@ export class RunStore {
   release(forkId: string, leaseId: string) {
     this.requireLease(forkId, leaseId);
     this.askingBrief.delete(leaseId);
+    this.briefRulesSeen.delete(leaseId);
     this.update(forkId, { ...noLease, status: 'idle', status_detail: null });
     this.publishRun(forkId);
   }
@@ -576,6 +597,7 @@ export class RunStore {
   fail(forkId: string, leaseId: string, reason: string) {
     const row = this.requireLease(forkId, leaseId);
     this.askingBrief.delete(leaseId);
+    this.briefRulesSeen.delete(leaseId);
     const failedAttempts = row.failed_attempts + 1;
     this.interrupt(row);
     this.update(forkId, {

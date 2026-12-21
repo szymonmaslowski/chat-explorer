@@ -1,3 +1,4 @@
+import { briefRules, briefRulesChange } from '@chat-explorer/shared/brief.js';
 import type { SessionStatus } from '@chat-explorer/shared/types.js';
 import { StoreError } from './errors.js';
 import type { EventBus } from './event-bus.js';
@@ -36,6 +37,9 @@ export class FeedbackHub {
   // The newest message of each fork handed to the attached session, so a message that arrives
   // while it works reaches it once, at its next tool call.
   private readonly handedTips = new Map<string, string>();
+  // The chat's Brief rules last handed to the attached session, so a change made while it works
+  // reaches it once, at its next tool call.
+  private readonly handedBriefRules = new Map<string, { shimId: string; instructions: string }>();
   private readonly statusTimer: NodeJS.Timeout;
 
   constructor(
@@ -58,6 +62,7 @@ export class FeedbackHub {
         this.settleAll(explorationId, { status: 'deleted' });
         this.lastStatus.delete(explorationId);
         this.handedNotes.delete(explorationId);
+        this.handedBriefRules.delete(explorationId);
         return;
       }
       this.refreshStatus(explorationId);
@@ -171,21 +176,33 @@ export class FeedbackHub {
     if (forks.length === 0 && notesNeedingTopic.length === 0) return null;
     for (const note of notesNeedingTopic) handed.noteIds.add(note.noteId);
     for (const fork of forks) this.handedTips.set(fork.forkId, fork.inReplyTo);
+    const instructions = this.store.briefInstructions(explorationId);
+    this.handedBriefRules.set(explorationId, { shimId, instructions });
     return {
       status: 'feedback',
       forks,
+      // Chat-wide, so once for the whole batch.
+      briefRules: briefRules(instructions) || null,
       notesNeedingTopic,
       notes: this.store.notesIndex(explorationId),
     };
   }
 
-  // While the attached session works: the forks it answers, and those of them with messages it
-  // has not been handed yet.
+  // While the attached session works: the forks it answers, those of them with messages it has not
+  // been handed yet, and the chat's Brief rules when they changed since it was last handed them.
   duringWork(explorationId: string, shimId: string) {
     const working = this.heldPendingForks(explorationId, shimId);
     const arrived = working.filter((fork) => this.handedTips.get(fork.forkId) !== fork.inReplyTo);
     for (const fork of arrived) this.handedTips.set(fork.forkId, fork.inReplyTo);
-    return { working, arrived };
+    return { working, arrived, briefRules: this.briefRulesUpdate(explorationId, shimId) };
+  }
+
+  private briefRulesUpdate(explorationId: string, shimId: string) {
+    const handed = this.handedBriefRules.get(explorationId);
+    const current = this.store.briefInstructions(explorationId);
+    if (handed?.shimId !== shimId || handed.instructions === current) return null;
+    handed.instructions = current;
+    return briefRulesChange(current);
   }
 
   private heldPendingForks(explorationId: string, shimId: string) {

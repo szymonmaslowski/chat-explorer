@@ -90,8 +90,12 @@ export function postToolUseOutput(
   explorationId: string | null,
   forks: PendingFork[],
   remind = false,
+  briefRules: string | null = null,
 ) {
   const parts = [
+    ...(explorationId && briefRules
+      ? [`chat-explorer exploration ${explorationId}: ${briefRules}`]
+      : []),
     ...(explorationId && forks.length > 0
       ? [
           `While you were working, the user wrote more in chat-explorer exploration ${explorationId}:`,

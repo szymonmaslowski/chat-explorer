@@ -650,6 +650,17 @@ export class ChatStore {
     return this.publishExplorationUpdate(explorationId);
   }
 
+  setBriefInstructions(explorationId: string, text: string) {
+    this.requireExplorationRow(explorationId);
+    this.db.run(
+      'UPDATE explorations SET brief_instructions = ?, updated_at = ? WHERE id = ?',
+      text.trim(),
+      this.now(),
+      explorationId,
+    );
+    return this.publishExplorationUpdate(explorationId);
+  }
+
   chatTitle(explorationId: string) {
     return this.requireExplorationRow(explorationId).title;
   }
@@ -782,7 +793,14 @@ export class ChatStore {
       (row) => row.fork_id === fork.id && row.role === 'assistant',
     );
     if (!newestAnswer || this.forkBrief(fork.id)?.coversMessageId === newestAnswer.id) return null;
+    // The user's rules come elsewhere: in the engine's standing instructions, and once per batch to
+    // the terminal.
     return `Your last reply had no Brief: end this one with a <brief> block, or ${briefUnchangedMarker} if nothing changed.`;
+  }
+
+  // The user's rules for how the chat's forks write their Brief; empty when there are none.
+  briefInstructions(explorationId: string) {
+    return this.requireExplorationRow(explorationId).brief_instructions;
   }
 
   // A reply's text without its Brief, which becomes the fork's Brief once the reply is stored.
@@ -1178,7 +1196,9 @@ export class ChatStore {
     const seen = this.newestSeen(fork, seenUpTo);
     if (!seen) return null;
     const brief = this.forkBrief(fork.id);
-    return brief?.coversMessageId === seen.id ? null : briefAsk(brief !== null);
+    return brief?.coversMessageId === seen.id
+      ? null
+      : briefAsk(brief?.text ?? null, this.briefInstructions(fork.exploration_id));
   }
 
   // What to ask a fork's engine when the reader wants a fresh Brief: the fork's newest message is
@@ -1186,7 +1206,11 @@ export class ChatStore {
   briefAskOnDemand(forkId: string) {
     const fork = this.requireForkRow(forkId);
     if (fork.tip_message_id === null) return null;
-    return { text: briefAsk(this.forkBrief(fork.id) !== null), seenUpTo: fork.tip_message_id };
+    const brief = this.forkBrief(fork.id);
+    return {
+      text: briefAsk(brief?.text ?? null, this.briefInstructions(fork.exploration_id)),
+      seenUpTo: fork.tip_message_id,
+    };
   }
 
   // The newest message a turn saw: its own newest answer, or else the newest message handed to it.

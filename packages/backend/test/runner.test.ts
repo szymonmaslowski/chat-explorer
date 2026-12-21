@@ -315,6 +315,33 @@ describe('the runner', () => {
     await runner.stop();
   });
 
+  it("tells a running engine once when the chat's Brief rules change", async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId } = setup();
+    const turn = async (text: string, index: number) => {
+      store.submit(explorationId, mainForkId, text);
+      await until(() => engineRuns[0]?.sent.length === index + 1);
+      engineRuns[0]!.emit({
+        type: 'turn-finished',
+        answer: 'Done.',
+        failed: false,
+        contextWindow: null,
+      });
+      await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+      return engineRuns[0]!.sent[index]!;
+    };
+    runner.start();
+    expect(await turn('First', 0)).not.toContain('Brief rules');
+    store.setBriefInstructions(explorationId, 'Name every open PR.');
+    const changed = await turn('Second', 1);
+    expect(changed).toContain("The user changed this chat's rules for the Brief.");
+    expect(changed).toContain('<brief-rules>\nName every open PR.\n</brief-rules>');
+    expect(await turn('Third', 2)).not.toContain('rules for the Brief');
+    store.setBriefInstructions(explorationId, '');
+    expect(await turn('Fourth', 3)).toContain("The user removed this chat's rules for the Brief");
+    expect(engineRuns).toHaveLength(1);
+    await runner.stop();
+  });
+
   it('hands a message sent mid-turn to the same engine, without the history', async () => {
     const { runner, engineRuns, store, explorationId, mainForkId, messages } = setup();
     runner.start();

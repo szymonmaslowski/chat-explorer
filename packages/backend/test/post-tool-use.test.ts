@@ -62,6 +62,10 @@ describe('the post-tool-use hook', () => {
     expect(context).toContain('exploration abc');
     expect(context).toContain('Also the tests');
     expect(postToolUseOutput('abc', [])).toBeNull();
+    const rules = postToolUseOutput('abc', [], false, 'The user changed the rules.');
+    expect(rules?.hookSpecificOutput.additionalContext).toContain(
+      'exploration abc: The user changed the rules.',
+    );
     expect(postToolUseOutput(null, [])).toBeNull();
     expect(postToolUseOutput('abc', [], true)?.hookSpecificOutput.additionalContext).toBe(
       progressReminder,
@@ -95,6 +99,7 @@ describe('steps of an attached terminal session', () => {
       explorationId,
       forks: [],
       remind: false,
+      briefRules: null,
     });
     expect(store.snapshot(explorationId).activities.map((activity) => activity.text)).toEqual([
       'Found the cause.',
@@ -113,6 +118,31 @@ describe('steps of an attached terminal session', () => {
       { forkId: mainForkId, userMessages: [{ text: 'Fix the build' }, { text: 'Also the tests' }] },
     ]);
     expect((await step({ tool: 'Running pnpm test' })).forks).toEqual([]);
+  });
+
+  it("bring back the chat's Brief rules once after the user changes them, and their removal", async () => {
+    const { store, hub, step, explorationId, mainForkId } = setup();
+    store.submit(explorationId, mainForkId, 'Fix the build');
+    await hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 10 });
+    expect((await step({ tool: 'Editing App.vue' })).briefRules).toBeNull();
+
+    store.setBriefInstructions(explorationId, 'Name every open PR.');
+    const changed = (await step({ tool: 'Running pnpm test' })).briefRules;
+    expect(changed).toContain("The user changed this chat's rules for the Brief.");
+    expect(changed).toContain('<brief-rules>\nName every open PR.\n</brief-rules>');
+    expect((await step({ tool: 'Running pnpm build' })).briefRules).toBeNull();
+
+    store.setBriefInstructions(explorationId, '');
+    expect((await step({ tool: 'Running pnpm lint' })).briefRules).toBe(
+      "The user removed this chat's rules for the Brief: write it in the usual form.",
+    );
+    expect((await step({ tool: 'Running pnpm e2e' })).briefRules).toBeNull();
+  });
+
+  it('bring no Brief rules to a session that has had no feedback yet, even after a change', async () => {
+    const { store, step, explorationId } = setup();
+    store.setBriefInstructions(explorationId, 'Name every open PR.');
+    expect((await step({ tool: 'Editing App.vue' })).briefRules).toBeNull();
   });
 
   it('go under its answer while it works on, until it waits for feedback again', async () => {
