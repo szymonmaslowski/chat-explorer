@@ -154,25 +154,48 @@ test('shows the date and time of every message', async ({ page }) => {
   }
 });
 
-test('jumps to the end of a long answer and back to its start', async ({ page, request }) => {
-  const paragraphs = Array.from({ length: 40 }, (_, index) => `Paragraph ${index + 1}.`);
+test("goes from an answer to the start of the next answer, past the user's message, and back to an answer's start", async ({
+  page,
+  request,
+}) => {
+  const paragraphs = (answer: string) =>
+    Array.from({ length: 40 }, (_, index) => `${answer} paragraph ${index + 1}.`).join('\n\n');
   const { explorationId } = await (
     await request.post('/api/explorations', { data: { message: 'Explain it at length' } })
   ).json();
   await attachFakeSession(request, explorationId);
-  await deliverAndAnswer(request, explorationId, paragraphs.join('\n\n'));
+  await deliverAndAnswer(request, explorationId, paragraphs('First'));
+  const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId: snapshot.messages.at(-1).forkId, globalMessage: 'And more?' },
+  });
+  await deliverAndAnswer(request, explorationId, paragraphs('Second'));
   await detachFakeSession(request);
   await page.goto(`/e/${explorationId}`);
-  const answer = page.locator('.message.assistant');
-  await answer.locator('.role').scrollIntoViewIfNeeded();
+  const [first, second] = [
+    page.locator('.message.assistant', { hasText: 'First paragraph 1.' }),
+    page.locator('.message.assistant', { hasText: 'Second paragraph 1.' }),
+  ];
+  await expect(page.locator('.message.user')).toHaveCount(2);
+  await first.locator('.role').scrollIntoViewIfNeeded();
 
-  await answer.getByRole('button', { name: 'Go to the end of the answer' }).click();
-  await expect(answer.getByText('Paragraph 40.')).toBeInViewport();
-  await expect(answer.getByText('Paragraph 1.', { exact: true })).not.toBeInViewport();
+  await first.getByRole('button', { name: 'Go to the next answer' }).click();
+  const pageHeaderBottom = async () =>
+    (await page.locator('[data-sticky-header]').boundingBox())!.y +
+    (await page.locator('[data-sticky-header]').boundingBox())!.height;
+  await expect
+    .poll(async () => (await second.boundingBox())!.y - (await pageHeaderBottom()))
+    .toBeCloseTo(16, 0);
+  await expect(second.getByText('Second paragraph 1.', { exact: true })).toBeInViewport();
 
-  await answer.getByRole('button', { name: 'Go to the start of the answer' }).click();
-  await expect(answer.getByText('Paragraph 1.', { exact: true })).toBeInViewport();
-  await expect(answer.getByText('Paragraph 40.')).not.toBeInViewport();
+  await expect(second.getByRole('button', { name: 'Go to the next answer' })).toHaveCount(0);
+
+  const startButton = second.getByRole('button', { name: 'Go to the start of the answer' });
+  await startButton.scrollIntoViewIfNeeded();
+  await expect(second.getByText('Second paragraph 1.', { exact: true })).not.toBeInViewport();
+  await startButton.click();
+  await expect(second.getByText('Second paragraph 1.', { exact: true })).toBeInViewport();
+  await expect(second.getByText('Second paragraph 40.')).not.toBeInViewport();
 });
 
 test("keeps an answer's header in view under the page's header, and a click on it goes to the answer's start", async ({

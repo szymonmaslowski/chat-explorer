@@ -21,6 +21,7 @@ defineProps<{
     | 'send'
     | 'note'
     | 'to-end'
+    | 'next-answer'
     | 'to-start'
     | 'unchain'
     | 'archive'
@@ -87,6 +88,7 @@ defineProps<{
       d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1M4 4l16 16"
     />
     <path v-else-if="name === 'to-end'" d="M12 4v14M6 12l6 6 6-6M5 21h14" />
+    <path v-else-if="name === 'next-answer'" d="M6 6l6 6 6-6M6 13l6 6 6-6" />
     <path v-else-if="name === 'to-start'" d="M12 20V6M6 12l6-6 6 6M5 3h14" />
     <path v-else-if="name === 'archive'" d="M4 5h16v4H4zM5 9v10h14V9M10 13h4" />
     <path v-else-if="name === 'close'" d="M6 6l12 12M18 6L6 18" />
@@ -162,6 +164,7 @@ defineProps<{
 .media-icon.send,
 .media-icon.note,
 .media-icon.to-end,
+.media-icon.next-answer,
 .media-icon.to-start,
 .media-icon.unchain,
 .media-icon.archive,
