@@ -57,7 +57,8 @@ const pageUrl = computed(() => {
   const chat = `/e/${props.state.explorationId}`;
   return props.fork ? `${chat}/f/${props.fork.id}` : chat;
 });
-// Settings open as a page of their own; the same button goes back to where they were opened.
+// Settings open as a page of their own; the same button goes back to where they were opened. On a
+// fork's page the button sits with the fork's actions; elsewhere, in the bar above.
 function toggleSettings() {
   if (!onSettings.value) return router.push(`${pageUrl.value}/settings`);
   if (window.history.state?.back) return router.back();
@@ -144,7 +145,7 @@ const forksBetween = computed(() =>
           :exploration-id="state.explorationId"
         />
         <button
-          v-if="state.exploration"
+          v-if="state.exploration && !fork"
           type="button"
           class="icon-button"
           :aria-pressed="onSettings"
@@ -210,6 +211,16 @@ const forksBetween = computed(() =>
               <MediaIcon :name="copied ? 'check' : 'copy'" />
             </button>
             <slot name="actions" :close="() => {}" :in-menu="false" />
+            <button
+              type="button"
+              class="icon-button"
+              :aria-pressed="onSettings"
+              aria-label="Chat settings"
+              title="Chat settings"
+              @click="toggleSettings"
+            >
+              <MediaIcon name="settings" />
+            </button>
           </template>
           <div
             v-else
@@ -253,6 +264,16 @@ const forksBetween = computed(() =>
                 </span>
               </button>
               <slot name="actions" :close="closeActions" :in-menu="true" />
+              <button
+                type="button"
+                role="menuitem"
+                :aria-pressed="onSettings"
+                title="Chat settings"
+                @click="(closeActions(), toggleSettings())"
+              >
+                <MediaIcon name="settings" />
+                <span>Chat settings</span>
+              </button>
             </div>
           </div>
         </div>
