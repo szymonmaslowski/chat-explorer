@@ -62,7 +62,10 @@ export const router = createRouter({
   },
 });
 
-router.beforeEach(releaseScrollHold);
+// Only a new page ends a hold: a view clears its own `#c-` hash while its hold is still settling.
+router.beforeEach((to, from) => {
+  if (to.path !== from.path) releaseScrollHold();
+});
 
 // Links from before chat, fork and note ids had prefixes, in notes, messages and bookmarks, open
 // the same page under the new ids.

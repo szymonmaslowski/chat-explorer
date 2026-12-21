@@ -133,5 +133,49 @@ for (const viewport of [
       expect(distances.length).toBeGreaterThan(0);
       expect(Math.max(...distances)).toBeLessThan(2);
     });
+
+    test('a link to a comment keeps it in place while the page above it still grows', async ({
+      page,
+      request,
+    }) => {
+      const { explorationId, messages } = await longChat(request, 20);
+      const early = messages.find((message) => message.content.startsWith('Answer 12.'))!;
+      const { forks } = (await (
+        await request.get(`/api/explorations/${explorationId}`)
+      ).json()) as Snapshot;
+      const { id: commentId } = await (
+        await request.post(`/api/explorations/${explorationId}/comments`, {
+          data: {
+            messageId: early.id,
+            viewForkId: forks[0]!.id,
+            quote: '',
+            startOffset: 0,
+            endOffset: 0,
+            body: 'A comment to link to',
+          },
+        })
+      ).json();
+      await page.goto(`/e/${explorationId}`);
+      await expect(page.getByText('Answer 20.')).toBeVisible();
+      await page.evaluate((hash) => {
+        const link = Object.assign(document.createElement('a'), { href: hash, textContent: 'go' });
+        document.body.append(link);
+        link.click();
+      }, `#c-${commentId}`);
+      const card = page.locator(`.comment-card[data-comment-id="${commentId}"]`);
+      await expect(card).toBeInViewport();
+      // The link's hash is cleared at once, so the same link works again.
+      await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+      await page.waitForTimeout(200);
+      const before = (await card.boundingBox())!.y;
+      // As a late image or card would, something above the comment grows.
+      await page.evaluate(() => {
+        const spacer = Object.assign(document.createElement('div'), { className: 'late-spacer' });
+        spacer.style.height = '600px';
+        document.querySelector('.conversation')!.prepend(spacer);
+      });
+      await page.waitForTimeout(300);
+      expect(Math.abs((await card.boundingBox())!.y - before)).toBeLessThan(2);
+    });
   });
 }
