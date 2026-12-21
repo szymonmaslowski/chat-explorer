@@ -50,6 +50,13 @@ export function briefRules(instructions: string) {
     : `Write the Brief following the user's rules for this chat, which win where they differ from the usual form:\n<brief-rules>\n${instructions.trim()}\n</brief-rules>`;
 }
 
+// Sent to an agent that already works under other rules, once, when the user changes or removes them.
+export function briefRulesChange(instructions: string) {
+  return instructions.trim() === ''
+    ? "The user removed this chat's rules for the Brief: write it in the usual form."
+    : `The user changed this chat's rules for the Brief. ${briefRules(instructions)}`;
+}
+
 // Sent to the agent right after a turn that left the fork's Brief out of date, or when the reader
 // asks for a fresh one, on the same session. It carries the current Brief, which a long session may
 // no longer hold, and the user's rules. A fork with no Brief yet can only write one.

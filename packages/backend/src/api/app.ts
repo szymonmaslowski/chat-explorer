@@ -995,7 +995,7 @@ export function createApp(options: AppOptions) {
     if (!exploration || !attachment?.live || attachment.sessionId !== sessionId) {
       return context.json({ explorationId: null, forks: [] });
     }
-    const { working, arrived } = hub.duringWork(exploration.id, attachment.shimId);
+    const { working, arrived, briefRules } = hub.duringWork(exploration.id, attachment.shimId);
     const followUps = options.runs.shimFollowUps(exploration.id, attachment.shimId);
     const steps = [
       ...texts.map((text) => ({ kind: 'text' as const, text })),
@@ -1012,7 +1012,7 @@ export function createApp(options: AppOptions) {
     }
     const shown = working.length > 0 || followUps.length > 0;
     const remind = shown && progressLines.count(attachment.shimId, texts.length > 0, tool !== null);
-    return context.json({ explorationId: exploration.id, forks: arrived, remind });
+    return context.json({ explorationId: exploration.id, forks: arrived, remind, briefRules });
   });
 
   internal.get('/sessions/:sessionId/exploration', (context) =>

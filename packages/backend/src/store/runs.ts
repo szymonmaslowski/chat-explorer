@@ -19,7 +19,7 @@ import type { EventBus } from './event-bus.js';
 import { newId } from './ids.js';
 import type { ChatStore } from './store.js';
 import { type Lease, type PendingMessage, type RunUsage } from '@chat-explorer/shared/protocol.js';
-import { briefRules } from '@chat-explorer/shared/brief.js';
+import { briefRulesChange } from '@chat-explorer/shared/brief.js';
 
 export const leaseMs = 60_000;
 
@@ -521,9 +521,7 @@ export class RunStore {
     const seen = this.briefRulesSeen.get(leaseId);
     if (seen === undefined || seen === current) return null;
     this.briefRulesSeen.set(leaseId, current);
-    return current === ''
-      ? "The user removed this chat's rules for the Brief: write it in the usual form."
-      : `The user changed this chat's rules for the Brief. ${briefRules(current)}`;
+    return briefRulesChange(current);
   }
 
   // The chat's messages up to this one count as heard by the fork's engine.
