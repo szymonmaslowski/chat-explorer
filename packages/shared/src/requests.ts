@@ -102,6 +102,9 @@ export interface ActionRequest {
   reason: string | null;
   // Areas of the Autonomous setting the user turned on for the fork with this card's Approve.
   allowedAreas: AutonomousArea[];
+  // Approved, with a new fork under the asking fork whose turn hasn't ended: the items run when
+  // it ends, so the fork starts after that turn's answer.
+  deferred: boolean;
   // The user's edits while the card waits, saved so a reload or another device shows them; null
   // when there are none, and dropped once the card is decided.
   draft: RequestDraft | null;

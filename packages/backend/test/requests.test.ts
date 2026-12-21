@@ -13,7 +13,7 @@ import {
 } from '@chat-explorer/shared/requests.js';
 import type { RunnerCapabilities } from '@chat-explorer/shared/types.js';
 import { newPrefixedId } from '../src/store/ids.js';
-import { outcomeText, RequestStore } from '../src/store/requests.js';
+import { outcomeText, RequestStore, runDeferredOnTurnEnd } from '../src/store/requests.js';
 import { createTestApp, createTestStore, seedConversation } from './helpers.js';
 
 function setup(capabilities: RunnerCapabilities | null = null) {
@@ -1192,5 +1192,146 @@ describe('review fixes', () => {
     expect(() =>
       requests.request(mainForkId, 'fork', forkAction({ parentForkId: pending.forkId! })),
     ).toThrow(new RegExp(`waits for request ${pending.requestId}`));
+  });
+});
+
+describe('a fork under the asking fork, approved before that turn answers', () => {
+  // The main fork is answering "Split the work": the runner holds it, mid-turn.
+  const midTurn = () => {
+    const context = setup();
+    const { store, runs, explorationId, mainForkId } = context;
+    store.submit(explorationId, mainForkId, 'Split the work');
+    const lease = runs.claim(mainForkId, 'runner-a')!;
+    const [question] = runs.pendingInput(mainForkId, lease.leaseId);
+    runs.startTurn(mainForkId, lease.leaseId);
+    runDeferredOnTurnEnd(context.bus, context.requests);
+    return { ...context, lease, question: question! };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('starts when the turn answers, after that answer', async () => {
+    const { store, runs, requests, mainForkId, lease, explorationId } = midTurn();
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    const approved = requests.decide(asked.requestId, { decision: 'approve' });
+    expect(approved).toMatchObject({ status: 'approved', deferred: true });
+    expect(approved.items[0]?.outcome).toBeNull();
+    expect(store.snapshot(explorationId).forks.map((fork) => fork.id)).not.toContain(asked.forkId);
+    // Claude hears nothing yet: nothing has run.
+    expect(requests.takeOutcomes(mainForkId)).toBeNull();
+    const answer = runs.answer(mainForkId, lease.leaseId, 'Here are the parts.');
+    await settle();
+    expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
+    expect(requests.get(asked.requestId)).toMatchObject({ deferred: false });
+    expect(requests.get(asked.requestId).items[0]?.outcome).toBe('done');
+    expect(requests.takeOutcomes(mainForkId)).toContain('done');
+  });
+
+  it('starts an autonomous fork when the turn answers too, and says so to Claude', async () => {
+    const { store, runs, requests, mainForkId, lease } = midTurn();
+    store.setForkAutonomous(mainForkId, ['forks']);
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    expect(asked).toMatchObject({ status: 'starts when this turn ends' });
+    expect(asked.forkId).toMatch(/^fork_/);
+    expect(requests.get(asked.requestId)).toMatchObject({
+      decidedBy: 'autonomous',
+      deferred: true,
+    });
+    const answer = runs.answer(mainForkId, lease.leaseId, 'Started a fork.');
+    await settle();
+    expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
+    // The outcome reaches Claude at its next turn.
+    expect(requests.takeOutcomes(mainForkId)).toContain('run by the autonomous setting');
+  });
+
+  it('starts after the answer before when the turn is stopped or fails without answering', async () => {
+    for (const end of ['stopped', 'failed'] as const) {
+      const { store, runs, requests, mainForkId, lease, answer } = midTurn();
+      const asked = requests.request(mainForkId, 'fork', forkAction());
+      requests.decide(asked.requestId, { decision: 'approve' });
+      if (end === 'stopped') runs.stopped(mainForkId, lease.leaseId, null);
+      else runs.fail(mainForkId, lease.leaseId, 'The engine died.');
+      await settle();
+      expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
+    }
+  });
+
+  it('starts at the daemon start a card a restart held up', () => {
+    const { store, requests, mainForkId, answer } = midTurn();
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    requests.decide(asked.requestId, { decision: 'approve' });
+    // The daemon went down mid-turn; the turn is over when it comes back.
+    store.database.run(
+      "UPDATE fork_runs SET lease_id = NULL, status = 'idle' WHERE fork_id = ?",
+      mainForkId,
+    );
+    new RequestStore(store).runDeferred();
+    expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
+  });
+
+  it('runs the items of the card on the new fork after it, and holds other cards on it', async () => {
+    const { store, runs, requests, mainForkId, lease, explorationId } = midTurn();
+    store.addBoardColumn(explorationId, 'Garden');
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    requests.request(mainForkId, 'fork', {
+      kind: 'board',
+      input: { action: 'move_fork', forkId: asked.forkId!, column: 'Garden' },
+    });
+    requests.decide(asked.requestId, { decision: 'approve' });
+    // A later request on the waiting fork gets its own card, which waits for the fork.
+    const later = requests.request(mainForkId, 'fork', {
+      kind: 'message',
+      forkId: asked.forkId!,
+      text: 'Hello',
+    });
+    expect(later.requestId).not.toBe(asked.requestId);
+    expect(() => requests.decide(later.requestId, { decision: 'approve' })).toThrow(
+      /starts when the turn that asked for it ends/,
+    );
+    runs.answer(mainForkId, lease.leaseId, 'Done asking.');
+    await settle();
+    expect(requests.get(asked.requestId).items.map((item) => item.outcome)).toEqual([
+      'done',
+      'done',
+    ]);
+    const garden = store.snapshot(explorationId).exploration.boardColumns[0]!;
+    expect(store.fork(asked.forkId!).boardColumnId).toBe(garden.id);
+    expect(requests.decide(later.requestId, { decision: 'approve' }).items[0]?.outcome).toBe(
+      'done',
+    );
+  });
+
+  it('never waits for a fork under another fork, at a set message, or once the turn answered', () => {
+    const { store, runs, requests, mainForkId, lease, answer } = midTurn();
+    const side = store.forkAtAnswer(answer.id);
+    store.addRunnerAnswer(side.id, 'Side answer.');
+    const other = requests.request(mainForkId, 'fork', forkAction({ parentForkId: side.id }));
+    expect(requests.decide(other.requestId, { decision: 'approve' }).deferred).toBe(false);
+    store.addRunnerAnswer(mainForkId, 'An answer part.');
+    const set = requests.request(mainForkId, 'fork', forkAction({ baseMessageId: answer.id }));
+    expect(requests.decide(set.requestId, { decision: 'approve' }).deferred).toBe(false);
+    runs.answer(mainForkId, lease.leaseId, 'Answered.');
+    const after = requests.request(mainForkId, 'fork', forkAction());
+    expect(requests.decide(after.requestId, { decision: 'approve' }).deferred).toBe(false);
+  });
+
+  it('waits for a terminal turn the same way, until its answer is saved', async () => {
+    const context = setup();
+    const { store, runs, requests, explorationId, mainForkId } = context;
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    store.submit(explorationId, mainForkId, 'Split the work');
+    runs.claimForShim(explorationId, 'shim-a');
+    runDeferredOnTurnEnd(context.bus, requests);
+    const question = store.fork(mainForkId).tipMessageId!;
+    const asked = requests.request(mainForkId, 'terminal', forkAction());
+    expect(requests.decide(asked.requestId, { decision: 'approve' }).deferred).toBe(true);
+    const answer = store.addAssistantMessage({
+      shimId: 'shim-a',
+      forkId: mainForkId,
+      inReplyTo: question,
+      content: 'Here are the parts.',
+    });
+    runs.finishShimTurn(mainForkId, 'shim-a', question, answer.id);
+    await settle();
+    expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
   });
 });
