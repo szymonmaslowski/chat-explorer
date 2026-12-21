@@ -1,6 +1,6 @@
 import { withPrefix } from '@shared/ids';
 import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router';
-import { holdScroll } from './lib/hold-scroll';
+import { holdScroll, releaseScrollHold } from './lib/hold-scroll';
 import { scrollTopAtStartOf } from './lib/reading-line';
 import { whenWindowReady } from './composables/useMessageWindow';
 import { whenActiveExplorationLoaded } from './stores/exploration';
@@ -61,6 +61,8 @@ export const router = createRouter({
     return { top: target() };
   },
 });
+
+router.beforeEach(releaseScrollHold);
 
 // Links from before chat, fork and note ids had prefixes, in notes, messages and bookmarks, open
 // the same page under the new ids.
