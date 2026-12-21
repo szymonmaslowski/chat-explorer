@@ -79,7 +79,8 @@ test('the fork page header shows a cut-off title on hover, and follows the width
 }) => {
   const { explorationId, long } = await chatWithLongAndShortForks(request);
   await detachFakeSession(request);
-  await page.setViewportSize({ width: 390, height: 700 });
+  // The name has the header's row to itself, so a narrow phone is what cuts this title.
+  await page.setViewportSize({ width: 320, height: 700 });
   await page.goto(`/e/${explorationId}/f/${long.id}?view=thread`);
 
   const title = page.locator('h1.title');

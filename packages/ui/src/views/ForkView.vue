@@ -44,7 +44,13 @@ import {
   mainFork,
 } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
-import { forkPageView, pointsIntoThread, threadQuery } from '../lib/fork-page-view';
+import {
+  forkPageView,
+  pointsIntoThread,
+  rememberedView,
+  rememberView,
+  threadQuery,
+} from '../lib/fork-page-view';
 import { keepSameList, keepSameMap, noItems } from '../lib/stable';
 import { awaitsAnswer, isUnread, waitsForOfflineRunner } from '../lib/read-state';
 import {
@@ -78,7 +84,14 @@ watch(
   },
   { immediate: true },
 );
-const view = computed(() => forkPageView(route.query, openedIntoThread.value));
+const view = computed(() =>
+  forkPageView(route.query, openedIntoThread.value, rememberedView(route.path)),
+);
+watch(
+  () => [route.path, view.value] as const,
+  ([path, shown]) => rememberView(path, shown),
+  { immediate: true },
+);
 const { mapColumn } = useLayout();
 const commentLayer = ref<InstanceType<typeof CommentLayer> | null>(null);
 // Narrower than the text and the comment rail together, comments list under their messages.

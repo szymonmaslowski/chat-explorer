@@ -74,14 +74,12 @@ test('keeps a fork header short, with every action in one menu', async ({
   await page.goto(`/e/${explorationId}/f/${fork.id}?view=thread`);
   const header = page.locator('.exploration-header');
   await expect(header.locator('.title')).toHaveText(longTitle);
-  // The name shares its row only with the Brief | Thread switch, and wraps to two lines at most,
-  // whatever the font's width. The ID and the fork's buttons share the row under it.
+  // The name has its row to itself, and wraps to two lines at most, whatever the font's width.
+  // The ID and the fork's buttons share the row under it.
   const titleRow = header.locator('.title-row');
   const rowBox = (await titleRow.boundingBox())!;
   const titleBox = (await header.locator('.title-group').boundingBox())!;
-  const switchBox = (await titleRow.getByRole('navigation', { name: 'Fork view' }).boundingBox())!;
-  const rowGap = await titleRow.evaluate((row) => parseFloat(getComputedStyle(row).columnGap));
-  expect(titleBox.width).toBeGreaterThanOrEqual(rowBox.width - switchBox.width - rowGap - 1);
+  expect(titleBox.width).toBeGreaterThanOrEqual(rowBox.width - 1);
   const lineHeight = await header
     .locator('.title')
     .evaluate((title) => parseFloat(getComputedStyle(title).lineHeight));
@@ -112,12 +110,12 @@ test('keeps a fork header short, with every action in one menu', async ({
       [scrollBox.x + 1, scrollBox.y + scrollBox.height / 2],
     ),
   ).toBe('Scroll to the bottom');
-  // The bookmarks badge by the name; the ID's copy button, scrolling to the bottom and the menu
-  // button on the row under it.
+  // The bookmarks badge by the name; the ID's copy button, the Brief toggle, scrolling to the
+  // bottom and the menu button on the row under it.
   await expect(titleRow.getByRole('button')).toHaveCount(1);
   const idRow = header.locator('.id-row');
   await expect(idRow.locator('code')).toHaveText(fork.id);
-  await expect(idRow.getByRole('button')).toHaveCount(3);
+  await expect(idRow.getByRole('button')).toHaveCount(4);
   await idRow.getByRole('button', { name: 'Copy ID' }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(fork.id);
 

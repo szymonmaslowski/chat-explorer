@@ -49,8 +49,8 @@ test('opens with no network, with the chats and their images kept on the device'
   await context.setOffline(true);
   await page.goto('/');
   await expect(page.locator('.exploration', { hasText: explorationId })).toBeVisible();
+  // The page shows the Thread it showed last, even offline.
   await page.locator('.exploration', { hasText: explorationId }).click();
-  await showThread(page);
   await expect(page.getByText('Here it is:')).toBeVisible();
   await expect
     .poll(() =>

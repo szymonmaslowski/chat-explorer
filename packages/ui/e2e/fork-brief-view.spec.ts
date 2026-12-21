@@ -15,11 +15,8 @@ const header = '.exploration-header';
 test("switches a fork's page between its Brief and its thread", async ({ page, request }) => {
   const explorationId = await answeredChat(request);
   await page.goto(`/e/${explorationId}?view=brief`);
-  const switcher = page.getByRole('navigation', { name: 'Fork view' });
-  await expect(switcher.getByRole('link', { name: 'Brief' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  const toggle = (name: string) => page.locator(header).getByRole('button', { name });
+  await expect(toggle('Show the Thread')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Brief' })).toContainText('No brief yet.');
   // The thread's parts, and the fork's own actions, belong to the Thread.
   await expect(page.getByPlaceholder('Reply to Claude')).toHaveCount(0);
@@ -27,13 +24,22 @@ test("switches a fork's page between its Brief and its thread", async ({ page, r
   await expect(page.locator(header).getByTitle('Mark this fork unread')).toHaveCount(0);
   await expect(page.locator(`${header} .fork-id code`)).toBeVisible();
 
-  await switcher.getByRole('link', { name: 'Thread' }).click();
+  await toggle('Show the Thread').click();
   await expect(page).toHaveURL(/[?&]view=thread/);
   await expect(page.getByText('Caching keeps a copy of a response nearby.')).toBeVisible();
   await expect(page.getByPlaceholder('Reply to Claude')).toBeVisible();
   await expect(page.locator(header).getByTitle('Mark this fork unread')).toBeVisible();
 
-  await switcher.getByRole('link', { name: 'Brief' }).click();
+  // The toggle sits right before scrolling to the bottom.
+  const order = await page
+    .locator(`${header} .id-row button`)
+    .evaluateAll((buttons) =>
+      buttons.map((button) => button.getAttribute('aria-label') ?? button.getAttribute('title')),
+    );
+  expect(order.indexOf('Show the Brief') + 1).toBe(
+    order.indexOf('Scroll to the bottom of the fork'),
+  );
+  await toggle('Show the Brief').click();
   await expect(page).toHaveURL(/[?&]view=brief/);
   await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
 });
@@ -70,27 +76,26 @@ test("shows the Brief from the agent's reply, and the next one as it arrives", a
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('keeps the switch beside the name, and the ID with the actions under it', async ({
+  test('keeps the toggle with the ID and the actions on the row under the name', async ({
     page,
     request,
   }) => {
     const explorationId = await answeredChat(request);
     await page.goto(`/e/${explorationId}?view=thread`);
     const title = page.locator(`${header} .title`);
-    const switcher = page.getByRole('navigation', { name: 'Fork view' });
+    const toggle = page.locator(header).getByRole('button', { name: 'Show the Brief' });
     const id = page.locator(`${header} .fork-id`);
     const actions = page.locator(header).getByRole('button', { name: 'Fork actions' });
     const box = async (item: typeof title) => (await item.boundingBox())!;
     const titleBox = await box(title);
-    const switchBox = await box(switcher);
+    const toggleBox = await box(toggle);
     const idBox = await box(id);
     const actionsBox = await box(actions);
-    expect(switchBox.x).toBeGreaterThan(titleBox.x);
-    expect(switchBox.x + switchBox.width).toBeLessThanOrEqual(390);
-    expect(
-      Math.abs(switchBox.y + switchBox.height / 2 - (titleBox.y + titleBox.height / 2)),
-    ).toBeLessThan(titleBox.height);
     expect(idBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 1);
+    expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(390);
+    expect(
+      Math.abs(toggleBox.y + toggleBox.height / 2 - (idBox.y + idBox.height / 2)),
+    ).toBeLessThan(toggleBox.height);
     expect(
       Math.abs(actionsBox.y + actionsBox.height / 2 - (idBox.y + idBox.height / 2)),
     ).toBeLessThan(actionsBox.height);
@@ -234,4 +239,26 @@ test('keeps an unread answer unread, and marked, while the page shows the Brief'
     ).length;
   expect(await unread()).toBe(1);
   await expect(header.getByRole('img', { name: 'New answer' })).toBeVisible();
+});
+
+test('opens each fork on the part it showed last, on this device', async ({ page, request }) => {
+  const explorationId = await answeredChat(request);
+  const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
+  const answer = snapshot.messages.find(
+    (message: { role: string }) => message.role === 'assistant',
+  );
+  const child = (await (await request.post(`/api/messages/${answer.id}/fork`, { data: {} })).json())
+    .id as string;
+
+  await page.goto(`/e/${explorationId}`);
+  await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
+  await showThread(page);
+  await page.goto(`/e/${explorationId}/f/${child}`);
+  await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
+
+  await page.goto(`/e/${explorationId}`);
+  await expect(page.getByPlaceholder('Reply to Claude')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Brief' })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByPlaceholder('Reply to Claude')).toBeVisible();
 });

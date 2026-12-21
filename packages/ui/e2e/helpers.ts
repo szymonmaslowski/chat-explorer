@@ -195,11 +195,11 @@ export async function forkMenu(page: Page) {
   return menu;
 }
 
-// A fork's page opens on its Brief; this switches it to the conversation.
+// A fork's page opens on its Brief the first time; this switches it to the conversation.
 export async function showThread(page: Page) {
   await page
-    .getByRole('navigation', { name: 'Fork view' })
-    .getByRole('link', { name: 'Thread' })
+    .locator('.exploration-header')
+    .getByRole('button', { name: 'Show the Thread' })
     .click();
   await expect(page).toHaveURL(/[?&]view=thread/);
 }

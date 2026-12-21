@@ -46,11 +46,13 @@ const links = computed(() => {
 
 const router = useRouter();
 const route = useRoute();
-const views: { view: ForkPageView; label: string }[] = [
-  { view: 'brief', label: 'Brief' },
-  { view: 'thread', label: 'Thread' },
-];
-const viewLink = (view: ForkPageView) => ({ path: route.path, query: { ...route.query, view } });
+// One button flips the page between its two parts; it names the part it shows next.
+const otherView = computed<ForkPageView>(() => (props.view === 'thread' ? 'brief' : 'thread'));
+const toggleLabel = computed(() =>
+  otherView.value === 'thread' ? 'Show the Thread' : 'Show the Brief',
+);
+const toggleView = () =>
+  router.replace({ path: route.path, query: { ...route.query, view: otherView.value } });
 const showActions = computed(() => props.fork && props.view !== 'brief');
 const onSettings = computed(() => props.page === 'settings');
 const pageUrl = computed(() => {
@@ -174,57 +176,55 @@ const forksBetween = computed(() =>
           </h1>
           <slot name="title-badge" />
         </div>
-        <nav v-if="fork && view" class="view-switch" aria-label="Fork view">
-          <RouterLink
-            v-for="item in views"
-            :key="item.view"
-            :to="viewLink(item.view)"
-            :aria-current="item.view === view ? 'page' : undefined"
-            :class="{ current: item.view === view }"
-            replace
-          >
-            {{ item.label }}
-          </RouterLink>
-        </nav>
       </div>
       <div v-if="fork" class="id-row">
         <CopyableId class="fork-id" label="ID" :id="fork.id" />
-        <div v-if="showActions && !actionsInMenu" class="title-actions">
-          <slot name="pinned-actions" />
-          <slot name="actions" :close="() => {}" :in-menu="false" />
-        </div>
-        <div v-else-if="showActions" class="title-actions">
-          <slot name="pinned-actions" />
-          <div
-            ref="actionsRoot"
-            class="fork-actions"
-            @keydown.escape="closeActionsOnEscape"
-            @focusout="closeActionsOnFocusOut"
+        <div class="title-actions">
+          <button
+            v-if="view"
+            type="button"
+            class="icon-button view-toggle"
+            :aria-label="toggleLabel"
+            :title="toggleLabel"
+            @click="toggleView"
           >
-            <button
-              ref="actionsButton"
-              type="button"
-              class="icon-button"
-              aria-haspopup="menu"
-              :aria-expanded="actionsOpen"
-              aria-label="Fork actions"
-              title="Fork actions"
-              @click="actionsOpen = !actionsOpen"
-            >
-              <MediaIcon name="more" />
-            </button>
+            <MediaIcon :name="otherView" />
+          </button>
+          <template v-if="showActions">
+            <slot name="pinned-actions" />
+            <slot v-if="!actionsInMenu" name="actions" :close="() => {}" :in-menu="false" />
             <div
-              v-if="actionsOpen"
-              ref="actionsMenu"
-              class="drop-down-menu"
-              role="menu"
-              aria-label="Fork actions"
-              @keydown.down.prevent="moveFocus(1)"
-              @keydown.up.prevent="moveFocus(-1)"
+              v-else
+              ref="actionsRoot"
+              class="fork-actions"
+              @keydown.escape="closeActionsOnEscape"
+              @focusout="closeActionsOnFocusOut"
             >
-              <slot name="actions" :close="closeActions" :in-menu="true" />
+              <button
+                ref="actionsButton"
+                type="button"
+                class="icon-button"
+                aria-haspopup="menu"
+                :aria-expanded="actionsOpen"
+                aria-label="Fork actions"
+                title="Fork actions"
+                @click="actionsOpen = !actionsOpen"
+              >
+                <MediaIcon name="more" />
+              </button>
+              <div
+                v-if="actionsOpen"
+                ref="actionsMenu"
+                class="drop-down-menu"
+                role="menu"
+                aria-label="Fork actions"
+                @keydown.down.prevent="moveFocus(1)"
+                @keydown.up.prevent="moveFocus(-1)"
+              >
+                <slot name="actions" :close="closeActions" :in-menu="true" />
+              </div>
             </div>
-          </div>
+          </template>
         </div>
       </div>
     </template>
@@ -350,35 +350,6 @@ const forksBetween = computed(() =>
 .id-row .fork-id :deep(.icon-button svg) {
   width: 0.85rem;
   height: 0.85rem;
-}
-
-/* Two short words, so the switch keeps its size next to a long name, which is cut instead. */
-.view-switch {
-  display: flex;
-  flex: none;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.view-switch a {
-  padding: 0.15rem 0.65rem;
-  color: var(--text-muted);
-  text-decoration: none;
-}
-
-.view-switch a.current {
-  background: var(--accent);
-  color: white;
-}
-
-@media (pointer: coarse) {
-  .view-switch a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.25rem;
-    padding: 0 0.8rem;
-  }
 }
 
 .fork-actions {

@@ -126,13 +126,15 @@ test("opens a chat without forks on its main fork's Brief", async ({ page, reque
   await expect(page.locator('.message').first()).toContainText('Only the main fork');
 });
 
-test('opens a fork from the map on its Brief, and its Thread at the end', async ({ page }) => {
+test('opens a fork from the map on the part it showed last: its Thread, at the end', async ({
+  page,
+}) => {
+  // Opening the seeded chat showed its main fork's Thread, which the page remembers.
   const explorationId = await openSeededExploration(page);
   await page.goto(`/e/${explorationId}/map`);
   await page.locator('.fork-box', { hasText: 'Caching options and invalidation' }).click();
   await expect(page.locator('.fork-title')).toHaveText('Caching options and invalidation');
-  await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
-  await showThread(page);
+  await expect(page.getByRole('region', { name: 'Brief' })).toHaveCount(0);
   await expect(page.getByPlaceholder('Reply to Claude')).toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 });

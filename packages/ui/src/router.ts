@@ -1,5 +1,5 @@
 import { withPrefix } from '@shared/ids';
-import { createRouter, createWebHistory } from 'vue-router';
+import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router';
 import { holdScroll } from './lib/hold-scroll';
 import { scrollTopAtStartOf } from './lib/reading-line';
 import { whenWindowReady } from './composables/useMessageWindow';
@@ -9,7 +9,16 @@ import ForkMap from './views/ForkMap.vue';
 import ForkView from './views/ForkView.vue';
 import NotesView from './views/NotesView.vue';
 import SettingsView from './views/SettingsView.vue';
-import { forkPageView, pointsIntoThread } from './lib/fork-page-view';
+import { forkPageView, pointsIntoThread, rememberedView } from './lib/fork-page-view';
+
+// A fork's Thread opens at its end, whether the page opens on it or switches to it from the Brief;
+// the Brief opens at the top.
+const showsThread = (route: RouteLocationNormalized) =>
+  Boolean(route.meta.opensAtEnd) &&
+  forkPageView(route.query, pointsIntoThread(route.hash), rememberedView(route.path)) === 'thread';
+// What the page showed before a navigation, noted before it starts: once it has, the page has
+// already remembered the part it switches to.
+let leftThread = false;
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -36,20 +45,15 @@ export const router = createRouter({
     { path: '/e/:explorationId/f/:forkId/settings', component: SettingsView, props: true },
   ],
   async scrollBehavior(to, from, savedPosition) {
-    // A fork's Thread opens at its end, whether the page opens on it or switches to it from the
-    // Brief; the Brief opens at the top.
-    const threadOf = (route: typeof to) =>
-      Boolean(route.meta.opensAtEnd) &&
-      forkPageView(route.query, pointsIntoThread(route.hash)) === 'thread';
     if (savedPosition) {
       await whenActiveExplorationLoaded();
-      if (threadOf(to)) await whenWindowReady();
+      if (showsThread(to)) await whenWindowReady();
       return savedPosition;
     }
     // Views scroll to `#m-`, `#c-` and `#n-` targets themselves once the content has rendered.
     if (to.hash) return false;
-    const toThread = threadOf(to);
-    if (to.path === from.path && !(toThread && !threadOf(from))) return false;
+    const toThread = showsThread(to);
+    if (to.path === from.path && !(toThread && !leftThread)) return false;
     if (!toThread) return { top: 0 };
     await whenActiveExplorationLoaded();
     await whenWindowReady();
@@ -60,6 +64,10 @@ export const router = createRouter({
     holdScroll(target);
     return { top: target() };
   },
+});
+
+router.beforeEach((_to, from) => {
+  leftThread = showsThread(from);
 });
 
 // Links from before chat, fork and note ids had prefixes, in notes, messages and bookmarks, open
