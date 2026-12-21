@@ -274,3 +274,35 @@ test('opens a fork on its Thread, and its Brief only on demand, not remembered',
   await page.goto(`/e/${explorationId}?view=brief`);
   await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
 });
+
+test('shows the Brief as markdown, with chips that open what they name', async ({
+  page,
+  request,
+}) => {
+  const explorationId = await answeredChat(request);
+  const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
+  const answer = snapshot.messages.find(
+    (message: { role: string }) => message.role === 'assistant',
+  );
+  const child = (await (await request.post(`/api/messages/${answer.id}/fork`, { data: {} })).json())
+    .id as string;
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId: answer.forkId, globalMessage: 'Sum it up' },
+  });
+  await attachFakeSession(request, explorationId);
+  await deliverAndAnswer(
+    request,
+    explorationId,
+    `Done.\n\n<brief>\n**Caching** for beginners:\n\n- what a cache is\n- when it goes stale\n\nThe side question lives in ${child}.\n</brief>`,
+  );
+  await detachFakeSession(request);
+
+  await page.goto(`/e/${explorationId}?view=brief`);
+  const brief = page.getByRole('region', { name: 'Brief' });
+  await expect(brief.locator('strong')).toHaveText('Caching');
+  await expect(brief.locator('li')).toHaveText(['what a cache is', 'when it goes stale']);
+  const chip = brief.locator('a.ref-chip');
+  await expect(chip).toHaveCount(1);
+  await chip.click();
+  await expect(page).toHaveURL(`/e/${explorationId}/f/${child}`);
+});
