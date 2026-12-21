@@ -1,4 +1,5 @@
-// A fork's Brief: a short paragraph on what the fork handles, its current goal and where it stands.
+// A fork's Brief, in markdown: a one-sentence goal, a description of a few paragraphs, then what
+// happened recently; lists are welcome.
 // The agent returns it at the end of a reply; the daemon keeps one per fork, replaced each time.
 export const briefMaxLength = 3_000;
 // The user's rules for how a chat's forks write their Brief.
