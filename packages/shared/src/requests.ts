@@ -82,7 +82,8 @@ export interface RequestItem {
   resultId: string | null;
 }
 
-export type RequestStatus = 'waiting' | 'approved' | 'rejected';
+export const requestStatuses = ['waiting', 'approved', 'rejected'] as const;
+export type RequestStatus = (typeof requestStatuses)[number];
 export type RequestDecider = 'user' | 'autonomous';
 export type RequestOrigin = 'fork' | 'terminal';
 
@@ -132,8 +133,8 @@ export const defaultListRequestsLimit = 20;
 export const listRequestsDescription = `Read the request cards: what Claude asked, and what the user approved, edited or rejected. Without requestIds: an index of the newest cards first (${defaultListRequestsLimit} by default), one line per item with its outcome, and how many more there are. With requestIds: those cards whole, up to ${readRequestsLimit}, each item as asked (original) and as approved with the user's edits (final). A waiting card shows what was asked, not the user's edits in progress.`;
 
 export const listRequestsFields = {
-  status: 'Only cards in this state',
-  forkId: 'Only the cards shown in this fork',
+  status: 'Only cards in this state; the index only',
+  forkId: 'Only the cards shown in this fork, in the index and when reading by id',
   limit: `How many cards the index lists, up to ${listRequestsLimit}`,
   requestIds: 'Read these cards whole instead of the index',
 };

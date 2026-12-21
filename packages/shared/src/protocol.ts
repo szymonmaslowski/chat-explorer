@@ -100,7 +100,7 @@ export interface ForkMapEntry {
   awaitingAnswer: boolean;
   // Set only on the fork the user archived; the forks below it keep their own state.
   archived: boolean;
-  // The fork's last message or setting change.
+  // When the fork last got a message, a summary or a settings change. Archiving doesn't count.
   updatedAt: number;
   settings: ForkMapSettings;
   run: ForkRun | null;

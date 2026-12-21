@@ -19,6 +19,8 @@ import {
   listRequestsFields,
   listRequestsLimit,
   readRequestsLimit,
+  requestStatuses,
+  type RequestStatus,
 } from '@chat-explorer/shared/requests.js';
 import {
   readNotesDescription,
@@ -213,7 +215,7 @@ export function createShim(options: ShimOptions) {
     'get_map',
     {
       description:
-        "Get the attached exploration's fork tree: each fork with its parent, summary, message count, whether it awaits an answer, whether it is archived, when its last message or setting changed (updatedAt), its settings (coding, model, hosts, registries, credentials; a null model follows the chat's) and its run: who answers it (heldByTerminal), status (idle, working, waiting_limit, waiting_memory, failed), model and context use. No message bodies.",
+        "Get the attached exploration's fork tree: each fork with its parent, summary, message count, whether it awaits an answer, whether it is archived, when it last got a message, a summary or a settings change (updatedAt), its settings (coding, model, hosts, registries, credentials; a null model follows the chat's) and its run: who answers it (heldByTerminal), status (idle, working, waiting_limit, waiting_memory, failed), model and context use. No message bodies.",
       inputSchema: {},
     },
     tool(async () => {
@@ -592,10 +594,7 @@ export function createShim(options: ShimOptions) {
     {
       description: listRequestsDescription,
       inputSchema: {
-        status: z
-          .enum(['waiting', 'approved', 'rejected'])
-          .optional()
-          .describe(listRequestsFields.status),
+        status: z.enum(requestStatuses).optional().describe(listRequestsFields.status),
         forkId: z.string().optional().describe(listRequestsFields.forkId),
         limit: z
           .number()
@@ -619,7 +618,7 @@ export function createShim(options: ShimOptions) {
         limit,
         requestIds,
       }: {
-        status?: string | undefined;
+        status?: RequestStatus | undefined;
         forkId?: string | undefined;
         limit?: number | undefined;
         requestIds?: string[] | undefined;

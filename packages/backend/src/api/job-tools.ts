@@ -15,6 +15,7 @@ import {
   listRequestsLimit,
   readRequestsLimit,
   type RequestAction,
+  requestStatuses,
   type RequestStatus,
 } from '@chat-explorer/shared/requests.js';
 import {
@@ -110,7 +111,7 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
       'list_forks',
       {
         description:
-          "The chat's fork tree: every fork's id, parent, summary, message count, whether it waits for an answer, whether it is archived, when its last message or setting changed (updatedAt), and its settings: coding, model (null follows the chat's), hosts, registries and credentials.",
+          "The chat's fork tree: every fork's id, parent, summary, message count, whether it waits for an answer, whether it is archived, when it last got a message, a summary or a settings change (updatedAt), and its settings: coding, model (null follows the chat's), hosts, registries and credentials.",
         inputSchema: {},
       },
       tool(() => ({ forks: store.forkMap(job.explorationId) })),
@@ -241,10 +242,7 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
         ? listRequestsDescription
         : `${listRequestsDescription} This fork sees only its own cards.`,
       inputSchema: {
-        status: z
-          .enum(['waiting', 'approved', 'rejected'])
-          .optional()
-          .describe(listRequestsFields.status),
+        status: z.enum(requestStatuses).optional().describe(listRequestsFields.status),
         forkId: z.string().optional().describe(listRequestsFields.forkId),
         limit: z
           .number()
