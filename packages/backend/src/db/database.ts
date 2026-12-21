@@ -4,6 +4,7 @@ import { migrations } from './schema.js';
 export class Database {
   private readonly connection: DatabaseSync;
   private readonly statements = new Map<string, StatementSync>();
+  private depth = 0;
 
   constructor(path: string) {
     this.connection = new DatabaseSync(path);
@@ -25,14 +26,22 @@ export class Database {
     return this.statement(sql).run(...parameters);
   }
 
+  // A transaction inside another one is a savepoint, so work that runs several steps, each with
+  // its own transaction, can still be undone as one.
   transaction<Result>(work: () => Result): Result {
-    this.connection.exec('BEGIN IMMEDIATE');
+    const savepoint = this.depth === 0 ? null : `nested_${this.depth}`;
+    this.connection.exec(savepoint ? `SAVEPOINT ${savepoint}` : 'BEGIN IMMEDIATE');
+    this.depth += 1;
     try {
       const result = work();
-      this.connection.exec('COMMIT');
+      this.depth -= 1;
+      this.connection.exec(savepoint ? `RELEASE ${savepoint}` : 'COMMIT');
       return result;
     } catch (error) {
-      this.connection.exec('ROLLBACK');
+      this.depth -= 1;
+      this.connection.exec(
+        savepoint ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}` : 'ROLLBACK',
+      );
       throw error;
     }
   }
