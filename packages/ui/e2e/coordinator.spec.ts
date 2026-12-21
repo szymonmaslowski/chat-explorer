@@ -174,7 +174,7 @@ test('starts a fork approved mid-turn once the turn answers, after that answer',
   await expect(record).toContainText('runs when Claude finishes answering');
   await expect(record.getByRole('link', { name: 'Open the fork' })).toHaveCount(0);
 
-  await answerAndEndTurn(request, runner, {
+  const answer = await answerAndEndTurn(request, runner, {
     explorationId,
     forkId: mainForkId,
     leaseId: lease.leaseId,
@@ -186,9 +186,7 @@ test('starts a fork approved mid-turn once the turn answers, after that answer',
   // The fork starts after the turn's answer. The page folds what a fork inherits, so the daemon
   // says it.
   const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
-  const forks = new Map(snapshot.forks.map((each: { id: string }) => [each.id, each]));
-  const main = forks.get(mainForkId) as { tipMessageId: string };
-  const fork = forks.get(forkId) as { baseMessageId: string };
-  // The answer is the main fork's newest message.
-  expect(fork.baseMessageId).toBe(main.tipMessageId);
+  const fork = snapshot.forks.find((each: { id: string }) => each.id === forkId);
+  expect(answer.id).toBeTruthy();
+  expect(fork.baseMessageId).toBe(answer.id);
 });
