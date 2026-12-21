@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import type { ForkBrief } from '@shared/brief';
+import { renderMarkdown } from '@shared/markdown';
 import type { Fork, MessageHead } from '@shared/types';
 import { computed, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { api, ApiError } from '../api';
 import { formatDateTime } from '../lib/date-time';
 import { notOffline, offline } from '../lib/online';
 import { plural } from '../lib/plural';
+import { armChip, chipAt } from '../lib/reference-click';
+import { referenceLookup } from '../lib/reference-lookup';
 import MediaIcon from './MediaIcon.vue';
 
 // The fork's Brief, read-only. When the fork has moved on past it, a line says which message it
@@ -20,6 +23,26 @@ const props = defineProps<{
 }>();
 
 const route = useRoute();
+const router = useRouter();
+
+// Markdown, as messages and notes show it, with fork, message and note references as chips.
+const html = computed(() =>
+  props.brief
+    ? renderMarkdown(
+        props.brief.text,
+        undefined,
+        undefined,
+        referenceLookup(props.fork.explorationId),
+      )
+    : '',
+);
+// A click on a chip opens it; a touch arms it, with its button under it, as anywhere else.
+function onClick(event: MouseEvent) {
+  const chip = chipAt(event);
+  if (!chip) return;
+  event.preventDefault();
+  armChip(event, chip, router);
+}
 
 const covered = computed(() => {
   const id = props.brief?.coversMessageId;
@@ -79,7 +102,8 @@ async function askForBrief() {
       <MediaIcon name="code" />
       Coding fork
     </p>
-    <p v-if="brief" class="brief-text">{{ brief.text }}</p>
+    <!-- eslint-disable-next-line vue/no-v-html -->
+    <div v-if="brief" class="brief-text" @click="onClick" v-html="html" />
     <p v-else class="muted">No brief yet.</p>
 
     <div v-if="outOfDate" class="out-of-date" role="status">
@@ -114,10 +138,16 @@ async function askForBrief() {
 }
 
 .brief-text {
-  margin: 0;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.55;
+}
+
+.brief-text > :deep(:first-child) {
+  margin-top: 0;
+}
+
+.brief-text > :deep(:last-child) {
+  margin-bottom: 0;
 }
 
 .coding {
