@@ -2,6 +2,9 @@
 // happened recently; lists are welcome.
 // The agent returns it at the end of a reply; the daemon keeps one per fork, replaced each time.
 export const briefMaxLength = 3_000;
+// What a Brief holds, for whoever writes one: the agent in its replies, the terminal, and the
+// writer that makes one from a fork's messages. The user's rules (briefRules) win over it.
+export const briefForm = `a markdown Brief in three parts: the fork's goal, in one sentence; a description of what the fork handles and where it stands, in one or a few short paragraphs; then what happened recently. Use bullet points wherever a list reads easier than a paragraph, as for what happened recently. Keep it as short as that allows, ${briefMaxLength.toLocaleString('en-GB')} characters at most`;
 // The user's rules for how a chat's forks write their Brief.
 export const briefInstructionsMaxLength = 4_000;
 

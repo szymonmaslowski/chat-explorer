@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { briefMaxLength, takeBrief } from '@chat-explorer/shared/brief.js';
+import { briefForm, briefMaxLength, takeBrief } from '@chat-explorer/shared/brief.js';
 
 describe('taking the Brief out of a reply', () => {
   it('takes a block that ends the reply, and leaves the rest', () => {
@@ -39,6 +39,13 @@ describe('taking the Brief out of a reply', () => {
     expect(fits(2_500)).toBe(true);
     expect(fits(3_000)).toBe(true);
     expect(fits(3_001)).toBe(false);
+  });
+
+  it('describes the three-part form with its limit, for every writer of a Brief', () => {
+    expect(briefForm).toMatch(
+      /^a markdown Brief in three parts: the fork's goal, in one sentence; a description .* then what happened recently\./,
+    );
+    expect(briefForm).toMatch(/3,000 characters at most$/);
   });
 
   it('takes a reply that is only a block, leaving no text, as the answer to the ask is', () => {

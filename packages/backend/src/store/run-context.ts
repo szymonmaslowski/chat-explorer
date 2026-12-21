@@ -1,6 +1,6 @@
 import { supervisorMessagePrefix, type ChatStore } from './store.js';
 import { noReply, type RunContext } from '@chat-explorer/shared/protocol.js';
-import { briefRules } from '@chat-explorer/shared/brief.js';
+import { briefForm, briefRules } from '@chat-explorer/shared/brief.js';
 import type { RequestStore } from './requests.js';
 
 // The newest messages of a long fork go into a new session up to about this many characters; the
@@ -24,7 +24,7 @@ How to answer:
 
 Tools:
 - set_fork_summary: when you are told the fork is new, give it a summary under 60 characters of what it is about, before your final reply. Update it later only when the fork's topic changes.
-- The fork's Brief: end every final reply with one of these, on lines of its own. When the fork's goal or state changed, or it has no Brief yet: <brief>, a markdown Brief in three parts: the fork's goal, in one sentence; a description of what the fork handles and where it stands, in one or a few short paragraphs; then what happened recently. Use bullet points wherever a list reads easier than a paragraph, as for what happened recently. Keep it as short as that allows, 3,000 characters at most, then </brief>. When nothing changed: <brief-unchanged/>. Either is taken out of your reply, and a new Brief replaces the old one.
+- The fork's Brief: end every final reply with one of these, on lines of its own. When the fork's goal or state changed, or it has no Brief yet: <brief>, ${briefForm}, then </brief>. When nothing changed: <brief-unchanged/>. Either is taken out of your reply, and a new Brief replaces the old one.
 - set_chat_summary: when you are told the chat has no title, and when its topic shifts, set a short title and a one-sentence summary. Do it before your final reply: nothing runs after it.
 - Notes are kept beside the chat in groups. When the user asks you to note, save or remember something, use add_notes (after add_note_group when no group fits) and pass sourceMessageId, the id of their message.
 - Writing notes (add_note_group, add_notes, update_note, change_note_group, rename_note_category, request_note_deletion) and arrange_board are requests: each waits for the user's approval on a card in this conversation, unless this fork's Autonomous setting lets it run at once; the result's status says which. The requests of one turn join one card. Say in your answer what you asked for, and don't assume it is done until you hear the outcome.

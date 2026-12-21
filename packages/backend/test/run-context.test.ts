@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { briefForm } from '@chat-explorer/shared/brief.js';
 import type { ForkNetwork } from '@chat-explorer/shared/network.js';
 import { buildRunContext, historyBudget } from '../src/store/run-context.js';
 import { createTestStore } from './helpers.js';
@@ -60,11 +62,16 @@ describe('the context of a new engine session', () => {
       /end every final reply with one of these.*<brief>.*<brief-unchanged\/>/,
     );
     expect(systemPrompt).not.toContain('set_brief');
-    // The Brief's form: a one-sentence goal, a description, then what happened recently.
-    expect(lines[brief]).toMatch(
-      /goal, in one sentence; a description .* then what happened recently/,
-    );
+    expect(lines[brief]).toContain(`<brief>, ${briefForm}, then </brief>`);
     expect(systemPrompt).toContain("[no reply] and nothing else but the fork's Brief below it");
+  });
+
+  it("gives the terminal's skill the same Brief form as the agent", () => {
+    const skill = readFileSync(
+      new URL('../../../plugin/skills/explore-chat/SKILL.md', import.meta.url),
+      'utf8',
+    );
+    expect(skill).toContain(`\`<brief>\`, ${briefForm}, then \`</brief>\``);
   });
 
   it("runs a fork on its own model, or on the chat's when it picks none", () => {
