@@ -160,9 +160,19 @@ export function startEgressProxy(options) {
   // leaks out of its container is worthless anywhere else.
   const firstSeenAt = new Map();
 
+  // Appends to one file wait for each other: started together, they may land in any order, and a
+  // reader of the log would find a later refusal written before an earlier one.
+  const pendingWrites = new Map();
   const log = (id, line) => {
     const file = policyIdPattern.test(id ?? '') ? `${id}.log` : '_unknown.log';
-    appendFile(join(logsPath, file), `${new Date().toISOString()} ${line}\n`).catch(() => {});
+    const entry = `${new Date().toISOString()} ${line}\n`;
+    const written = (pendingWrites.get(file) ?? Promise.resolve())
+      .then(() => appendFile(join(logsPath, file), entry))
+      .catch(() => {});
+    pendingWrites.set(file, written);
+    written.then(() => {
+      if (pendingWrites.get(file) === written) pendingWrites.delete(file);
+    });
   };
 
   async function signedIn(request, given = credentials(request)) {
