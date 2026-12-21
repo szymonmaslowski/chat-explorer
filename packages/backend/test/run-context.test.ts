@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { briefForm } from '@chat-explorer/shared/brief.js';
 import type { ForkNetwork } from '@chat-explorer/shared/network.js';
 import { buildRunContext, historyBudget } from '../src/store/run-context.js';
-import { supervisorMessagePrefix } from '../src/store/store.js';
 import { createTestStore } from './helpers.js';
 
 describe('the context of a new engine session', () => {
@@ -56,8 +55,9 @@ describe('the context of a new engine session', () => {
       resume: false,
       pendingIds: new Set(),
     });
-    expect(systemPrompt).toContain(`never start your own answer with it, and never quote it`);
-    expect(systemPrompt).toContain(supervisorMessagePrefix);
+    expect(systemPrompt).toContain(
+      'The app adds that header to messages it relays; it is not yours to write, so never begin your answer, or any part of it, with it.',
+    );
   });
 
   it('tells every fork to write its Brief, next to the summary line', () => {
