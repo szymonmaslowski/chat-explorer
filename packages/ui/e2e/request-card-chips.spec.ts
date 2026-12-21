@@ -60,6 +60,8 @@ test('an approved card shows the new fork as a chip, and keeps its link to it', 
   const { explorationId, mainForkId, newForkId, requestId } = await chatWithCard(request);
   await request.post(`/api/requests/${requestId}/decide`, { data: { decision: 'approve' } });
   await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  // A handled card shows folded into a row until opened.
+  await page.locator('.request-group .row').click();
   const card = page.locator('.request-card:not(.waiting)');
   const start = card.locator('.what').first();
   const chip = start.locator('a.ref-chip');
@@ -81,6 +83,8 @@ test('a rejected card never makes a chip for a fork that was not made', async ({
     data: { decision: 'reject', reason: `Not ${newForkId}, thanks` },
   });
   await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  // A handled card shows folded into a row until opened.
+  await page.locator('.request-group .row').click();
   const card = page.locator('.request-card:not(.waiting)');
   const start = card.locator('.what').first();
   await expect(start).toContainText(newForkId);
@@ -113,6 +117,7 @@ test('what Claude asked for, shown beside an edit, names the forks it mentions w
   });
   expect(approved.ok()).toBe(true);
   await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  await page.locator('.request-group .row').click();
   const asked = page.locator('.request-card:not(.waiting) .edits q');
   await expect(asked.locator('a.ref-chip .ref-id')).toHaveText(mainForkId);
 });
