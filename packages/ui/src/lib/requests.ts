@@ -57,11 +57,12 @@ export function decisionSummary(request: ActionRequest) {
   }
   const at = request.decidedAt === null ? '' : ` · ${time(request.decidedAt)}`;
   if (request.status === 'rejected') return `Rejected${at}`;
-  // The new fork waits for the end of the turn that asked, to start after its answer.
+  // The card waits for the end of the turn that asked, so its new fork starts after the answer.
+  // Its other items wait with it and run after the fork, in order.
   if (request.deferred) {
     const by =
       request.decidedBy === 'autonomous' ? 'Allowed by the autonomous setting' : 'Approved';
-    return `${by} · starts when Claude finishes answering${at}`;
+    return `${by} · runs when Claude finishes answering${at}`;
   }
   const done = request.items.filter((item) => item.outcome === 'done').length;
   // The autonomous setting approves nothing: it runs its one item, which may fail or not run.
@@ -74,7 +75,7 @@ export function decisionSummary(request: ActionRequest) {
 }
 
 export function outcomeLabel(item: RequestItem, deferred = false) {
-  if (deferred && item.outcome === null) return 'Starts when Claude finishes answering';
+  if (deferred && item.outcome === null) return 'Runs when Claude finishes answering';
   switch (item.outcome) {
     case 'done':
       return 'Done';

@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext } from '@playwright/test';
-import { fakeRunner, newChat } from './coordinator-helpers';
+import { answerAndEndTurn, fakeRunner, newChat } from './coordinator-helpers';
 import { test } from './helpers';
 
 // A coordinator asks for a new fork, and for a change to the settings of its own fork, which
@@ -25,8 +25,13 @@ async function chatWithCard(
     forkId: mainForkId,
     coding: true,
   });
-  // The turn answers, so an approved fork starts at once, after that answer.
-  await runner.call(`forks/${mainForkId}/answer`, { leaseId: lease.leaseId, content: 'Asked.' });
+  // The turn ends, so an approved fork starts at once, after its answer.
+  await answerAndEndTurn(request, runner, {
+    explorationId,
+    forkId: mainForkId,
+    leaseId: lease.leaseId,
+    content: 'Asked.',
+  });
   const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
   const [card] = snapshot.requests;
   const newForkId: string = card.items.find(

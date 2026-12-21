@@ -1986,14 +1986,14 @@ export class ChatStore {
     return toFork(fork);
   }
 
-  // Whether an answer follows the message a turn answers, on the fork's path: the turn has
-  // answered. A message that is itself an answer counts as answered.
-  hasTurnAnswer(forkId: string, messageId: string | null) {
+  // The user's message a turn answers, found from a message of that turn on the fork's path: the
+  // newest message of the user's at or before it.
+  turnQuestion(forkId: string, messageId: string | null) {
     const fork = this.requireForkRow(forkId);
     const path = this.pathTo(fork.tip_message_id ?? fork.base_message_id);
-    const start = path.findIndex((message) => message.id === messageId);
-    if (start < 0) return true;
-    return path.slice(start).some((message) => message.role === 'assistant');
+    const at = path.findIndex((message) => message.id === messageId);
+    if (at < 0) return null;
+    return path.slice(0, at + 1).findLast((message) => message.role === 'user')?.id ?? null;
   }
 
   // The answer of the turn that a message started, on a fork's path: the last of the answers right

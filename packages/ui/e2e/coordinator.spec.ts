@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { fakeRunner, newChat } from './coordinator-helpers';
+import { answerAndEndTurn, fakeRunner, newChat } from './coordinator-helpers';
 import { test } from './helpers';
 
 test("approves a fork the coordinator requested, with the user's edit", async ({
@@ -39,8 +39,10 @@ test("approves a fork the coordinator requested, with the user's edit", async ({
   });
   expect(asked.result.isError).toBeFalsy();
   const { forkId } = JSON.parse(asked.result.content[0].text);
-  // The turn answers, so the approved fork starts at once, after that answer.
-  await runner.call(`forks/${mainForkId}/answer`, {
+  // The turn ends, so the approved fork starts at once, after its answer.
+  await answerAndEndTurn(request, runner, {
+    explorationId,
+    forkId: mainForkId,
     leaseId: lease.leaseId,
     content: 'I asked for a fork.',
   });
@@ -169,10 +171,12 @@ test('starts a fork approved mid-turn once the turn answers, after that answer',
   await card.getByRole('button', { name: 'Approve 1' }).click();
   await card.getByRole('button', { name: 'Sure?' }).click();
   const record = page.locator('.request-card:not(.waiting)');
-  await expect(record).toContainText('starts when Claude finishes answering');
+  await expect(record).toContainText('runs when Claude finishes answering');
   await expect(record.getByRole('link', { name: 'Open the fork' })).toHaveCount(0);
 
-  await runner.call(`forks/${mainForkId}/answer`, {
+  await answerAndEndTurn(request, runner, {
+    explorationId,
+    forkId: mainForkId,
     leaseId: lease.leaseId,
     content: 'Here is the plan.',
   });

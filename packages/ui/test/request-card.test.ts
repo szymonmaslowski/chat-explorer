@@ -426,7 +426,7 @@ describe('request placement', () => {
     expect(label).toContain(lastYear.toLocaleDateString([], { day: 'numeric', month: 'short' }));
   });
 
-  it('says an approved card whose fork waits for the turn starts when Claude finishes', () => {
+  it('says an approved card whose fork waits for the turn runs when Claude finishes', () => {
     const waitingForTurn = request({
       status: 'approved',
       decidedBy: 'user',
@@ -434,14 +434,12 @@ describe('request placement', () => {
       deferred: true,
       items: [{ ...request().items[0]!, final: forkAction }],
     });
-    expect(decisionSummary(waitingForTurn)).toBe(
-      'Approved · starts when Claude finishes answering',
-    );
+    expect(decisionSummary(waitingForTurn)).toBe('Approved · runs when Claude finishes answering');
     expect(decisionSummary({ ...waitingForTurn, decidedBy: 'autonomous' })).toBe(
-      'Allowed by the autonomous setting · starts when Claude finishes answering',
+      'Allowed by the autonomous setting · runs when Claude finishes answering',
     );
     expect(card(waitingForTurn).find('.outcome').text()).toContain(
-      'Starts when Claude finishes answering',
+      'Runs when Claude finishes answering',
     );
     // Not waiting for the user: the bar leaves it out.
     expect(waitingRequests([waitingForTurn], 'fork_main')).toEqual([]);

@@ -53,17 +53,13 @@ export interface RequestResult {
 export const requestStoreFor = (chats: ChatStore, runs: RunStore) =>
   new RequestStore(chats, () => runs.lastCapabilities()?.capabilities ?? null);
 
-// Starts the deferred cards of a fork once its turn ends, on the events its run and messages
-// publish, after the change that published them is done.
+// Runs the deferred cards of a fork once its turn ends. Every way a turn ends updates the fork's
+// run; the cards run after the change that published it is done.
 export function runDeferredOnTurnEnd(bus: EventBus, requests: RequestStore) {
   return bus.subscribe((_explorationId, event) => {
-    const forkId =
-      event.type === 'fork-run.updated'
-        ? event.run.forkId
-        : event.type === 'message.added'
-          ? event.message.forkId
-          : null;
-    if (forkId) queueMicrotask(() => requests.runDeferred(forkId));
+    if (event.type !== 'fork-run.updated') return;
+    const { forkId } = event.run;
+    queueMicrotask(() => requests.runDeferred(forkId));
   });
 }
 
@@ -237,7 +233,7 @@ export class RequestStore {
   }
 
   // A new fork under the asking fork, at the answer of the turn that asked, while that turn is
-  // still running and hasn't answered: starting it now would miss the answer.
+  // still running: starting it now would miss its answer, or the rest of it.
   private waitsForTurn(row: ActionRequestRow, actions: RequestAction[]) {
     const underAskingTurn = actions.some(
       (action) =>
@@ -245,21 +241,31 @@ export class RequestStore {
         (action.parentForkId ?? row.fork_id) === row.fork_id &&
         !action.baseMessageId,
     );
-    return underAskingTurn && this.turnUnanswered(row);
+    return underAskingTurn && this.turnRunning(row);
   }
 
-  // The asking fork is still answering, and no answer follows the message its turn answers.
-  private turnUnanswered(row: ActionRequestRow) {
-    const running = this.db.get(
-      `SELECT 1 FROM fork_runs WHERE fork_id = ? AND lease_id IS NOT NULL
-         AND status NOT IN ('idle', 'failed')`,
+  // The turn that asked hasn't ended: the run still holds the asking fork, and hasn't marked the
+  // question that turn answers as handled. An answer posted in parts doesn't end it: the turn's
+  // finish does, which moves the run's input cursor, or a stop, a failure or a cut-off.
+  private turnRunning(row: ActionRequestRow) {
+    const run = this.db.get<{ cursor: number | null }>(
+      `SELECT (SELECT rowid FROM messages WHERE id = fork_runs.input_cursor) AS cursor
+       FROM fork_runs
+       WHERE fork_id = ? AND lease_id IS NOT NULL AND status NOT IN ('idle', 'failed')`,
       row.fork_id,
     );
-    return running !== undefined && !this.chats.hasTurnAnswer(row.fork_id, row.after_message_id);
+    if (!run) return false;
+    const question = this.chats.turnQuestion(row.fork_id, row.after_message_id);
+    if (!question) return false;
+    const asked = this.db.get<{ rowid: number }>(
+      'SELECT rowid FROM messages WHERE id = ?',
+      question,
+    );
+    return run.cursor === null || (asked !== undefined && run.cursor < asked.rowid);
   }
 
   // Runs the approved cards whose turn has ended, of one fork or of all. Called when a fork's run
-  // or messages change, when the daemon starts, and now and then in case an event was missed.
+  // changes, when the daemon starts, and now and then in case an event was missed.
   runDeferred(forkId?: string) {
     const rows = this.db.all<ActionRequestRow>(
       `SELECT * FROM action_requests WHERE deferred = 1 AND (? IS NULL OR fork_id = ?)
@@ -268,24 +274,44 @@ export class RequestStore {
       forkId ?? null,
     );
     for (const row of rows) {
-      if (this.turnUnanswered(row)) continue;
       const items = JSON.parse(row.items) as RequestItem[];
-      // Cleared first, so a run that publishes events can't start this card again.
-      this.db.run('UPDATE action_requests SET deferred = 0 WHERE id = ?', row.id);
-      const decided = this.run(
-        row,
-        items.map((item) => ({
-          item,
-          final: item.final ?? item.original,
-          selected: item.outcome !== 'unticked',
-        })),
-      );
-      this.db.run(
-        'UPDATE action_requests SET items = ?, updated_at = ? WHERE id = ?',
-        JSON.stringify(decided),
-        this.now(),
-        row.id,
-      );
+      try {
+        if (this.turnRunning(row)) continue;
+        // The items, their outcomes and the end of the wait commit together, or not at all.
+        this.db.transaction(() => {
+          const decided = this.run(
+            row,
+            items.map((item) => ({
+              item,
+              final: item.final ?? item.original,
+              selected: item.outcome !== 'unticked',
+            })),
+          );
+          this.db.run(
+            'UPDATE action_requests SET items = ?, deferred = 0, updated_at = ? WHERE id = ?',
+            JSON.stringify(decided),
+            this.now(),
+            row.id,
+          );
+        });
+      } catch (error) {
+        // Nothing of the card ran. It says so rather than waiting for ever, and the other cards and
+        // the daemon go on.
+        console.error(`Request ${row.id} could not run:`, error);
+        const reason = error instanceof Error ? error.message : String(error);
+        this.db.run(
+          'UPDATE action_requests SET items = ?, deferred = 0, updated_at = ? WHERE id = ?',
+          JSON.stringify(
+            items.map((item) =>
+              item.outcome === 'unticked'
+                ? item
+                : { ...item, outcome: 'failed', detail: `The card could not run: ${reason}` },
+            ),
+          ),
+          this.now(),
+          row.id,
+        );
+      }
       this.publishUpdate(row.id);
     }
   }

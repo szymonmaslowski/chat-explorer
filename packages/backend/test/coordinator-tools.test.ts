@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createShim } from '@chat-explorer/mcp/shim.js';
 import { loadConfig } from '@chat-explorer/shared/config.js';
 import { buildRunContext } from '../src/store/run-context.js';
-import { RequestStore } from '../src/store/requests.js';
+import { RequestStore, runDeferredOnTurnEnd } from '../src/store/requests.js';
 import { createToolsApp } from '../src/api/tools-app.js';
 import { createTestApp, freePort, seedConversation } from './helpers.js';
 
@@ -195,7 +195,10 @@ describe("the runner's request tools", () => {
     const { value } = await call('request_fork', { title: 'A', brief: 'Do A.' });
     requests.decide(value.requestId, { decision: 'approve' });
     const handled = runs.pendingInput(mainForkId, lease.leaseId).at(-1)!.id;
+    // Approved mid-turn, the new fork starts when the turn ends, as the daemon does it.
+    runDeferredOnTurnEnd(context.bus, requests);
     runs.finishTurn(mainForkId, lease.leaseId, handled);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     store.submit(store.fork(mainForkId).explorationId, mainForkId, 'Next');
     const response = await context.request(`/api/runner/forks/${mainForkId}/input`, {
       method: 'POST',

@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Database } from '../src/db/database.js';
 import { migrations } from '../src/db/schema.js';
 import {
@@ -1208,9 +1208,13 @@ describe('a fork under the asking fork, approved before that turn answers', () =
     return { ...context, lease, question: question! };
   };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  // The runner ends the turn, having answered the question.
+  const endTurn = (context: ReturnType<typeof midTurn>) =>
+    context.runs.finishTurn(context.mainForkId, context.lease.leaseId, context.question.id);
 
-  it('starts when the turn answers, after that answer', async () => {
-    const { store, runs, requests, mainForkId, lease, explorationId } = midTurn();
+  it('starts when the turn ends, after its answer', async () => {
+    const context = midTurn();
+    const { store, runs, requests, mainForkId, lease, explorationId } = context;
     const asked = requests.request(mainForkId, 'fork', forkAction());
     const approved = requests.decide(asked.requestId, { decision: 'approve' });
     expect(approved).toMatchObject({ status: 'approved', deferred: true });
@@ -1220,14 +1224,33 @@ describe('a fork under the asking fork, approved before that turn answers', () =
     expect(requests.takeOutcomes(mainForkId)).toBeNull();
     const answer = runs.answer(mainForkId, lease.leaseId, 'Here are the parts.');
     await settle();
+    // The answer alone doesn't end the turn.
+    expect(requests.get(asked.requestId).deferred).toBe(true);
+    endTurn(context);
+    await settle();
     expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
     expect(requests.get(asked.requestId)).toMatchObject({ deferred: false });
     expect(requests.get(asked.requestId).items[0]?.outcome).toBe('done');
     expect(requests.takeOutcomes(mainForkId)).toContain('done');
   });
 
-  it('starts an autonomous fork when the turn answers too, and says so to Claude', async () => {
-    const { store, runs, requests, mainForkId, lease } = midTurn();
+  it('starts after the last part of an answer posted in parts', async () => {
+    const context = midTurn();
+    const { store, runs, requests, mainForkId, lease } = context;
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    requests.decide(asked.requestId, { decision: 'approve' });
+    runs.answer(mainForkId, lease.leaseId, 'Part one of the plan.');
+    await settle();
+    expect(store.snapshot(store.fork(mainForkId).explorationId).forks).toHaveLength(1);
+    const last = runs.answer(mainForkId, lease.leaseId, 'Part two of the plan.');
+    endTurn(context);
+    await settle();
+    expect(store.fork(asked.forkId!).baseMessageId).toBe(last.id);
+  });
+
+  it('starts an autonomous fork when the turn ends too, and says so to Claude', async () => {
+    const context = midTurn();
+    const { store, runs, requests, mainForkId, lease } = context;
     store.setForkAutonomous(mainForkId, ['forks']);
     const asked = requests.request(mainForkId, 'fork', forkAction());
     expect(asked).toMatchObject({ status: 'starts when this turn ends' });
@@ -1237,6 +1260,7 @@ describe('a fork under the asking fork, approved before that turn answers', () =
       deferred: true,
     });
     const answer = runs.answer(mainForkId, lease.leaseId, 'Started a fork.');
+    endTurn(context);
     await settle();
     expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
     // The outcome reaches Claude at its next turn.
@@ -1269,7 +1293,8 @@ describe('a fork under the asking fork, approved before that turn answers', () =
   });
 
   it('runs the items of the card on the new fork after it, and holds other cards on it', async () => {
-    const { store, runs, requests, mainForkId, lease, explorationId } = midTurn();
+    const context = midTurn();
+    const { store, runs, requests, mainForkId, lease, explorationId } = context;
     store.addBoardColumn(explorationId, 'Garden');
     const asked = requests.request(mainForkId, 'fork', forkAction());
     requests.request(mainForkId, 'fork', {
@@ -1288,6 +1313,7 @@ describe('a fork under the asking fork, approved before that turn answers', () =
       /starts when the turn that asked for it ends/,
     );
     runs.answer(mainForkId, lease.leaseId, 'Done asking.');
+    endTurn(context);
     await settle();
     expect(requests.get(asked.requestId).items.map((item) => item.outcome)).toEqual([
       'done',
@@ -1300,8 +1326,9 @@ describe('a fork under the asking fork, approved before that turn answers', () =
     );
   });
 
-  it('never waits for a fork under another fork, at a set message, or once the turn answered', () => {
-    const { store, runs, requests, mainForkId, lease, answer } = midTurn();
+  it('never waits for a fork under another fork, at a set message, or once the turn ended', () => {
+    const context = midTurn();
+    const { store, runs, requests, mainForkId, lease, answer } = context;
     const side = store.forkAtAnswer(answer.id);
     store.addRunnerAnswer(side.id, 'Side answer.');
     const other = requests.request(mainForkId, 'fork', forkAction({ parentForkId: side.id }));
@@ -1310,8 +1337,45 @@ describe('a fork under the asking fork, approved before that turn answers', () =
     const set = requests.request(mainForkId, 'fork', forkAction({ baseMessageId: answer.id }));
     expect(requests.decide(set.requestId, { decision: 'approve' }).deferred).toBe(false);
     runs.answer(mainForkId, lease.leaseId, 'Answered.');
+    endTurn(context);
     const after = requests.request(mainForkId, 'fork', forkAction());
     expect(requests.decide(after.requestId, { decision: 'approve' }).deferred).toBe(false);
+  });
+
+  it('undoes a card that fails half way, says so on it, and goes on with the others', async () => {
+    const context = midTurn();
+    const { store, runs, requests, mainForkId, lease, explorationId } = context;
+    store.addBoardColumn(explorationId, 'Garden');
+    const broken = requests.request(mainForkId, 'fork', forkAction({ title: 'Broken' }));
+    requests.request(mainForkId, 'fork', {
+      kind: 'board',
+      input: { action: 'move_fork', forkId: broken.forkId!, column: 'Garden' },
+    });
+    requests.decide(broken.requestId, { decision: 'approve' });
+    store.addRunnerAnswer(mainForkId, 'Asked.');
+    const fine = requests.request(mainForkId, 'fork', forkAction({ title: 'Fine' }));
+    requests.decide(fine.requestId, { decision: 'approve' });
+    // The board move throws something unexpected, after the fork was made.
+    const arrange = store.arrangeBoard.bind(store);
+    store.arrangeBoard = () => {
+      throw new Error('disk full');
+    };
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      runs.answer(mainForkId, lease.leaseId, 'Answered.');
+      endTurn(context);
+      await settle();
+    } finally {
+      store.arrangeBoard = arrange;
+      logged.mockRestore();
+    }
+    const card = requests.get(broken.requestId);
+    expect(card.deferred).toBe(false);
+    expect(card.items.map((item) => item.outcome)).toEqual(['failed', 'failed']);
+    expect(card.items[0]?.detail).toContain('disk full');
+    // Nothing of it stayed: the fork made before the failure is undone.
+    expect(store.snapshot(explorationId).forks.map((fork) => fork.id)).not.toContain(broken.forkId);
+    expect(store.fork(fine.forkId!).summary).toBe('Fine');
   });
 
   it('waits for a terminal turn the same way, until its answer is saved', async () => {

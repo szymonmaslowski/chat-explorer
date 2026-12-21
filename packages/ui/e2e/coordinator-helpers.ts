@@ -45,3 +45,27 @@ export function fakeRunner(request: APIRequestContext) {
     ).json();
   return { call, tool };
 }
+
+// The fake runner answers its turn and ends it, as a real one does: the turn's question counts as
+// handled once the turn ends, not when the answer appears.
+export async function answerAndEndTurn(
+  request: APIRequestContext,
+  runner: ReturnType<typeof fakeRunner>,
+  turn: { explorationId: string; forkId: string; leaseId: string; content: string },
+) {
+  await runner.call(`forks/${turn.forkId}/answer`, {
+    leaseId: turn.leaseId,
+    content: turn.content,
+  });
+  const snapshot = await (await request.get(`/api/explorations/${turn.explorationId}`)).json();
+  const question = snapshot.messages
+    .filter(
+      (message: { forkId: string; role: string }) =>
+        message.forkId === turn.forkId && message.role === 'user',
+    )
+    .at(-1);
+  await runner.call(`forks/${turn.forkId}/turn/finish`, {
+    leaseId: turn.leaseId,
+    upToMessageId: question.id,
+  });
+}
