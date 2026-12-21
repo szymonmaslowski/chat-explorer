@@ -42,7 +42,7 @@ test('fork ids, pasted addresses and paths in an answer become chips with no dom
   request,
 }) => {
   const { explorationId, forkId, noteId } = await chatWithReferences(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const answer = page.locator('.message.assistant .content');
   const chips = answer.locator('a.ref-chip');
   await expect(chips).toHaveCount(4);
@@ -86,7 +86,7 @@ test('a comment on text after a chip keeps its place, and the comment shows chip
   request,
 }) => {
   const { explorationId, forkId } = await chatWithReferences(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const answer = page.locator('.message.assistant .content');
   await expect(answer.locator('a.ref-chip')).toHaveCount(4);
 
@@ -128,14 +128,14 @@ test('a comment on text after a chip keeps its place, and the comment shows chip
 test('the same chip works from another address of the app', async ({ page, request, baseURL }) => {
   const { explorationId } = await chatWithReferences(request);
   const other = baseURL!.replace('127.0.0.1', 'localhost');
-  await page.goto(`${other}/e/${explorationId}?view=thread`);
+  await page.goto(`${other}/e/${explorationId}`);
   await page.locator('.message.assistant .content a.ref-chip').nth(1).click();
   await expect(page).toHaveURL(`${other}/e/${explorationId}`);
 });
 
 test('a comment on text that holds a chip quotes the id as written', async ({ page, request }) => {
   const { explorationId, forkId } = await chatWithReferences(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await expect(page.locator('.message.assistant .content a.ref-chip')).toHaveCount(4);
 
   // From "The fork" through the chip to "is", as a reader dragging over it would.
@@ -166,7 +166,7 @@ test('a comment on a link with the author’s own words quotes those words, not 
   request,
 }) => {
   const { explorationId } = await chatWithReferences(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const worded = page.locator('.message.assistant .content a.ref-worded');
   await expect(worded).toHaveCount(1);
 
@@ -216,7 +216,7 @@ test.describe('on a phone', () => {
     );
     await detachFakeSession(request);
 
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     const chips = page.locator('.message.assistant .content a.ref-chip');
     await expect(chips).toHaveCount(3);
     // A link with words has the id and the title after them; the tooltip holds the whole title.

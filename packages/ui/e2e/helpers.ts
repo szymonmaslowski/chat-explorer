@@ -68,7 +68,7 @@ export async function openSeededExploration(page: Page) {
     await page.request.get('/api/explorations')
   ).json();
   const seeded = explorations.find((exploration) => exploration.title === 'Caching API responses')!;
-  await page.goto(`/e/${seeded.id}?view=thread`);
+  await page.goto(`/e/${seeded.id}`);
   await expect(page.locator('.message').first()).toBeVisible();
   return seeded.id;
 }
@@ -195,7 +195,7 @@ export async function forkMenu(page: Page) {
   return menu;
 }
 
-// A fork's page opens on its Brief the first time; this switches it to the conversation.
+// From a fork's Brief, the toggle goes to its conversation.
 export async function showThread(page: Page) {
   await page
     .locator('.exploration-header')

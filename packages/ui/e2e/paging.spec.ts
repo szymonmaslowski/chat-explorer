@@ -38,7 +38,7 @@ test('opens a long fork on its newest messages and loads older ones above, keepi
   request,
 }) => {
   const { explorationId } = await longChat(request, 60);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await expect(page.getByText('Answer 60.')).toBeVisible();
   expect(await shownCount(page)).toBeLessThanOrEqual(80);
   await expect(page.getByText('Answer 1.', { exact: true })).toHaveCount(0);
@@ -97,7 +97,7 @@ test('a link inside the app to an old message settles just below the header', as
     `See [the old answer](/e/${explorationId}#m-${oldAnswer.id}).`,
   );
   await detachFakeSession(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await page.getByRole('link', { name: 'the old answer' }).click();
   const target = page.locator(`#m-${oldAnswer.id}`);
   await expect(target).toBeInViewport();
@@ -117,7 +117,7 @@ test('a link inside the app to an old message settles just below the header', as
 
 test('stays at the end of a long fork when a sent message arrives', async ({ page, request }) => {
   const { explorationId } = await longChat(request, 30);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await expect(page.getByText('Answer 30.')).toBeVisible();
   await page.mouse.wheel(0, 100);
   await page.getByPlaceholder('Reply to Claude').fill('Question 31');

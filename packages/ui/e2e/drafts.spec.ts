@@ -18,7 +18,7 @@ test('keeps the reply box, its fork tick and its files through a reload', async 
   page,
   request,
 }) => {
-  await page.goto(`/e/${await answeredChat(request)}?view=thread`);
+  await page.goto(`/e/${await answeredChat(request)}`);
   const reply = page.getByPlaceholder('Reply to Claude');
   await page.locator('.reply-bar input[type=file]').setInputFiles({
     name: 'notes.md',
@@ -49,9 +49,9 @@ test('empties the reply box on another page once one page submits it', async ({
   request,
 }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const other = await (await browser.newContext()).newPage();
-  await other.goto(`/e/${explorationId}?view=thread`);
+  await other.goto(`/e/${explorationId}`);
   const otherReply = other.getByPlaceholder('Reply to Claude');
   await otherReply.fill('Typed on the laptop');
   await other.locator('.reply-bar input[type=file]').setInputFiles({
@@ -80,7 +80,7 @@ test('reopens an unsaved new comment in its editor, and Cancel deletes it', asyn
   page,
   request,
 }) => {
-  await page.goto(`/e/${await answeredChat(request)}?view=thread`);
+  await page.goto(`/e/${await answeredChat(request)}`);
   await selectAnswer(page);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   const created = saved(page, '/comments');
@@ -103,7 +103,7 @@ test('shows a saved comment once after its quoted text was clicked while it was 
   page,
   request,
 }) => {
-  await page.goto(`/e/${await answeredChat(request)}?view=thread`);
+  await page.goto(`/e/${await answeredChat(request)}`);
   await selectAnswer(page);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   const created = saved(page, '/comments');
@@ -119,7 +119,7 @@ test('keeps an edit of a saved comment apart from its saved text until Save', as
   page,
   request,
 }) => {
-  await page.goto(`/e/${await answeredChat(request)}?view=thread`);
+  await page.goto(`/e/${await answeredChat(request)}`);
   await selectAnswer(page);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await page.getByPlaceholder('Your comment').fill('First version');
@@ -166,7 +166,7 @@ test('links to a comment being edited from the reply bar', async ({ page, reques
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, paragraphs.join('\n\n'));
   await detachFakeSession(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await page.locator('.message.assistant .content p').nth(9).scrollIntoViewIfNeeded();
   await selectAnswer(page, 9);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
@@ -195,7 +195,7 @@ test('expands a long comment to read it whole, and offers nothing to expand on a
   request,
 }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const longComment = Array.from({ length: 12 }, (_, index) => `Line ${index + 1}`).join('\n');
   await selectAnswer(page);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
@@ -238,7 +238,7 @@ for (const width of [1280, 400]) {
   }) => {
     await page.setViewportSize({ width, height: 800 });
     const explorationId = await answeredChat(request);
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     const longComment = Array.from({ length: 80 }, (_, index) => `Line ${index + 1}`).join('\n');
     await selectAnswer(page);
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
@@ -277,7 +277,7 @@ test('saves the reply box text as a general comment, sent with the next Submit',
   request,
 }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const reply = page.getByPlaceholder('Reply to Claude');
   const saveAsComment = page.getByRole('button', { name: 'Save as comment' });
   await expect(saveAsComment).toBeDisabled();
@@ -335,7 +335,7 @@ test('shows and hides every draft in the text from the menu above the reply box'
       },
     });
   }
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const cards = page.locator('.opened-comments .comment-card');
   await expect(page.locator('.comment-outlines path')).toHaveCount(2);
   await expect(cards).toHaveCount(0);
@@ -377,7 +377,7 @@ test('displays only the drafts, one under another, until the text is shown again
       },
     });
   }
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await expect(page.locator('.comment-outlines path')).toHaveCount(2);
   const cards = page.locator('.opened-comments .comment-card');
   const middle = page.getByText('Middle paragraph here.');
@@ -423,7 +423,7 @@ test('offers only Display all when every draft is general', async ({ page, reque
       body: 'About the whole answer',
     },
   });
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
 
   await page.getByRole('button', { name: 'Drafts' }).click();
   await expect(page.getByRole('menuitem')).toHaveText(['Display all']);
@@ -470,7 +470,7 @@ test('leaves sent comments out of the drafts-only view, even when opened', async
   await detachFakeSession(request);
   await comment('Bravo', 'Draft about Bravo');
 
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await clickQuotedText(page, 'Alpha');
   const cards = page.locator('.comment-card');
   await expect(cards.filter({ hasText: 'Sent about Alpha' })).toBeVisible();
@@ -509,7 +509,7 @@ test('opens every comment on the clicked text after its own quote', async ({ pag
       },
     });
   }
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await clickQuotedText(page, 'Middle sentence');
 
   const order = await page.evaluate(() => {
@@ -546,7 +546,7 @@ test('submits only the selected drafts, and selects the left-out one again after
       },
     });
   }
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const kept = page.locator('.comment-card', { hasText: 'Keep this' });
   const include = kept.getByRole('checkbox', { name: 'Include in Submit' });
   await expect(include).toBeChecked();
@@ -590,7 +590,7 @@ test('reviews the drafts with the message before sending, and lets them be left 
       },
     });
   }
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const reply = page.getByPlaceholder('Reply to Claude');
   await reply.fill('A general message');
 
@@ -643,7 +643,7 @@ test('reviews drafts sent alone, and sends a message with no drafts at once', as
   const explorationId = await answeredChat(request);
   const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
   const message = snapshot.messages.at(-1);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await page.getByPlaceholder('Reply to Claude').fill('Just a message');
   await page.getByRole('button', { name: 'Submit' }).click();
   await expect(page.getByRole('region', { name: 'Review before sending' })).toHaveCount(0);
@@ -694,7 +694,7 @@ test('leaves a sent comment in place when clicked, so its text can be selected',
   await deliverAndAnswer(request, explorationId, 'Speed.');
   await detachFakeSession(request);
 
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const sent = page.locator('.message-comments .comment-card.submitted', {
     hasText: 'What is it used for?',
   });

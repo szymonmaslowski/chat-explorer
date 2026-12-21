@@ -45,7 +45,7 @@ test('keeps card edits made offline across a reload, and sends them when back on
   browser,
 }) => {
   const { explorationId, mainForkId } = await chatWithCard(request);
-  const path = `/e/${explorationId}/f/${mainForkId}?view=thread`;
+  const path = `/e/${explorationId}/f/${mainForkId}`;
   await openKeptOffline(page, path);
 
   await context.setOffline(true);
@@ -89,7 +89,7 @@ test('holds Approve and Reject while offline, and gives them back online', async
   request,
 }) => {
   const { explorationId, mainForkId } = await chatWithCard(request);
-  await openKeptOffline(page, `/e/${explorationId}/f/${mainForkId}?view=thread`);
+  await openKeptOffline(page, `/e/${explorationId}/f/${mainForkId}`);
   const card = page.locator('.request-card.waiting');
   const approve = card.getByRole('button', { name: 'Approve 1' });
   await expect(approve).toBeEnabled();

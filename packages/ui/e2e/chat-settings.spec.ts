@@ -113,7 +113,7 @@ test('opens a chat on the page its settings name, and shows the fork model there
   await settings.getByLabel('Default page').selectOption('notes');
   await page.getByRole('button', { name: 'Chat settings' }).click();
   await expect(page).toHaveURL(`/e/${explorationId}`);
-  await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
+  await expect(page.locator('.reply-bar')).toBeVisible();
 
   await page.getByRole('link', { name: 'Chats' }).click();
   await expect(page).toHaveURL('/');

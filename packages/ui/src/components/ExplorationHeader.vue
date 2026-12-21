@@ -3,6 +3,7 @@ import type { Fork } from '@shared/types';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api';
+import { useCopied } from '../composables/useCopied';
 import { useLayout, type LayoutPage } from '../composables/useLayout';
 import { useMenu } from '../composables/useMenu';
 import { forkLineage, forkTitle } from '../lib/conversation';
@@ -11,7 +12,6 @@ import { awaitsAnswer } from '../lib/read-state';
 import { vTitleWhenClipped } from '../lib/title-when-clipped';
 import type { ExplorationState } from '../stores/exploration';
 import ConfirmButton from './ConfirmButton.vue';
-import CopyableId from './CopyableId.vue';
 import MediaIcon from './MediaIcon.vue';
 import OutboxFailures from './OutboxFailures.vue';
 import SessionStatusBar from './SessionStatusBar.vue';
@@ -20,8 +20,7 @@ import { notOffline, offline } from '../lib/online';
 
 // With a fork, the title is the fork's, under the path to it: the chat, then the forks above it.
 // Beside the main column, as `side`, the status and theme stay with the main column's header.
-// On a fork's page, `view` is the part shown, which the Brief | Thread switch changes; the fork's own
-// actions belong to the Thread.
+// On a fork's page, `view` is the part shown, which the Brief toggle changes.
 const props = defineProps<{
   state: ExplorationState;
   page: Exclude<LayoutPage, 'chats'>;
@@ -53,7 +52,6 @@ const toggleLabel = computed(() =>
 );
 const toggleView = () =>
   router.replace({ path: route.path, query: { ...route.query, view: otherView.value } });
-const showActions = computed(() => props.fork && props.view !== 'brief');
 const onSettings = computed(() => props.page === 'settings');
 const pageUrl = computed(() => {
   const chat = `/e/${props.state.explorationId}`;
@@ -77,12 +75,13 @@ const runnerFork = computed(() => {
   };
 });
 
-// The fork's ID and its own actions share the row under its name. In a narrow column the actions
-// sit in one menu, so the row stays one line; a wide one has room for them as buttons. The
-// `actions` slot gets `inMenu` to draw its items for either place, and `close`, for items that
-// should shut the menu once picked. The `pinned-actions` slot stays outside the menu, to its left,
-// for an action used too often to sit a tap deeper. Focus goes to the first item on opening and
-// back to the button on closing, so the menu works from the keyboard.
+// The header is one row: the name, with the path to it, on the left, and the fork's buttons on the
+// right. From the right: the fork's actions, then the Brief toggle, then the `pinned-actions` slot
+// (scrolling to the bottom), which belongs to the Thread. In a narrow column the actions, copying
+// the fork's ID included, sit in one menu; a wide one has room for them as buttons. The `actions`
+// slot gets `inMenu` to draw its items for either place, and `close`, for items that should shut
+// the menu once picked. Focus goes to the first item on opening and back to the button on closing,
+// so the menu works from the keyboard.
 const {
   open: actionsOpen,
   close: closeActions,
@@ -90,6 +89,9 @@ const {
   moveFocus,
   closeOnFocusOut: closeActionsOnFocusOut,
 } = useMenu('actionsRoot', 'actionsButton', 'actionsMenu');
+
+const { copied, copy } = useCopied();
+const copyIdLabel = computed(() => (copied.value ? 'Copied' : `Copy ID ${props.fork?.id ?? ''}`));
 
 const narrowBelowPx = 600;
 const headerElement = ref<HTMLElement | null>(null);
@@ -156,30 +158,37 @@ const forksBetween = computed(() =>
       </div>
     </div>
     <template v-if="state.exploration">
-      <p v-if="fork" class="fork-path">
-        <RouterLink v-if="fork.parentForkId" :to="`/e/${state.explorationId}`">
-          {{ chatTitle }}
-        </RouterLink>
-        <span v-else>{{ chatTitle }}</span>
-        /
-        <template v-for="ancestor in forksBetween" :key="ancestor.id">
-          <RouterLink :to="`/e/${state.explorationId}/f/${ancestor.id}`">
-            {{ forkTitle(ancestor) }}
-          </RouterLink>
-          /
-        </template>
-      </p>
       <div class="title-row">
-        <div class="title-group">
-          <h1 v-title-when-clipped class="title" :class="{ 'fork-title': fork }">
-            {{ fork ? forkTitle(fork) : chatTitle }}
-          </h1>
-          <slot name="title-badge" />
+        <div class="title-column">
+          <p v-if="fork" class="fork-path">
+            <RouterLink
+              v-if="fork.parentForkId"
+              :to="`/e/${state.explorationId}`"
+              :title="chatTitle"
+            >
+              {{ chatTitle }}
+            </RouterLink>
+            <span v-else :title="chatTitle">{{ chatTitle }}</span>
+            <span class="separator">/</span>
+            <template v-for="ancestor in forksBetween" :key="ancestor.id">
+              <RouterLink
+                :to="`/e/${state.explorationId}/f/${ancestor.id}`"
+                :title="forkTitle(ancestor)"
+              >
+                {{ forkTitle(ancestor) }}
+              </RouterLink>
+              <span class="separator">/</span>
+            </template>
+          </p>
+          <div class="title-group">
+            <h1 v-title-when-clipped class="title" :class="{ 'fork-title': fork }">
+              {{ fork ? forkTitle(fork) : chatTitle }}
+            </h1>
+            <slot name="title-badge" />
+          </div>
         </div>
-      </div>
-      <div v-if="fork" class="id-row">
-        <CopyableId class="fork-id" label="ID" :id="fork.id" />
-        <div class="title-actions">
+        <div v-if="fork" class="title-actions">
+          <slot v-if="view !== 'brief'" name="pinned-actions" />
           <button
             v-if="view"
             type="button"
@@ -190,41 +199,62 @@ const forksBetween = computed(() =>
           >
             <MediaIcon :name="otherView" />
           </button>
-          <template v-if="showActions">
-            <slot name="pinned-actions" />
-            <slot v-if="!actionsInMenu" name="actions" :close="() => {}" :in-menu="false" />
+          <template v-if="!actionsInMenu">
+            <button
+              type="button"
+              class="icon-button copy-id"
+              :aria-label="copyIdLabel"
+              :title="copyIdLabel"
+              @click="copy({ plain: fork.id })"
+            >
+              <MediaIcon :name="copied ? 'check' : 'copy'" />
+            </button>
+            <slot name="actions" :close="() => {}" :in-menu="false" />
+          </template>
+          <div
+            v-else
+            ref="actionsRoot"
+            class="fork-actions"
+            @keydown.escape="closeActionsOnEscape"
+            @focusout="closeActionsOnFocusOut"
+          >
+            <button
+              ref="actionsButton"
+              type="button"
+              class="icon-button"
+              aria-haspopup="menu"
+              :aria-expanded="actionsOpen"
+              aria-label="Fork actions"
+              title="Fork actions"
+              @click="actionsOpen = !actionsOpen"
+            >
+              <MediaIcon name="more" />
+            </button>
             <div
-              v-else
-              ref="actionsRoot"
-              class="fork-actions"
-              @keydown.escape="closeActionsOnEscape"
-              @focusout="closeActionsOnFocusOut"
+              v-if="actionsOpen"
+              ref="actionsMenu"
+              class="drop-down-menu"
+              role="menu"
+              aria-label="Fork actions"
+              @keydown.down.prevent="moveFocus(1)"
+              @keydown.up.prevent="moveFocus(-1)"
             >
               <button
-                ref="actionsButton"
                 type="button"
-                class="icon-button"
-                aria-haspopup="menu"
-                :aria-expanded="actionsOpen"
-                aria-label="Fork actions"
-                title="Fork actions"
-                @click="actionsOpen = !actionsOpen"
+                role="menuitem"
+                class="fork-id"
+                :title="copied ? 'Copied' : 'Copy the fork ID'"
+                @click="copy({ plain: fork.id })"
               >
-                <MediaIcon name="more" />
+                <MediaIcon :name="copied ? 'check' : 'copy'" />
+                <span>
+                  {{ copied ? 'Copied' : 'Copy ID' }}
+                  <code>{{ fork.id }}</code>
+                </span>
               </button>
-              <div
-                v-if="actionsOpen"
-                ref="actionsMenu"
-                class="drop-down-menu"
-                role="menu"
-                aria-label="Fork actions"
-                @keydown.down.prevent="moveFocus(1)"
-                @keydown.up.prevent="moveFocus(-1)"
-              >
-                <slot name="actions" :close="closeActions" :in-menu="true" />
-              </div>
+              <slot name="actions" :close="closeActions" :in-menu="true" />
             </div>
-          </template>
+          </div>
         </div>
       </div>
     </template>
@@ -309,13 +339,29 @@ const forksBetween = computed(() =>
 }
 
 .fork-path {
-  margin: 0.2rem 0 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  min-width: 0;
+  margin: 0 0 0.1rem;
   font-size: 0.75rem;
   color: var(--text-muted);
 }
 
-.fork-path a {
+/* The chat and the forks above are cut short, so only the fork shown has its whole name; the
+   full name shows on hover. */
+.fork-path a,
+.fork-path span:not(.separator) {
+  min-width: 0;
+  max-width: 10rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: inherit;
+}
+
+.separator {
+  flex: none;
 }
 
 .title-actions {
@@ -325,36 +371,21 @@ const forksBetween = computed(() =>
   gap: 0.4rem;
 }
 
-/* The ID sits right under the name, with the fork's actions at the other end of its row. */
-.id-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  margin-top: 0.1rem;
-  min-height: 1.5rem;
-}
-
-.id-row .fork-id {
+/* The name and the path to it form the left column, the fork's buttons the right one. */
+.title-column {
+  flex: 1;
   min-width: 0;
-  font-size: 0.7rem;
-}
-
-.id-row .fork-id :deep(.icon-button) {
-  width: 1.5rem;
-  height: 1.5rem;
-  min-width: 0;
-  padding: 0;
-}
-
-.id-row .fork-id :deep(.icon-button svg) {
-  width: 0.85rem;
-  height: 0.85rem;
 }
 
 .fork-actions {
   position: relative;
   flex: none;
+}
+
+.drop-down-menu .fork-id code {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
 .title-row {

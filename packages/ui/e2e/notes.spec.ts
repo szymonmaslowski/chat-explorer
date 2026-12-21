@@ -28,7 +28,7 @@ const topics = (page: Page) => page.locator('.note .topic');
 
 test('adds, edits and deletes notes, starting the General group', async ({ page, request }) => {
   const explorationId = await newChat(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await page.getByRole('link', { name: 'Notes' }).click();
   await expect(page).toHaveURL(`/e/${explorationId}/notes`);
   await expect(page.getByText('No notes yet.')).toBeVisible();
@@ -279,7 +279,7 @@ test('turns a note comment into a note on Submit', async ({ page, request }) => 
   await request.post(`/api/explorations/${explorationId}/note-groups`, {
     data: { name: 'Backlog' },
   });
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await selectAnswer(page);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await chooseCommentType(page.locator('.comment-editor'), 'Note');
@@ -312,7 +312,7 @@ test('makes the new group a note comment asks for only on Submit', async ({ page
     (await (await request.get(`/api/explorations/${explorationId}`)).json()).noteGroups.map(
       (group: { name: string }) => group.name,
     );
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await selectAnswer(page);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await chooseCommentType(page.locator('.comment-editor'), 'Note');
@@ -365,7 +365,7 @@ test('shows the topic Claude writes, and deletes a note once its request is appr
   await expect(topics(page)).toHaveText(['Bread', 'Old idea', 'Keeper']);
   await expect(page.locator('.deletion-notice')).toHaveCount(0);
 
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const card = page.locator('.request-card.waiting');
   await expect(card).toContainText('Delete note "Old idea"');
   await card.getByRole('button', { name: 'Approve 1' }).click();
@@ -489,8 +489,8 @@ test('starts a fork about a note from the note', { tag: '@speech' }, async ({ pa
   await expect(item.getByRole('button', { name: 'Listen' })).toBeVisible();
   await expect(item).toHaveClass(/selected/);
   await item.getByRole('button', { name: 'Create fork' }).click();
-  await expect(page).toHaveURL(new RegExp(`/e/${explorationId}/f/fork_[a-z0-9]+\\?view=thread$`));
-  const forkId = new URL(page.url()).pathname.split('/').at(-1);
+  await expect(page).toHaveURL(new RegExp(`/e/${explorationId}/f/fork_[a-z0-9]+$`));
+  const forkId = page.url().split('/').at(-1);
   await expect(page.locator('.queued-submission')).toContainText('Queued');
   await expect(page.locator('.queued-submission')).not.toContainText('as a new fork');
 
@@ -708,7 +708,7 @@ test('a note draft shows its group, and the group can change while editing', asy
   for (const name of ['Facts', 'Backlog']) {
     await request.post(`/api/explorations/${explorationId}/note-groups`, { data: { name } });
   }
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await selectAnswer(page);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await chooseCommentType(page.locator('.comment-editor'), 'Note');

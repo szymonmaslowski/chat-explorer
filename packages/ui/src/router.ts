@@ -9,16 +9,12 @@ import ForkMap from './views/ForkMap.vue';
 import ForkView from './views/ForkView.vue';
 import NotesView from './views/NotesView.vue';
 import SettingsView from './views/SettingsView.vue';
-import { forkPageView, pointsIntoThread, rememberedView } from './lib/fork-page-view';
+import { forkPageView } from './lib/fork-page-view';
 
 // A fork's Thread opens at its end, whether the page opens on it or switches to it from the Brief;
 // the Brief opens at the top.
 const showsThread = (route: RouteLocationNormalized) =>
-  Boolean(route.meta.opensAtEnd) &&
-  forkPageView(route.query, pointsIntoThread(route.hash), rememberedView(route.path)) === 'thread';
-// What the page showed before a navigation, noted before it starts: once it has, the page has
-// already remembered the part it switches to.
-let leftThread = false;
+  Boolean(route.meta.opensAtEnd) && forkPageView(route.query) === 'thread';
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -53,7 +49,7 @@ export const router = createRouter({
     // Views scroll to `#m-`, `#c-` and `#n-` targets themselves once the content has rendered.
     if (to.hash) return false;
     const toThread = showsThread(to);
-    if (to.path === from.path && !(toThread && !leftThread)) return false;
+    if (to.path === from.path && !(toThread && !showsThread(from))) return false;
     if (!toThread) return { top: 0 };
     await whenActiveExplorationLoaded();
     await whenWindowReady();
@@ -64,10 +60,6 @@ export const router = createRouter({
     holdScroll(target);
     return { top: target() };
   },
-});
-
-router.beforeEach((_to, from) => {
-  leftThread = showsThread(from);
 });
 
 // Links from before chat, fork and note ids had prefixes, in notes, messages and bookmarks, open

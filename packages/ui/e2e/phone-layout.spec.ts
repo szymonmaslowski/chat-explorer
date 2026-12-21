@@ -71,15 +71,18 @@ test('keeps a fork header short, with every action in one menu', async ({
     data: { forkId: fork.id, messageId: answer.id, quote: 'answer', startOffset: 4, endOffset: 10 },
   });
 
-  await page.goto(`/e/${explorationId}/f/${fork.id}?view=thread`);
+  await page.goto(`/e/${explorationId}/f/${fork.id}`);
   const header = page.locator('.exploration-header');
   await expect(header.locator('.title')).toHaveText(longTitle);
-  // The name has its row to itself, and wraps to two lines at most, whatever the font's width.
-  // The ID and the fork's buttons share the row under it.
+  // Before the menu, four buttons sat beside the name and its ID took a row of its own. Now the
+  // name has the row's whole width but the menu button and scrolling to the bottom, and wraps to
+  // two lines at most, whatever the font's width.
   const titleRow = header.locator('.title-row');
   const rowBox = (await titleRow.boundingBox())!;
   const titleBox = (await header.locator('.title-group').boundingBox())!;
-  expect(titleBox.width).toBeGreaterThanOrEqual(rowBox.width - 1);
+  const buttonsBox = (await titleRow.locator('.title-actions').boundingBox())!;
+  const rowGap = await titleRow.evaluate((row) => parseFloat(getComputedStyle(row).columnGap));
+  expect(titleBox.width).toBeGreaterThanOrEqual(rowBox.width - buttonsBox.width - rowGap - 1);
   const lineHeight = await header
     .locator('.title')
     .evaluate((title) => parseFloat(getComputedStyle(title).lineHeight));
@@ -110,21 +113,24 @@ test('keeps a fork header short, with every action in one menu', async ({
       [scrollBox.x + 1, scrollBox.y + scrollBox.height / 2],
     ),
   ).toBe('Scroll to the bottom');
-  // The bookmarks badge by the name; the ID's copy button, the Brief toggle, scrolling to the
-  // bottom and the menu button on the row under it.
-  await expect(titleRow.getByRole('button')).toHaveCount(1);
-  const idRow = header.locator('.id-row');
-  await expect(idRow.locator('code')).toHaveText(fork.id);
-  await expect(idRow.getByRole('button')).toHaveCount(4);
-  await idRow.getByRole('button', { name: 'Copy ID' }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(fork.id);
+  // The bookmarks badge, scrolling to the bottom, the Brief toggle and the menu button.
+  await expect(titleRow.getByRole('button')).toHaveCount(4);
+  await expect(header.locator('code')).toHaveCount(0);
 
   await header.getByRole('button', { name: 'Fork actions' }).click();
   const menu = page.getByRole('menu', { name: 'Fork actions' });
-  await expect(menu.getByRole('menuitem')).toHaveText([/^Mark (un)?read\s*$/, /^Archive fork\s*$/]);
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    `Copy ID ${fork.id}`,
+    /^Mark (un)?read\s*$/,
+    /^Archive fork\s*$/,
+  ]);
   const menuBox = (await menu.boundingBox())!;
   expect(menuBox.x).toBeGreaterThanOrEqual(0);
   expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(360);
+
+  await menu.getByRole('menuitem', { name: /Copy ID/ }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(fork.id);
+  await expect(menu.getByRole('menuitem', { name: /Copied/ })).toBeVisible();
 
   // The bookmarks open from the badge by the name, not from the menu.
   await header.locator('.title-group').getByRole('button', { name: 'Bookmarks (1)' }).click();
@@ -162,7 +168,7 @@ test('marks the fork name with its bookmarks, an unread answer and archiving', a
   const fork = snapshot.forks.find((candidate) => candidate.summary === 'Icons fork')!;
   const answer = snapshot.messages.findLast((message) => message.forkId === fork.id)!;
 
-  await page.goto(`/e/${explorationId}/f/${fork.id}?view=thread`);
+  await page.goto(`/e/${explorationId}/f/${fork.id}`);
   const titleRow = page.locator('.exploration-header .title-row');
   const icons = titleRow.locator('.fork-title-icons');
   // No bookmarks: no bookmark icon. The new answer shows as the blue dot.
@@ -214,30 +220,22 @@ test('works the fork actions menu from the keyboard', async ({ page, request }) 
   ).json();
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, 'First answer.');
-  const [main] = (
-    (await (await request.get(`/api/explorations/${explorationId}`)).json()) as Snapshot
-  ).forks;
-  await request.post(`/api/explorations/${explorationId}/submit`, {
-    data: { forkId: main!.id, globalMessage: 'Keyboard fork', newFork: true },
-  });
-  await deliverAndAnswer(request, explorationId, 'The answer in the fork.');
   await detachFakeSession(request);
-  // Read, so the first item is Mark unread, which needs no confirming, and Archive comes after it.
+  // Read, so the item after Copy ID is Mark unread, which needs no confirming.
   const snapshot = (await (
     await request.get(`/api/explorations/${explorationId}`)
   ).json()) as Snapshot;
-  const fork = snapshot.forks.find((candidate) => candidate.summary === 'Keyboard fork')!;
-  const answers = snapshot.messages.filter((message) => message.role === 'assistant');
+  const answer = snapshot.messages.find((message) => message.role === 'assistant')!;
   await request.post(`/api/explorations/${explorationId}/read`, {
-    data: { messageIds: answers.map((answer) => answer.id) },
+    data: { messageIds: [answer.id] },
   });
-  await page.goto(`/e/${explorationId}/f/${fork.id}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const button = page.locator('.exploration-header').getByRole('button', { name: 'Fork actions' });
   const menu = page.getByRole('menu', { name: 'Fork actions' });
 
   await button.focus();
   await page.keyboard.press('Enter');
-  await expect(menu.getByRole('menuitem', { name: 'Mark unread' })).toBeFocused();
+  await expect(menu.getByRole('menuitem', { name: /Copy ID/ })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem').nth(1)).toBeFocused();
   await page.keyboard.press('ArrowUp');
@@ -249,6 +247,7 @@ test('works the fork actions menu from the keyboard', async ({ page, request }) 
 
   // A pick closes the menu and gives focus back to its button too.
   await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(menu).toHaveCount(0);
   await expect(button).toBeFocused();
@@ -289,7 +288,7 @@ test('fits the reply box to the screen with a long file name and drafts above it
       },
     });
   }
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const replyBar = page.locator('.reply-bar');
   const expectFits = async (parts: Locator[]) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -347,7 +346,7 @@ test('keeps Submit on the first line while the tools beside it wrap', async ({ p
   await detachFakeSession(request);
   // Narrower than the tools and Submit need on one line, as when read-aloud adds a button.
   await page.setViewportSize({ width: 280, height: 700 });
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const replyBar = page.locator('.reply-bar');
 
   const firstTool = (await replyBar.locator('.new-fork-toggle').boundingBox())!;
@@ -404,7 +403,7 @@ test('grows an expanded saved comment in place, under the menus', async ({ page,
   }
   // A short screen, as when a phone's keyboard is open.
   await page.setViewportSize({ width: 360, height: 520 });
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await page.getByRole('button', { name: 'Drafts' }).click();
   await page.getByRole('menuitem', { name: 'Show all drafts' }).click();
   const card = page.locator('.comment-card').first();
@@ -436,28 +435,25 @@ test('grows an expanded saved comment in place, under the menus', async ({ page,
 test.describe('in a wide column', () => {
   test.use({ viewport: { width: 1100, height: 700 }, hasTouch: false });
 
-  test('keeps the fork actions beside its ID, and folds them into a menu when narrow', async ({
-    page,
-    request,
-  }) => {
+  test('keeps the fork actions and copying its ID beside its name', async ({ page, request }) => {
     const { explorationId } = await (
       await request.post('/api/explorations', { data: { message: 'Start' } })
     ).json();
     await attachFakeSession(request, explorationId);
     await deliverAndAnswer(request, explorationId, 'First answer.');
     await detachFakeSession(request);
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     const header = page.locator('.exploration-header');
     await expect(header.getByRole('button', { name: 'Scroll to the bottom' })).toBeVisible();
     await expect(header.getByRole('button', { name: /^Mark (un)?read$/ })).toBeVisible();
-    await expect(header.locator('.fork-id code')).toHaveText(/^fork_/);
+    await expect(header.getByRole('button', { name: /^Copy ID fork_/ })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Fork actions' })).toHaveCount(0);
 
     // Narrowed to a phone's width, the same page folds them into the menu.
     await page.setViewportSize({ width: 360, height: 700 });
     await expect(header.getByRole('button', { name: 'Fork actions' })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Scroll to the bottom' })).toBeVisible();
-    await expect(header.locator('.fork-id code')).toHaveText(/^fork_/);
+    await expect(header.getByRole('button', { name: /^Copy ID fork_/ })).toHaveCount(0);
 
     // A menu left open while the column widens stays closed when it narrows again.
     await header.getByRole('button', { name: 'Fork actions' }).click();
@@ -493,7 +489,7 @@ test('shows the fork actions menu over the reply box on a short screen', async (
   const fork = snapshot.forks.find((candidate) => candidate.summary === 'A fork to archive')!;
   // About a phone with its keyboard up.
   await page.setViewportSize({ width: 360, height: 420 });
-  await page.goto(`/e/${explorationId}/f/${fork.id}?view=thread`);
+  await page.goto(`/e/${explorationId}/f/${fork.id}`);
   await page.locator('.exploration-header').getByRole('button', { name: 'Fork actions' }).click();
   const last = page.getByRole('menu', { name: 'Fork actions' }).getByRole('menuitem').last();
   await expect(last).toHaveText(/Archive fork/);
@@ -519,7 +515,7 @@ test('keeps the banner with the unsent count at the top of a long fork', async (
   );
   await deliverAndAnswer(request, explorationId, long);
   await detachFakeSession(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await expect(page.getByText('Line 40 of the answer.')).toBeAttached();
   const banners = page.locator('.banners');
   const header = page.locator('.exploration-header');
@@ -585,7 +581,7 @@ test.describe('on a phone that fits the page to its widest line', () => {
     );
     await detachFakeSession(request);
 
-    await page.goto(`/e/${explorationId}/f/${forkId}?view=thread`);
+    await page.goto(`/e/${explorationId}/f/${forkId}`);
     const label = page.locator('.message.assistant a.ref-worded .ref-label');
     await expect(label).toContainText('Token use of new forks');
     const layout = await page.evaluate(() => ({
@@ -615,7 +611,7 @@ test('keeps the reply box above the gesture bar by its maximum inset, which neve
   ).json();
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, 'First answer.');
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const dock = page.locator('.dock');
   await expect(dock).toBeVisible();
   // The inset is 0 while Chrome shows its bottom bar; only the maximum stays at the bar's height.
@@ -625,7 +621,7 @@ test('keeps the reply box above the gesture bar by its maximum inset, which neve
 });
 
 for (const width of [360, 390]) {
-  test(`keeps scrolling to the bottom out of the menu, left of it, at ${width} px`, async ({
+  test(`keeps scrolling to the bottom and the Brief toggle out of the menu, left of it, at ${width} px`, async ({
     page,
     request,
   }) => {
@@ -640,17 +636,23 @@ for (const width of [360, 390]) {
     await deliverAndAnswer(request, explorationId, answer);
     await detachFakeSession(request);
 
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     await expect(page.getByText('Paragraph 60.')).toBeAttached();
     const header = page.locator('.exploration-header');
     const scroll = header.getByRole('button', { name: 'Scroll to the bottom' });
+    const toggle = header.getByRole('button', { name: 'Show the Brief' });
     const menuButton = header.getByRole('button', { name: 'Fork actions' });
     const scrollBox = (await scroll.boundingBox())!;
+    const toggleBox = (await toggle.boundingBox())!;
     const menuBox = (await menuButton.boundingBox())!;
-    // Right beside the menu button, on its left and on its line.
-    expect(scrollBox.x + scrollBox.width).toBeLessThanOrEqual(menuBox.x);
-    expect(menuBox.x - (scrollBox.x + scrollBox.width)).toBeLessThan(12);
+    // From the right: the menu button, the Brief toggle, then scrolling to the bottom, side by side
+    // on one line.
+    expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(menuBox.x);
+    expect(menuBox.x - (toggleBox.x + toggleBox.width)).toBeLessThan(12);
+    expect(scrollBox.x + scrollBox.width).toBeLessThanOrEqual(toggleBox.x);
+    expect(toggleBox.x - (scrollBox.x + scrollBox.width)).toBeLessThan(12);
     expect(Math.abs(scrollBox.y - menuBox.y)).toBeLessThan(2);
+    expect(Math.abs(toggleBox.y - menuBox.y)).toBeLessThan(2);
     expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,

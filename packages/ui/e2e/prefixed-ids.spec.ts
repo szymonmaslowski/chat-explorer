@@ -13,8 +13,8 @@ test('opens a link with ids from before the prefixes under the new ids', async (
   const forkId: string = snapshot.forks[0].id;
   expect(forkId).toMatch(/^fork_/);
 
-  await page.goto(`/e/${withoutPrefix(explorationId)}/f/${withoutPrefix(forkId)}?view=thread`);
-  await expect(page).toHaveURL(`/e/${explorationId}/f/${forkId}?view=thread`);
+  await page.goto(`/e/${withoutPrefix(explorationId)}/f/${withoutPrefix(forkId)}`);
+  await expect(page).toHaveURL(`/e/${explorationId}/f/${forkId}`);
   await expect(page.locator('.conversation')).toContainText('Caching keeps');
 
   const group = await (

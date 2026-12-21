@@ -15,9 +15,9 @@ test('starts a new exploration', async ({ page }) => {
   await page.getByTitle('Model').selectOption('opus');
   await page.getByRole('button', { name: 'Start' }).click();
 
-  await expect(page).toHaveURL(/\/e\/chat_[a-z0-9]+\?view=thread$/);
+  await expect(page).toHaveURL(/\/e\/chat_[a-z0-9]+$/);
   await expect(page.locator('.queued-submission')).toContainText('Why is the sky blue?');
-  const explorationId = new URL(page.url()).pathname.split('/').at(-1);
+  const explorationId = page.url().split('/').at(-1);
   const snapshot = await (await page.request.get(`/api/explorations/${explorationId}`)).json();
   expect(snapshot.exploration.model).toBe('opus');
 });
@@ -106,7 +106,7 @@ test.describe('on a phone', () => {
       request,
       'Use Redis.\n\nKeep the cache keys short.\n\nExpire them after an hour.',
     );
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     await page.getByText('Keep the cache keys short.').tap();
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
 
@@ -144,7 +144,7 @@ test.describe('on a phone', () => {
       request,
       'Use Redis.\n\nKeep the cache keys short.\n\nExpire them after an hour.',
     );
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     const replyBox = page.getByPlaceholder('Reply to Claude');
     await expect(replyBox).toBeVisible();
 
@@ -169,7 +169,7 @@ test.describe('on a phone', () => {
   }) => {
     const paragraphs = Array.from({ length: 30 }, (_, index) => `Paragraph ${index + 1} here.`);
     const explorationId = await startAnsweredChat(request, paragraphs.join('\n\n'));
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     await expect(page.getByText('Paragraph 30 here.')).toBeAttached();
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await page.evaluate(() => {
@@ -220,7 +220,7 @@ test.describe('on a phone', () => {
         },
       });
 
-      await page.goto(`/e/${explorationId}?view=thread`);
+      await page.goto(`/e/${explorationId}`);
       await expect(page.locator('.comment-outlines path')).toHaveCount(1);
       await tapQuotedText(page, quote);
       const messageBox = (await page.locator('[data-anchor-root]').last().boundingBox())!;

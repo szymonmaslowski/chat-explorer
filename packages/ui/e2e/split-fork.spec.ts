@@ -16,7 +16,7 @@ test('moves a message and the ones after it into a new fork', async ({ page, req
   });
   await deliverAndAnswer(request, explorationId, 'They run in Docker.');
   await detachFakeSession(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
 
   const messages = page.locator('.message');
   const first = page.locator('.message.user').first();
@@ -37,7 +37,7 @@ test('moves a message and the ones after it into a new fork', async ({ page, req
   expect(forks).toHaveLength(2);
   expect(forks[1]).toMatchObject({ parentForkId: main!.id, summary: 'And the coding forks?' });
 
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await expect(messages).toHaveCount(2);
   await expect(page.getByText('They run in Docker.')).toHaveCount(0);
 });

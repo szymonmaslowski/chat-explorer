@@ -15,7 +15,6 @@ import SpeechPlayer from '../components/SpeechPlayer.vue';
 import { useDragSort } from '../composables/useDragSort';
 import { mainFork } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
-import { threadQuery } from '../lib/fork-page-view';
 import {
   dropAnchor,
   dropRange,
@@ -302,7 +301,7 @@ function forkFromNote(noteId: string, message: string) {
     noteId,
     message,
   });
-  void router.push({ path: `/e/${props.explorationId}/f/${forkId}`, query: threadQuery });
+  void router.push(`/e/${props.explorationId}/f/${forkId}`);
 }
 
 function toggleSelected(noteId: string) {

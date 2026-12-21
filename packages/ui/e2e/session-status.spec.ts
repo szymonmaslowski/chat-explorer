@@ -7,7 +7,7 @@ test('asks to wake Claude in its terminal when it stopped listening with message
 }) => {
   const explorationId = await answeredChat(request);
   await attachFakeSession(request, explorationId);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const status = page.locator('.status .label');
   await expect(status).toHaveText('paused');
 
@@ -30,7 +30,7 @@ test.describe('on a phone', () => {
   }) => {
     const explorationId = await answeredChat(request);
     await attachFakeSession(request, explorationId);
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     const status = page.locator('.status .label');
     await expect(status).toHaveText('paused');
 
@@ -58,7 +58,7 @@ test('shows a working terminal with the pulsing dot of a working fork', async ({
 }) => {
   const explorationId = await answeredChat(request);
   await attachFakeSession(request, explorationId);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await page.getByPlaceholder('Reply to Claude').fill('Go on');
   await page.getByRole('button', { name: 'Submit' }).click();
   await request.post(`/api/internal/explorations/${explorationId}/feedback`, {

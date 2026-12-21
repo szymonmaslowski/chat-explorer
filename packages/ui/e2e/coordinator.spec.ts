@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { fakeRunner, newChat } from './coordinator-helpers';
-import { test, showThread } from './helpers';
+import { test } from './helpers';
 
 test("approves a fork the coordinator requested, with the user's edit", async ({
   page,
@@ -40,7 +40,7 @@ test("approves a fork the coordinator requested, with the user's edit", async ({
   expect(asked.result.isError).toBeFalsy();
   const { forkId } = JSON.parse(asked.result.content[0].text);
 
-  await page.goto(`/e/${explorationId}/f/${mainForkId}?view=thread`);
+  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
   const card = page.locator('.request-card.waiting');
   await expect(card).toContainText('Start a new fork "Settings page"');
   const bar = page.locator('.request-bar');
@@ -64,7 +64,6 @@ test("approves a fork the coordinator requested, with the user's edit", async ({
 
   await record.getByRole('link', { name: 'Open the fork' }).click();
   await expect(page).toHaveURL(new RegExp(`/f/${forkId}`));
-  await showThread(page);
   await expect(page.locator('.conversation')).toContainText('Build a smaller settings page.');
 });
 
@@ -108,7 +107,7 @@ test('keeps edits on a card across a reload and shows them on another device', a
   await runner.call(`forks/${mainForkId}/input`, { leaseId: lease.leaseId });
   await runner.tool(lease.toolsToken, 'request_fork', { title: 'Research', brief: 'Look it up.' });
 
-  await page.goto(`/e/${explorationId}/f/${mainForkId}?view=thread`);
+  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
   const card = page.locator('.request-card.waiting');
   await card.getByRole('button', { name: 'Show and edit the details' }).click();
   const brief = card.getByLabel("Brief: the fork's first message");
@@ -127,7 +126,7 @@ test('keeps edits on a card across a reload and shows them on another device', a
   );
 
   const other = await (await browser.newContext()).newPage();
-  await other.goto(`/e/${explorationId}/f/${mainForkId}?view=thread`);
+  await other.goto(`/e/${explorationId}/f/${mainForkId}`);
   const elsewhere = other.locator('.request-card.waiting');
   await elsewhere.getByRole('button', { name: 'Show and edit the details' }).click();
   await expect(elsewhere.getByLabel("Brief: the fork's first message")).toHaveValue(

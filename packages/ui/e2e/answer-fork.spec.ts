@@ -6,13 +6,12 @@ test("starts an empty fork after one of Claude's answers and replies there", asy
   request,
 }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const answer = page.locator('.message.assistant').last();
   await answer.getByRole('button', { name: 'Fork from here' }).click();
 
-  // The new fork opens on its Thread, where the reply box is.
-  await expect(page).toHaveURL(new RegExp(`/e/${explorationId}/f/fork_[a-z0-9]+\\?view=thread$`));
-  const forkId = new URL(page.url()).pathname.split('/').at(-1)!;
+  await expect(page).toHaveURL(new RegExp(`/e/${explorationId}/f/fork_[a-z0-9]+$`));
+  const forkId = page.url().split('/').at(-1)!;
   await expect(page.locator('.message').last()).toContainText(
     'Caching keeps a copy of a response nearby.',
   );
