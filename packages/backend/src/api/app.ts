@@ -37,7 +37,12 @@ import type { FeedbackHub } from '../store/feedback-hub.js';
 import type { RunStore } from '../store/runs.js';
 import type { ChatStore } from '../store/store.js';
 import { requestStoreFor } from '../store/requests.js';
-import { autonomousAreas } from '@chat-explorer/shared/requests.js';
+import {
+  autonomousAreas,
+  defaultListRequestsLimit,
+  listRequestsLimit,
+  readRequestsLimit,
+} from '@chat-explorer/shared/requests.js';
 import { briefInstructionsMaxLength } from '@chat-explorer/shared/brief.js';
 import { requestDecisionSchema, requestDraftSchema } from './request-schemas.js';
 import { actionFromTool } from './request-tools.js';
@@ -91,6 +96,16 @@ const explorationSettingsBody = z
       settings.model || settings.defaultPage || settings.briefInstructions !== undefined,
     'Nothing to change',
   );
+const listRequestsQuery = z.object({
+  status: z.enum(['waiting', 'approved', 'rejected']).optional(),
+  forkId: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(listRequestsLimit).default(defaultListRequestsLimit),
+  ids: z
+    .string()
+    .transform((ids) => ids.split(','))
+    .pipe(z.array(z.string().min(1)).min(1).max(readRequestsLimit))
+    .optional(),
+});
 const columnNameBody = z.object({ name: z.string() });
 const afterColumnBody = z.object({ afterColumnId: z.string().nullable() });
 const moveForkBody = z.object({
@@ -879,14 +894,32 @@ export function createApp(options: AppOptions) {
     return context.json({ ok: true });
   });
 
+  // The attached session's own chat, checked on every read, as the runner's tools check a fork's.
+  const readChat = (context: Context, explorationId: string, what: string) => {
+    store.requireAttachedRead(explorationId, context.req.query('shimId') ?? '', what);
+    return explorationId;
+  };
+  const readExploration = (context: Context) => {
+    const explorationId = context.req.param('id')!;
+    return readChat(context, explorationId, `Exploration ${explorationId}`);
+  };
+
   internal.get('/explorations/:id/map', (context) =>
-    context.json({ forks: store.forkMap(context.req.param('id')) }),
+    context.json({ forks: store.forkMap(readExploration(context)) }),
   );
+
+  internal.get('/explorations/:id/requests', (context) => {
+    const explorationId = readExploration(context);
+    const { status, forkId, limit, ids } = listRequestsQuery.parse(context.req.query());
+    if (ids) return context.json({ requests: requests.readMany(explorationId, ids) });
+    return context.json(requests.summaries(explorationId, { status, forkId, limit }));
+  });
 
   internal.get('/forks/:id', (context) => {
     const limit = context.req.query('limit');
     const maxChars = context.req.query('maxChars');
     const forkId = context.req.param('id');
+    readChat(context, store.forkExplorationId(forkId), `Fork ${forkId}`);
     const read = store.readFork(
       forkId,
       limit ? Number(limit) : undefined,
@@ -943,21 +976,21 @@ export function createApp(options: AppOptions) {
   });
 
   internal.get('/explorations/:id/board', (context) =>
-    context.json(store.boardOverview(context.req.param('id'))),
+    context.json(store.boardOverview(readExploration(context))),
   );
 
   internal.get('/explorations/:id/notes', (context) =>
-    context.json(store.listNotes(context.req.param('id'), context.req.query('groupId'))),
+    context.json(store.listNotes(readExploration(context), context.req.query('groupId'))),
   );
 
   internal.get('/explorations/:id/notes/read', (context) =>
     context.json(
-      store.readNotes(context.req.param('id'), (context.req.query('ids') ?? '').split(',')),
+      store.readNotes(readExploration(context), (context.req.query('ids') ?? '').split(',')),
     ),
   );
 
   internal.get('/explorations/:id/notes/search', (context) =>
-    context.json(store.searchNotes(context.req.param('id'), context.req.query('q') ?? '')),
+    context.json(store.searchNotes(readExploration(context), context.req.query('q') ?? '')),
   );
 
   // Claude changes a note only while its session is attached to the note's chat.
