@@ -88,8 +88,6 @@ export interface PendingFork {
   repliesTo: { messageId: string; excerpt: string } | null;
   // Set when the fork's last reply ended with neither a Brief nor the unchanged marker.
   briefReminder: string | null;
-  // The user's rules for how the chat's forks write their Brief, when they set any.
-  briefRules: string | null;
 }
 
 export interface ForkMapEntry {
@@ -165,6 +163,9 @@ export type FeedbackResult =
   | {
       status: 'feedback';
       forks: PendingFork[];
+      // The user's rules for how the chat's forks write their Brief, when they set any. They hold for
+      // every fork in the batch, so they come once.
+      briefRules: string | null;
       notesNeedingTopic: NoteNeedingTopic[];
       notes: NotesIndex;
       // How the user decided on the main fork's requests since the session last heard.

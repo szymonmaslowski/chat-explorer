@@ -40,11 +40,11 @@ describe("the user's Brief instructions", () => {
     expect(prompt()).toContain(`<brief-rules>\n${rules}\n</brief-rules>`);
   });
 
-  it('go with the ask, with the current Brief, and with the reminder', () => {
+  it('go with the ask, with the current Brief, but not with every reminder', () => {
     const { store, runs } = createTestStore();
     const { explorationId, mainForkId } = seedConversation(store);
     store.setBriefInstructions(explorationId, rules);
-    expect(store.briefReminder(mainForkId)).toContain(`<brief-rules>\n${rules}\n</brief-rules>`);
+    expect(store.briefReminder(mainForkId)).not.toContain(rules);
 
     store.addRunnerAnswer(mainForkId, withBrief('One.', 'The Brief so far.'));
     store.submit(explorationId, mainForkId, 'Next');
@@ -56,13 +56,19 @@ describe("the user's Brief instructions", () => {
     expect(briefAsk).toContain(`<brief-rules>\n${rules}\n</brief-rules>`);
   });
 
-  it('come with each fork the terminal answers', () => {
-    const { store } = createTestStore();
+  it('come once with each batch the terminal answers, not with every fork in it', async () => {
+    const { store, hub } = createTestStore();
     const { explorationId, mainForkId } = seedConversation(store);
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    const wait = () => hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 1000 });
     store.submit(explorationId, mainForkId, 'A question');
-    store.deliverQueued(explorationId);
-    expect(store.pendingForks(explorationId)[0]!.briefRules).toBeNull();
+    expect(await wait()).toMatchObject({ status: 'feedback', briefRules: null });
     store.setBriefInstructions(explorationId, rules);
-    expect(store.pendingForks(explorationId)[0]!.briefRules).toContain(rules);
+    store.submit(explorationId, mainForkId, 'Another question');
+    const result = await wait();
+    if (result.status !== 'feedback') throw new Error(result.status);
+    expect(result.briefRules).toContain(`<brief-rules>\n${rules}\n</brief-rules>`);
+    expect(JSON.stringify(result.forks)).not.toContain(rules);
+    hub.stop();
   });
 });

@@ -79,7 +79,6 @@ import {
 import { defaultGroupName, noteForkMessage, reorderedIds } from '@chat-explorer/shared/notes.js';
 import {
   briefAsk,
-  briefRules,
   briefUnchangedMarker,
   takeBrief,
   type BriefUpdate,
@@ -794,10 +793,9 @@ export class ChatStore {
       (row) => row.fork_id === fork.id && row.role === 'assistant',
     );
     if (!newestAnswer || this.forkBrief(fork.id)?.coversMessageId === newestAnswer.id) return null;
-    const reminder = `Your last reply had no Brief: end this one with a <brief> block, or ${briefUnchangedMarker} if nothing changed.`;
-    return [reminder, briefRules(this.briefInstructions(fork.exploration_id))]
-      .filter(Boolean)
-      .join('\n\n');
+    // The user's rules come elsewhere: in the engine's standing instructions, and once per batch to
+    // the terminal.
+    return `Your last reply had no Brief: end this one with a <brief> block, or ${briefUnchangedMarker} if nothing changed.`;
   }
 
   // The user's rules for how the chat's forks write their Brief; empty when there are none.
@@ -2219,7 +2217,6 @@ export class ChatStore {
             ? { messageId: answered.id, excerpt: excerptOf(this.messageText(answered)) }
             : null,
           briefReminder: this.briefReminder(fork.id),
-          briefRules: briefRules(this.briefInstructions(explorationId)) || null,
         };
       });
   }

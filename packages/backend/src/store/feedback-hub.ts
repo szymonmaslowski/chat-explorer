@@ -1,3 +1,4 @@
+import { briefRules } from '@chat-explorer/shared/brief.js';
 import type { SessionStatus } from '@chat-explorer/shared/types.js';
 import { StoreError } from './errors.js';
 import type { EventBus } from './event-bus.js';
@@ -174,6 +175,8 @@ export class FeedbackHub {
     return {
       status: 'feedback',
       forks,
+      // Chat-wide, so once for the whole batch.
+      briefRules: briefRules(this.store.briefInstructions(explorationId)) || null,
       notesNeedingTopic,
       notes: this.store.notesIndex(explorationId),
     };
