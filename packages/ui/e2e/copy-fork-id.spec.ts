@@ -8,7 +8,7 @@ import {
   test,
 } from './helpers';
 
-test('copies a fork id from under its name and from its card on the board', async ({
+test('copies a fork id from its header and from its card on the board', async ({
   page,
   context,
   request,
@@ -30,12 +30,11 @@ test('copies a fork id from under its name and from its card on the board', asyn
   ).json()) as Snapshot;
   const redis = forks.find((fork) => fork.summary === 'What about Redis?')!;
 
-  // Under the fork's name in its header.
-  await page.goto(`/e/${explorationId}/f/${redis.id}?view=thread`);
-  const idRow = page.locator('.exploration-header .fork-id');
-  await expect(idRow.locator('code')).toHaveText(redis.id);
-  await idRow.getByRole('button', { name: 'Copy ID' }).click();
-  await expect(idRow.getByRole('button', { name: 'Copied' })).toBeVisible();
+  // A button among the fork's actions in its header, named after the ID it copies.
+  await page.goto(`/e/${explorationId}/f/${redis.id}`);
+  const header = page.locator('.exploration-header');
+  await header.getByRole('button', { name: `Copy ID ${redis.id}` }).click();
+  await expect(header.getByRole('button', { name: 'Copied' })).toBeVisible();
   await expect.poll(clipboard).toBe(redis.id);
 
   // From the card's menu on the board, the main fork's card included.

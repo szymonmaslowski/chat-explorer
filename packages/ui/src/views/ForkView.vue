@@ -44,7 +44,7 @@ import {
   mainFork,
 } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
-import { forkPageView, pointsIntoThread, threadQuery } from '../lib/fork-page-view';
+import { forkPageView } from '../lib/fork-page-view';
 import { keepSameList, keepSameMap, noItems } from '../lib/stable';
 import { awaitsAnswer, isUnread, waitsForOfflineRunner } from '../lib/read-state';
 import {
@@ -67,18 +67,7 @@ const nearBottomPx = 200;
 
 const route = useRoute();
 const router = useRouter();
-// The page takes a link's anchor away once it showed what it points to, so a page opened by a link
-// into the Thread stays there until it shows another page.
-const openedIntoThread = ref(false);
-watch(
-  () => [route.path, route.hash] as const,
-  ([path, hash], previous) => {
-    if (pointsIntoThread(hash)) openedIntoThread.value = true;
-    else if (previous && path !== previous[0]) openedIntoThread.value = false;
-  },
-  { immediate: true },
-);
-const view = computed(() => forkPageView(route.query, openedIntoThread.value));
+const view = computed(() => forkPageView(route.query));
 const { mapColumn } = useLayout();
 const commentLayer = ref<InstanceType<typeof CommentLayer> | null>(null);
 // Narrower than the text and the comment rail together, comments list under their messages.
@@ -262,7 +251,7 @@ function forkAtAnswer(message: Message) {
     parentForkId: message.forkId,
     baseMessageId: message.id,
   });
-  void router.push({ path: `/e/${props.explorationId}/f/${forkId}`, query: threadQuery });
+  void router.push(`/e/${props.explorationId}/f/${forkId}`);
 }
 
 // A message of the user's that follows one of Claude's answers in this fork can take the rest of

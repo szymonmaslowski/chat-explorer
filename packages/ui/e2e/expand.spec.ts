@@ -81,7 +81,7 @@ test.describe('on a wide screen with columns beside the conversation', () => {
         body: Array.from({ length: 40 }, (_, line) => `Line ${line} of a long draft`).join('\n\n'),
       },
     });
-    await page.goto(`/e/${explorationId}/f/${answer.forkId}?view=thread`);
+    await page.goto(`/e/${explorationId}/f/${answer.forkId}`);
     await expect(page.locator('.map-column')).toBeVisible();
     await page.getByPlaceholder('Reply to Claude').fill('A general message');
     await page.getByRole('button', { name: 'Submit' }).click();
@@ -118,7 +118,7 @@ test.describe('on a phone', () => {
     request,
   }) => {
     const explorationId = await answeredChat(request);
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     await selectAnswer(page);
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await page.getByPlaceholder('Your comment').fill('A comment to edit at length');

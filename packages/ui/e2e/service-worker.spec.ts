@@ -1,11 +1,5 @@
 import { expect } from '@playwright/test';
-import {
-  attachFakeSession,
-  deliverAndAnswer,
-  detachFakeSession,
-  test,
-  showThread,
-} from './helpers';
+import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './helpers';
 
 test.use({ serviceWorkers: 'allow' });
 
@@ -37,7 +31,6 @@ test('opens with no network, with the chats and their images kept on the device'
   await page.reload();
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   await page.locator('.exploration', { hasText: explorationId }).click();
-  await showThread(page);
   await expect(page.locator('.message.assistant img')).toBeVisible();
   await expect
     .poll(() =>
@@ -50,7 +43,6 @@ test('opens with no network, with the chats and their images kept on the device'
   await page.goto('/');
   await expect(page.locator('.exploration', { hasText: explorationId })).toBeVisible();
   await page.locator('.exploration', { hasText: explorationId }).click();
-  await showThread(page);
   await expect(page.getByText('Here it is:')).toBeVisible();
   await expect
     .poll(() =>
@@ -70,7 +62,7 @@ test('removes the offline data from settings, warning first of changes not sent'
   const { explorationId } = await (
     await request.post('/api/explorations', { data: { message: 'Keep me offline' } })
   ).json();
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await expect(page.locator('.queued-submission')).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => caches.keys().then((keys) => keys.length)))

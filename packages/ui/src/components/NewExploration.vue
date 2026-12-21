@@ -12,7 +12,6 @@ import DictationButton from './DictationButton.vue';
 import FileDraftList from './FileDraftList.vue';
 import MediaIcon from './MediaIcon.vue';
 import { notOffline, offline } from '../lib/online';
-import { threadQuery } from '../lib/fork-page-view';
 
 const router = useRouter();
 const message = ref('');
@@ -50,7 +49,7 @@ async function start() {
       archived: archived.value,
     });
     files.clear();
-    await router.push({ path: `/e/${explorationId}`, query: threadQuery });
+    await router.push(`/e/${explorationId}`);
   } catch {
     error.value = 'Could not start the chat.';
     starting.value = false;

@@ -20,7 +20,7 @@ test('a fork comment picks the board group of the fork it starts', async ({ page
     (await (await request.get(`/api/explorations/${explorationId}`)).json()) as Snapshot;
   const research = (await snapshot()).exploration.boardColumns[0]!;
 
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await selectAnswer(page);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await chooseCommentType(page, 'Fork');
@@ -61,7 +61,7 @@ test('a fork comment picks the board group of the fork it starts', async ({ page
 
 test('a fork comment can ask for a new group, made with the fork', async ({ page, request }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await selectAnswer(page);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await chooseCommentType(page, 'Fork');
@@ -93,7 +93,7 @@ test('a reply sent to a new fork picks its board group', async ({ page, request 
     (await (await request.get(`/api/explorations/${explorationId}`)).json()) as Snapshot;
   const research = (await snapshot()).exploration.boardColumns[0]!;
 
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const picker = page.getByLabel('Board group of the fork');
   // The picker belongs to a new fork, so a plain reply has none.
   await expect(picker).toHaveCount(0);

@@ -53,7 +53,7 @@ const content = (page: Page) => page.locator('.message.assistant .content');
 test.describe('with a mouse or the keyboard', () => {
   test('a click on a chip opens it at once, with no reload', async ({ page, request }) => {
     const { explorationId, firstMessageId } = await chatWithChip(request);
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     // The link with words goes to a message of the chat, so the address shows the click.
     const worded = content(page).locator('a.ref-worded');
     await expect(worded).toBeVisible();
@@ -68,7 +68,7 @@ test.describe('with a mouse or the keyboard', () => {
 
   test('Enter on a focused chip opens it', async ({ page, request }) => {
     const { explorationId, firstMessageId } = await chatWithChip(request);
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     const worded = content(page).locator('a.ref-worded');
     await worded.focus();
     await page.keyboard.press('Enter');
@@ -82,7 +82,7 @@ test.describe('with a mouse or the keyboard', () => {
     context,
   }) => {
     const { explorationId } = await chatWithChip(request);
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     const chip = content(page).locator('a.ref-chip').first();
     const opened = context.waitForEvent('page');
     await chip.locator('.ref-id').click({ modifiers: ['Control'] });
@@ -102,7 +102,7 @@ test.describe('on a touch screen', () => {
     request,
   }) => {
     const { explorationId, forkId } = await chatWithChip(request);
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     const chip = content(page).locator('a.ref-chip').first();
     await expect(chip).toBeVisible();
     const url = page.url();
@@ -132,10 +132,9 @@ test.describe('on a touch screen', () => {
       })
       .toBe(true);
 
-    // Only that button goes there. The chip names the fork already shown, so the page may stay on
-    // its Thread.
+    // Only that button goes there.
     await open.tap();
-    await expect(page).toHaveURL(new RegExp(`/e/${explorationId}(\\?view=thread)?$`));
+    await expect(page).toHaveURL(`/e/${explorationId}`);
     await expect(buttons).toHaveCount(0);
     await expect(open).toHaveCount(0);
   });
@@ -145,7 +144,7 @@ test.describe('on a touch screen', () => {
     request,
   }) => {
     const { explorationId, forkId } = await chatWithChip(request);
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     const chip = content(page).locator('a.ref-chip').first();
     const open = page.getByRole('button', { name: new RegExp(`^Open ${forkId}`) });
 
@@ -172,9 +171,9 @@ test.describe('on a touch screen', () => {
     request,
   }) => {
     const { explorationId, firstMessageId } = await chatWithChip(request);
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     await content(page).locator('a.ref-worded').tap();
-    await expect(page).toHaveURL(`/e/${explorationId}?view=thread`);
+    await expect(page).toHaveURL(`/e/${explorationId}`);
     await page.getByRole('button', { name: /^Open fork_/ }).tap();
     await expect(page).toHaveURL(`/e/${explorationId}#m-${firstMessageId}`);
   });
@@ -209,7 +208,7 @@ test.describe('on a touch screen', () => {
     request,
   }) => {
     const { explorationId, forkId } = await chatWithChip(request);
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     // Open the comment's card by tapping its text, then touch the chip in the card's text.
     await clickQuotedText(page, 'The fork is');
     const card = page.locator('.comment-card', { hasText: 'Compare with' });
@@ -250,7 +249,7 @@ test.describe('on a touch screen that also has a trackpad', () => {
     request,
   }) => {
     const { explorationId, firstMessageId } = await chatWithChip(request);
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     const worded = content(page).locator('a.ref-worded');
     const click = (pointerType: string) =>
       worded.evaluate((link, type) => {
@@ -260,7 +259,7 @@ test.describe('on a touch screen that also has a trackpad', () => {
 
     await click('touch');
     await expect(page.getByRole('button', { name: /^Open fork_/ })).toBeVisible();
-    await expect(page).toHaveURL(`/e/${explorationId}?view=thread`);
+    await expect(page).toHaveURL(`/e/${explorationId}`);
 
     await click('mouse');
     await expect(page).toHaveURL(`/e/${explorationId}#m-${firstMessageId}`);

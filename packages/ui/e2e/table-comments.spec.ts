@@ -19,7 +19,7 @@ test('the card of a comment on a table cell sits in the table right under its ro
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, answer);
   await detachFakeSession(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   const message = page.locator('.message.assistant');
   await expect(message.locator('table')).toBeVisible();
 

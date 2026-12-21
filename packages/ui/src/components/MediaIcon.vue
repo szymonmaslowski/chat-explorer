@@ -47,7 +47,9 @@ defineProps<{
     | 'more'
     | 'code'
     | 'settings'
-    | 'restart';
+    | 'restart'
+    | 'brief'
+    | 'thread';
 }>();
 </script>
 
@@ -96,6 +98,8 @@ defineProps<{
     <circle v-else-if="name === 'unread'" cx="12" cy="12" r="4.5" />
     <circle v-else-if="name === 'read'" cx="12" cy="12" r="4.5" />
     <path v-else-if="name === 'note'" d="M5 4h14v10l-6 6H5zM13 20v-6h6M9 9h6M9 13h3" />
+    <path v-else-if="name === 'brief'" d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h4" />
+    <path v-else-if="name === 'thread'" d="M3 5h12v8H8l-3 3v-3H3zM9 13v3h7l3 3v-3h2V8h-6" />
     <path
       v-else-if="name === 'bookmark' || name === 'bookmarked'"
       d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z"
@@ -183,6 +187,8 @@ defineProps<{
 .media-icon.more,
 .media-icon.code,
 .media-icon.restart,
+.media-icon.brief,
+.media-icon.thread,
 .media-icon.eye {
   fill: none;
   stroke: currentColor;

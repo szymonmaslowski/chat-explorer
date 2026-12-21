@@ -10,7 +10,7 @@ import {
 
 test('bookmarks a selection, lists it in the header and removes it', async ({ page, request }) => {
   const explorationId = await answeredChat(request);
-  await page.goto(`/e/${explorationId}?view=thread`);
+  await page.goto(`/e/${explorationId}`);
   await expect(page.locator('.message.assistant')).toBeVisible();
   // The badge by the fork's name is the way to its bookmarks.
   const headerButton = page
@@ -116,7 +116,7 @@ test.describe('on a phone', () => {
       },
     });
 
-    await page.goto(`/e/${explorationId}?view=thread`);
+    await page.goto(`/e/${explorationId}`);
     await expect(page.getByText('The bookmarked words are here.')).toBeAttached();
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await page
