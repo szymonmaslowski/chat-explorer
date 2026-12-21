@@ -28,4 +28,14 @@ describe('serving the UI', () => {
       expect(policy).not.toMatch(/https?:|\*/);
     }
   });
+
+  it('has the browser check the page and the service worker every time, and keep the hashed assets', async () => {
+    const app = uiApp();
+    for (const path of ['/', '/e/chat_x', '/sw.js']) {
+      expect((await app.request(path)).headers.get('cache-control')).toBe('no-cache');
+    }
+    expect((await app.request('/assets/index.js')).headers.get('cache-control')).toBe(
+      'public, max-age=31536000, immutable',
+    );
+  });
 });

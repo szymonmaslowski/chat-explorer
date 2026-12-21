@@ -11,6 +11,7 @@ import CopyableId from './CopyableId.vue';
 import ForkModelInfo from './ForkModelInfo.vue';
 import ForkRequestSettings from './ForkRequestSettings.vue';
 
+const buildVersion = __BUILD_VERSION__;
 const unsent = computed(() => outbox.changes.value.length);
 
 const props = defineProps<{ exploration: Exploration; fork?: Fork; run?: ForkRun }>();
@@ -108,6 +109,7 @@ async function setDefaultPage(explorationId: string, defaultPage: ChatDefaultPag
         {{ unsent }} change{{ unsent === 1 ? '' : 's' }} not sent yet would be lost.
       </p>
       <ConfirmButton label="Remove offline data" danger @confirm="removeOfflineData" />
+      <p class="muted build-version">App version: {{ buildVersion }}</p>
     </section>
   </section>
 </template>
