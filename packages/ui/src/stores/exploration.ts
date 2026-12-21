@@ -349,6 +349,8 @@ const eventSubjects = (event: ExplorationEvent) => {
     // A fork's settings sent from here and not confirmed yet go on top of the daemon's notice.
     case 'fork.updated':
       return [`coordination ${event.fork.id}`, `autonomous ${event.fork.id}`];
+    case 'exploration.updated':
+      return [`brief-instructions ${event.exploration.id}`];
     case 'fork.split':
       return [
         ...event.comments.map((comment) => comment.id),
@@ -737,6 +739,11 @@ export function applyChange(state: ExplorationState, change: Change) {
       );
       break;
     }
+    case 'exploration.brief-instructions':
+      if (state.exploration) {
+        state.exploration = { ...state.exploration, briefInstructions: change.text };
+      }
+      break;
     // A card shows its latest edits, also those still waiting to be sent, after a reload too.
     case 'request.draft': {
       const request = state.requests.get(change.requestId);

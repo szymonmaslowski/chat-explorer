@@ -571,4 +571,8 @@ export const migrations = [
       FROM forks WHERE id = OLD.fork_id;
   END;
   `,
+  `
+  -- The user's own rules for how a chat's forks write their Brief; empty when there are none.
+  ALTER TABLE explorations ADD COLUMN brief_instructions TEXT NOT NULL DEFAULT '';
+  `,
 ];

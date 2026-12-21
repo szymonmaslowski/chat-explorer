@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { briefInstructionsMaxLength } from '@shared/brief';
 import type { ChatDefaultPage, Exploration, Fork, ForkRun } from '@shared/types';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { api } from '../api';
 import { removeOfflineData } from '../lib/offline-data';
 import { offline } from '../lib/online';
@@ -12,7 +13,29 @@ import ForkRequestSettings from './ForkRequestSettings.vue';
 
 const unsent = computed(() => outbox.changes.value.length);
 
-defineProps<{ exploration: Exploration; fork?: Fork; run?: ForkRun }>();
+const props = defineProps<{ exploration: Exploration; fork?: Fork; run?: ForkRun }>();
+
+// The user's rules for how this chat's forks write their Brief. Saved through the outbox, so it
+// works offline; the field follows a change from another device until it is edited here.
+const briefInstructions = ref(props.exploration.briefInstructions);
+const briefInstructionsEdited = computed(
+  () => briefInstructions.value.trim() !== props.exploration.briefInstructions,
+);
+watch(
+  () => props.exploration.briefInstructions,
+  (saved, previous) => {
+    if (briefInstructions.value.trim() === previous) briefInstructions.value = saved;
+  },
+);
+const saveBriefInstructions = () =>
+  outbox.add({
+    type: 'exploration.brief-instructions',
+    explorationId: props.exploration.id,
+    text: briefInstructions.value.trim(),
+  });
+const briefInstructionsUnsent = computed(
+  () => offline.value && outbox.isPending(`brief-instructions ${props.exploration.id}`),
+);
 
 const failed = ref(false);
 
@@ -48,6 +71,24 @@ async function setDefaultPage(explorationId: string, defaultPage: ChatDefaultPag
         </select>
       </label>
       <p v-if="failed" class="error" role="alert">Could not save the setting.</p>
+      <label class="brief-instructions">
+        Brief instructions
+        <textarea
+          v-model="briefInstructions"
+          rows="4"
+          :maxlength="briefInstructionsMaxLength"
+          placeholder="Optional: how this chat's forks should write their Brief"
+        />
+      </label>
+      <p class="hint">
+        Sent to the agent whenever it writes a fork's Brief, on top of the app's own rules.
+      </p>
+      <div class="brief-instructions-actions">
+        <button type="button" :disabled="!briefInstructionsEdited" @click="saveBriefInstructions">
+          Save
+        </button>
+        <span v-if="briefInstructionsUnsent" class="hint">Not sent yet</span>
+      </div>
     </section>
     <ForkModelInfo
       v-if="fork"
@@ -99,6 +140,30 @@ async function setDefaultPage(explorationId: string, defaultPage: ChatDefaultPag
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.brief-instructions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.brief-instructions textarea {
+  font: inherit;
+  width: 100%;
+  resize: vertical;
+}
+
+.brief-instructions-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
 }
 
 .error {

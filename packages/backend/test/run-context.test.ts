@@ -49,6 +49,10 @@ describe('the context of a new engine session', () => {
       /end every final reply with one of these.*<brief>.*<brief-unchanged\/>/,
     );
     expect(systemPrompt).not.toContain('set_brief');
+    // The Brief's form: a one-sentence goal, a description, then what happened recently.
+    expect(lines[brief]).toMatch(
+      /goal, in one sentence; a description .* then what happened recently/,
+    );
     expect(systemPrompt).toContain("[no reply] and nothing else but the fork's Brief below it");
   });
 

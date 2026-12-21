@@ -182,8 +182,9 @@ describe('runner API', () => {
     store.submit(explorationId, mainForkId, 'Third');
     const third = (await runner(`forks/${mainForkId}/input`, { leaseId })).body.messages[0].id;
     await runner(`forks/${mainForkId}/answer`, { leaseId, content: 'Without.', seenUpTo: third });
+    // The ask carries the Brief it has, which a long session may no longer hold.
     expect((await finish(third)).briefAsk).toBe(
-      "Reply with only this fork's Brief in a <brief> block, or <brief-unchanged/> if it hasn't changed.",
+      "Reply with only this fork's Brief in a <brief> block, or <brief-unchanged/> if it hasn't changed. Its current Brief:\n<current-brief>\nCurrent.\n</current-brief>",
     );
   });
 

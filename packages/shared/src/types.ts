@@ -18,6 +18,8 @@ export interface Exploration {
   summary: string;
   model: ClaudeModel;
   defaultPage: ChatDefaultPage;
+  // The user's rules for how the chat's forks write their Brief; empty when there are none.
+  briefInstructions: string;
   // The columns of the board of forks, left to right.
   boardColumns: BoardColumn[];
   createdAt: number;

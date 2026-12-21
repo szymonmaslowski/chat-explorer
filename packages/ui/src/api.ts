@@ -164,6 +164,12 @@ export const api = {
       json: { coordination },
       keepalive,
     }),
+  setBriefInstructions: (explorationId: string, briefInstructions: string, keepalive = false) =>
+    call<Exploration>(`/api/explorations/${explorationId}`, {
+      method: 'PATCH',
+      json: { briefInstructions },
+      keepalive,
+    }),
   setForkAutonomous: (forkId: string, areas: AutonomousArea[], keepalive = false) =>
     call<Fork>(`/api/forks/${forkId}/autonomous`, { method: 'PATCH', json: { areas }, keepalive }),
   setForkModel: (forkId: string, model: ClaudeModel | null) =>

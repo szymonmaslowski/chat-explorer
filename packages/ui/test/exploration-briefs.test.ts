@@ -65,6 +65,7 @@ it("keeps Briefs in the device's copy of the chat, and reads a copy made before 
     summary: '',
     model: 'sonnet',
     defaultPage: 'map',
+    briefInstructions: '',
     createdAt: 0,
     updatedAt: 0,
     archivedAt: null,

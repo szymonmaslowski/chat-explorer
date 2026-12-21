@@ -103,6 +103,8 @@ export type Change =
   | { type: 'fork.coordination'; explorationId: string; forkId: string; coordination: boolean }
   // The whole list of areas, so the newest setting wins.
   | { type: 'fork.autonomous'; explorationId: string; forkId: string; areas: AutonomousArea[] }
+  // The user's rules for the chat's Briefs, whole: the last one wins.
+  | { type: 'exploration.brief-instructions'; explorationId: string; text: string }
   // The user's edits on a waiting card of Claude's requests, whole: the last one wins.
   | {
       type: 'request.draft';
@@ -226,6 +228,8 @@ export const subjectOf = (change: Change) => {
       return `coordination ${change.forkId}`;
     case 'fork.autonomous':
       return `autonomous ${change.forkId}`;
+    case 'exploration.brief-instructions':
+      return `brief-instructions ${change.explorationId}`;
   }
 };
 
@@ -249,6 +253,12 @@ function merge(waiting: Change, next: Change): Change | null {
   if (waiting.type === 'request.draft' && next.type === 'request.draft') return next;
   if (waiting.type === 'fork.coordination' && next.type === 'fork.coordination') return next;
   if (waiting.type === 'fork.autonomous' && next.type === 'fork.autonomous') return next;
+  if (
+    waiting.type === 'exploration.brief-instructions' &&
+    next.type === 'exploration.brief-instructions'
+  ) {
+    return next;
+  }
   if (waiting.type === 'note-group.reorder' && next.type === 'note-group.reorder') return next;
   if (waiting.type === 'note-group.update' && next.type === 'note-group.update') {
     return { ...next, changes: { ...waiting.changes, ...next.changes } };
@@ -366,6 +376,8 @@ function send(change: Change) {
       return api.setForkCoordination(change.forkId, change.coordination, keepalive);
     case 'fork.autonomous':
       return api.setForkAutonomous(change.forkId, change.areas, keepalive);
+    case 'exploration.brief-instructions':
+      return api.setBriefInstructions(change.explorationId, change.text, keepalive);
     case 'messages.read':
       return api.markRead(change.explorationId, change.messageIds, change.at, keepalive);
     case 'messages.unread':
