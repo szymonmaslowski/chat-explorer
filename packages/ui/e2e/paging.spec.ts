@@ -1,35 +1,5 @@
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './helpers';
-
-// A fork of 2 × rounds messages, each answer a few paragraphs long.
-async function longChat(request: APIRequestContext, rounds: number) {
-  const { explorationId } = await (
-    await request.post('/api/explorations', { data: { message: 'Question 1' } })
-  ).json();
-  await attachFakeSession(request, explorationId);
-  const answer = (round: number) =>
-    [`Answer ${round}.`, 'More about it.', 'And the end of it.'].join('\n\n');
-  await deliverAndAnswer(request, explorationId, answer(1));
-  const { forks } = await (await request.get(`/api/explorations/${explorationId}`)).json();
-  for (let round = 2; round <= rounds; round++) {
-    await request.post(`/api/explorations/${explorationId}/submit`, {
-      data: { forkId: forks[0].id, globalMessage: `Question ${round}` },
-    });
-    await deliverAndAnswer(request, explorationId, answer(round));
-  }
-  await detachFakeSession(request);
-  const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
-  const messages: { id: string; role: string; content: string }[] = snapshot.messages;
-  // Read, so the fork opens at its end and not at its first unread answer.
-  await request.post(`/api/explorations/${explorationId}/read`, {
-    data: {
-      messageIds: messages
-        .filter((message) => message.role === 'assistant')
-        .map((message) => message.id),
-    },
-  });
-  return { explorationId, messages };
-}
+import { expect, type Page } from '@playwright/test';
+import { attachFakeSession, deliverAndAnswer, detachFakeSession, longChat, test } from './helpers';
 
 const shownCount = (page: Page) => page.locator('.conversation .message').count();
 

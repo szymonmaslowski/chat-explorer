@@ -1,0 +1,181 @@
+import { expect, type APIRequestContext } from '@playwright/test';
+import type { Snapshot } from '@shared/types';
+import { attachFakeSession, deliverAndAnswer, detachFakeSession, longChat, test } from './helpers';
+
+// A long main fork, and enough forks off it that the board is taller than the screen.
+async function longChatWithForks(request: APIRequestContext, forkCount: number) {
+  const { explorationId } = await longChat(request, 20);
+  const snapshot = async () =>
+    (await (await request.get(`/api/explorations/${explorationId}`)).json()) as Snapshot;
+  const [main] = (await snapshot()).forks;
+  await attachFakeSession(request, explorationId);
+  for (let index = 1; index <= forkCount; index++) {
+    await request.post(`/api/explorations/${explorationId}/submit`, {
+      data: { forkId: main!.id, globalMessage: `Side question ${index}`, newFork: true },
+    });
+    await deliverAndAnswer(request, explorationId, 'Answered.');
+  }
+  await detachFakeSession(request);
+  const { messages } = await snapshot();
+  await request.post(`/api/explorations/${explorationId}/read`, {
+    data: {
+      messageIds: messages
+        .filter((message) => message.role === 'assistant')
+        .map((message) => message.id),
+    },
+  });
+  return { explorationId, main: main! };
+}
+
+for (const viewport of [
+  { width: 1100, height: 400 },
+  { width: 390, height: 700 },
+]) {
+  test.describe(`at ${viewport.width} px`, () => {
+    test.use({ viewport, graphByDefault: false });
+
+    test('going back from a fork to the board keeps the board where it was', async ({
+      page,
+      request,
+    }) => {
+      const { explorationId } = await longChatWithForks(request, 16);
+      await page.goto(`/e/${explorationId}/map`);
+      const card = page.locator('.board-card', { hasText: 'Question 1' }).first();
+      await expect(card).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight),
+      ).toBeGreaterThan(200);
+      // The click would scroll a card out of view into it, so it is brought there first.
+      await card.scrollIntoViewIfNeeded();
+      const boardScroll = await page.evaluate(() => window.scrollY);
+
+      await card.locator('.card-link').click();
+      await expect(page.getByText('Answer 20.')).toBeVisible();
+      await page.mouse.wheel(0, 100_000);
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2,
+          ),
+        )
+        .toBe(true);
+
+      await page.goBack();
+      await expect(card).toBeVisible();
+      await page.waitForTimeout(500);
+      expect(await page.evaluate(() => window.scrollY)).toBe(boardScroll);
+    });
+
+    test('going back from a fork that is still settling keeps the board where it was', async ({
+      page,
+      request,
+    }) => {
+      const { explorationId } = await longChatWithForks(request, 16);
+      await page.goto(`/e/${explorationId}/map`);
+      const card = page.locator('.board-card', { hasText: 'Question 1' }).first();
+      await card.scrollIntoViewIfNeeded();
+      const boardScroll = await page.evaluate(() => window.scrollY);
+      await card.locator('.card-link').click();
+      // The fork opens at its end and holds it while its cards settle; going back ends the hold.
+      await expect(page.getByText('Answer 20.')).toBeVisible();
+      await page.goBack();
+      await expect(card).toBeVisible();
+      await page.waitForTimeout(1_000);
+      expect(await page.evaluate(() => window.scrollY)).toBe(boardScroll);
+    });
+
+    test('after Confirm, the page goes straight to the end, where the message is', async ({
+      page,
+      request,
+    }) => {
+      const { explorationId, messages } = await longChat(request, 20);
+      const last = messages.at(-1)!;
+      const { forks } = (await (
+        await request.get(`/api/explorations/${explorationId}`)
+      ).json()) as Snapshot;
+      await request.post(`/api/explorations/${explorationId}/comments`, {
+        data: {
+          messageId: last.id,
+          viewForkId: forks[0]!.id,
+          quote: '',
+          startOffset: 0,
+          endOffset: 0,
+          body: 'A draft to review',
+        },
+      });
+      await page.goto(`/e/${explorationId}`);
+      await expect(page.getByText('Answer 20.')).toBeVisible();
+      await page.getByPlaceholder('Reply to Claude').fill('My next question');
+      await page.getByRole('button', { name: 'Submit' }).click();
+      const review = page.getByRole('region', { name: 'Review before sending' });
+      await expect(review.locator('.confirm')).toHaveText('Confirm');
+
+      // Where the conversation sits on every frame once the review is gone: it must never show
+      // anything but its end, not a ride down from the top.
+      await page.evaluate(() => {
+        const distances: number[] = [];
+        Object.assign(window, { distancesFromEnd: distances });
+        const sample = () => {
+          if (!document.querySelector('.submit-review')) {
+            const { scrollHeight } = document.documentElement;
+            distances.push(scrollHeight - window.innerHeight - window.scrollY);
+          }
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+      await review.getByRole('button', { name: 'Confirm' }).click();
+      await expect(page.locator('.queued-submission')).toBeInViewport();
+      await page.waitForTimeout(1_500);
+      const distances = await page.evaluate(
+        () => (window as unknown as { distancesFromEnd: number[] }).distancesFromEnd,
+      );
+      expect(distances.length).toBeGreaterThan(0);
+      expect(Math.max(...distances)).toBeLessThan(2);
+    });
+
+    test('a link to a comment keeps it in place while the page above it still grows', async ({
+      page,
+      request,
+    }) => {
+      const { explorationId, messages } = await longChat(request, 20);
+      const early = messages.find((message) => message.content.startsWith('Answer 12.'))!;
+      const { forks } = (await (
+        await request.get(`/api/explorations/${explorationId}`)
+      ).json()) as Snapshot;
+      const { id: commentId } = await (
+        await request.post(`/api/explorations/${explorationId}/comments`, {
+          data: {
+            messageId: early.id,
+            viewForkId: forks[0]!.id,
+            quote: '',
+            startOffset: 0,
+            endOffset: 0,
+            body: 'A comment to link to',
+          },
+        })
+      ).json();
+      await page.goto(`/e/${explorationId}`);
+      await expect(page.getByText('Answer 20.')).toBeVisible();
+      await page.evaluate((hash) => {
+        const link = Object.assign(document.createElement('a'), { href: hash, textContent: 'go' });
+        document.body.append(link);
+        link.click();
+      }, `#c-${commentId}`);
+      const card = page.locator(`.comment-card[data-comment-id="${commentId}"]`);
+      await expect(card).toBeInViewport();
+      // The link's hash is cleared at once, so the same link works again.
+      await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+      await page.waitForTimeout(200);
+      const before = (await card.boundingBox())!.y;
+      // As a late image or card would, something above the comment grows.
+      await page.evaluate(() => {
+        const spacer = Object.assign(document.createElement('div'), { className: 'late-spacer' });
+        spacer.style.height = '600px';
+        document.querySelector('.conversation')!.prepend(spacer);
+      });
+      await page.waitForTimeout(300);
+      expect(Math.abs((await card.boundingBox())!.y - before)).toBeLessThan(2);
+    });
+  });
+}
