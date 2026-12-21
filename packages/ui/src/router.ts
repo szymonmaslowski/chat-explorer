@@ -41,10 +41,12 @@ export const router = createRouter({
     { path: '/e/:explorationId/f/:forkId/settings', component: SettingsView, props: true },
   ],
   async scrollBehavior(to, from, savedPosition) {
+    // While the page waits for content, the reader may already have gone elsewhere.
+    const isStale = () => router.currentRoute.value.fullPath !== to.fullPath;
     if (savedPosition) {
       await whenActiveExplorationLoaded();
       if (showsThread(to)) await whenWindowReady();
-      return savedPosition;
+      return isStale() ? false : savedPosition;
     }
     // Views scroll to `#m-`, `#c-` and `#n-` targets themselves once the content has rendered.
     if (to.hash) return false;
@@ -53,6 +55,7 @@ export const router = createRouter({
     if (!toThread) return { top: 0 };
     await whenActiveExplorationLoaded();
     await whenWindowReady();
+    if (isStale()) return false;
     const firstUnread = document.querySelector<HTMLElement>('.message[data-unread]');
     const target = firstUnread
       ? () => scrollTopAtStartOf(firstUnread)
