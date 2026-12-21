@@ -34,15 +34,19 @@ export class Database {
     this.depth += 1;
     try {
       const result = work();
-      this.depth -= 1;
       this.connection.exec(savepoint ? `RELEASE ${savepoint}` : 'COMMIT');
       return result;
     } catch (error) {
-      this.depth -= 1;
-      this.connection.exec(
-        savepoint ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}` : 'ROLLBACK',
-      );
+      // A failed COMMIT may have ended the transaction already; the error that matters is the
+      // first one.
+      try {
+        this.connection.exec(
+          savepoint ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}` : 'ROLLBACK',
+        );
+      } catch {}
       throw error;
+    } finally {
+      this.depth -= 1;
     }
   }
 
