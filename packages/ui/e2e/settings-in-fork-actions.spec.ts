@@ -64,10 +64,9 @@ test.describe('on a phone', () => {
     await expect(page).toHaveURL(/\/settings$/);
     await expect(page.getByRole('region', { name: 'Chat settings' })).toBeVisible();
 
-    // The same item goes back, and is marked as pressed while the settings are open.
+    // While the settings are open, the same item is labelled to close them, and goes back.
     await header.getByRole('button', { name: 'Fork actions' }).click();
-    const again = page.getByRole('menuitem', { name: 'Chat settings' });
-    await expect(again).toHaveAttribute('aria-pressed', 'true');
+    const again = page.getByRole('menuitem', { name: 'Close chat settings' });
     await again.click();
     await expect(page).toHaveURL(`/e/${explorationId}`);
   });

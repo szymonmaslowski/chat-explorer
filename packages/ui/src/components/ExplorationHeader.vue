@@ -267,12 +267,11 @@ const forksBetween = computed(() =>
               <button
                 type="button"
                 role="menuitem"
-                :aria-pressed="onSettings"
-                title="Chat settings"
+                :title="onSettings ? 'Close chat settings' : 'Chat settings'"
                 @click="(closeActions(), toggleSettings())"
               >
                 <MediaIcon name="settings" />
-                <span>Chat settings</span>
+                <span>{{ onSettings ? 'Close chat settings' : 'Chat settings' }}</span>
               </button>
             </div>
           </div>
