@@ -139,6 +139,12 @@ describe('steps of an attached terminal session', () => {
     expect((await step({ tool: 'Running pnpm e2e' })).briefRules).toBeNull();
   });
 
+  it('bring no Brief rules to a session that has had no feedback yet, even after a change', async () => {
+    const { store, step, explorationId } = setup();
+    store.setBriefInstructions(explorationId, 'Name every open PR.');
+    expect((await step({ tool: 'Editing App.vue' })).briefRules).toBeNull();
+  });
+
   it('go under its answer while it works on, until it waits for feedback again', async () => {
     const { store, hub, request, step, explorationId, mainForkId } = setup();
     store.submit(explorationId, mainForkId, 'Build it');

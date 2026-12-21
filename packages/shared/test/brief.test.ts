@@ -33,6 +33,14 @@ describe('taking the Brief out of a reply', () => {
     expect(takeBrief(atLimit).update).toEqual({ kind: 'new', text: 'x'.repeat(briefMaxLength) });
   });
 
+  it('takes a Brief of up to 3,000 characters, which fits the three-part form', () => {
+    const fits = (length: number) =>
+      takeBrief(`The answer.\n<brief>\n${'x'.repeat(length)}\n</brief>`).update !== null;
+    expect(fits(2_500)).toBe(true);
+    expect(fits(3_000)).toBe(true);
+    expect(fits(3_001)).toBe(false);
+  });
+
   it('takes a reply that is only a block, leaving no text, as the answer to the ask is', () => {
     expect(takeBrief('<brief>\nOnly this\n</brief>')).toEqual({
       content: '',
