@@ -96,3 +96,26 @@ for (const viewport of [
     await expect(page.getByLabel('Column name')).toHaveValue('system');
   });
 }
+
+// Beside a fork, the map's column scrolls by itself and already starts under the banner, so the
+// names stick under the map's header alone. Offline, the banner shows and would push them lower.
+test('column names stay under the header of the map beside a fork', async ({
+  page,
+  context,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1300, height: 500 });
+  const explorationId = await boardWithLongColumn(request);
+  await page.goto(`/e/${explorationId}`);
+  const map = page.locator('.map-column');
+  await map.getByRole('button', { name: 'Board view' }).click();
+  await expect(map.locator('[data-column="system"] .board-card')).toHaveCount(6);
+
+  await context.setOffline(true);
+  await expect(page.locator('.banner.offline')).toBeVisible();
+
+  await map.evaluate((column) => column.scrollBy(0, 250));
+  await expect.poll(() => nameUnderHeader(page, 'system')).toBe('system');
+  await expect.poll(() => nameUnderHeader(page, 'UX')).toBe('UX');
+  await context.setOffline(false);
+});
