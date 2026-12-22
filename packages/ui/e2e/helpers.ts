@@ -233,3 +233,23 @@ export async function showThread(page: Page) {
     .click();
   await expect(page).toHaveURL(/[?&]view=thread/);
 }
+
+// A fork's page and the settings scroll their own area between the header and the reply box;
+// other pages scroll the window.
+export const pageScrollTop = (page: Page) =>
+  page.evaluate(
+    () => (document.querySelector('[data-scroll-area]') ?? document.documentElement).scrollTop,
+  );
+
+export const scrollPageTo = (page: Page, top: number | 'end') =>
+  page.evaluate((target) => {
+    const scroller = document.querySelector('[data-scroll-area]') ?? document.documentElement;
+    scroller.scrollTo(0, target === 'end' ? scroller.scrollHeight : target);
+  }, top);
+
+// How far the page is from the end of what it scrolls.
+export const pageDistanceFromEnd = (page: Page) =>
+  page.evaluate(() => {
+    const scroller = document.querySelector('[data-scroll-area]') ?? document.documentElement;
+    return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+  });

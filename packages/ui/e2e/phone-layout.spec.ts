@@ -9,6 +9,7 @@ import {
   detachFakeSession,
   shimId,
   test,
+  scrollPageTo,
 } from './helpers';
 
 test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
@@ -536,7 +537,7 @@ test('keeps the banner with the unsent count at the top of a long fork', async (
   await expect(banners).toContainText(/Offline · \d+ changes? will send when online/, {
     timeout: 10_000,
   });
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await scrollPageTo(page, 'end');
   await expect(banners).toBeInViewport();
   const bannerBox = (await banners.boundingBox())!;
   expect(bannerBox.y).toBe(0);
@@ -675,7 +676,7 @@ for (const width of [360, 390]) {
     ).toHaveCount(0);
     await page.keyboard.press('Escape');
 
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await scrollPageTo(page, 0);
     await scroll.click();
     await expect(page.getByText('Paragraph 60.')).toBeInViewport();
   });

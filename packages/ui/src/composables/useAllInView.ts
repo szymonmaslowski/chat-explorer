@@ -1,4 +1,5 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
+import { observePageContent, onPageScroll } from '../lib/page-scroll';
 
 // Enough of a card to recognise it, or all of a card shorter than that.
 const enoughPixels = 48;
@@ -36,17 +37,18 @@ export function useAllInView(ids: Ref<string[]>, bottomEdge: () => HTMLElement |
   let observer: ResizeObserver | null = null;
   // A card can render without the page changing size, when the page already fills the screen.
   let mutations: MutationObserver | null = null;
+  let stopScrollListening = () => {};
   onMounted(() => {
-    window.addEventListener('scroll', schedule, { passive: true });
+    stopScrollListening = onPageScroll(schedule);
     window.addEventListener('resize', schedule);
     observer = new ResizeObserver(schedule);
-    observer.observe(document.body);
+    observePageContent(observer);
     mutations = new MutationObserver(schedule);
     mutations.observe(document.body, { childList: true, subtree: true });
     schedule();
   });
   onBeforeUnmount(() => {
-    window.removeEventListener('scroll', schedule);
+    stopScrollListening();
     window.removeEventListener('resize', schedule);
     observer?.disconnect();
     mutations?.disconnect();

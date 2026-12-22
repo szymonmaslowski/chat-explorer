@@ -1,6 +1,7 @@
 import { withPrefix } from '@shared/ids';
 import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router';
 import { holdScroll, releaseScrollHold } from './lib/hold-scroll';
+import { pageScrollHeight, pageScrollTop, scrollPageTo } from './lib/page-scroll';
 import { scrollTopAtStartOf } from './lib/reading-line';
 import { whenWindowReady } from './composables/useMessageWindow';
 import { whenActiveExplorationLoaded } from './stores/exploration';
@@ -41,28 +42,42 @@ export const router = createRouter({
     { path: '/e/:explorationId/f/:forkId/settings', component: SettingsView, props: true },
   ],
   async scrollBehavior(to, from, savedPosition) {
+    currentEntry = historyEntry();
     // While the page waits for content, the reader may already have gone elsewhere.
     const isStale = () => router.currentRoute.value.fullPath !== to.fullPath;
+    // Back and forward: the router passes the window's place, and the page's own is kept here.
     if (savedPosition) {
       await whenActiveExplorationLoaded();
       if (showsThread(to)) await whenWindowReady();
-      return isStale() ? false : savedPosition;
+      if (!isStale()) scrollPageTo({ top: savedScrollTops.get(currentEntry) ?? savedPosition.top });
+      return;
     }
     // Views scroll to `#m-`, `#c-` and `#n-` targets themselves once the content has rendered.
-    if (to.hash) return false;
+    if (to.hash) return;
     const toThread = showsThread(to);
-    if (to.path === from.path && !(toThread && !showsThread(from))) return false;
-    if (!toThread) return { top: 0 };
+    if (to.path === from.path && toThread === showsThread(from)) return;
+    if (!toThread) {
+      scrollPageTo({ top: 0 });
+      return;
+    }
     await whenActiveExplorationLoaded();
     await whenWindowReady();
-    if (isStale()) return false;
+    if (isStale()) return;
     const firstUnread = document.querySelector<HTMLElement>('.message[data-unread]');
-    const target = firstUnread
-      ? () => scrollTopAtStartOf(firstUnread)
-      : () => document.documentElement.scrollHeight;
+    const target = firstUnread ? () => scrollTopAtStartOf(firstUnread) : pageScrollHeight;
     holdScroll(target);
-    return { top: target() };
+    scrollPageTo({ top: target() });
   },
+});
+
+// The router restores only the window's place, and a fork's page scrolls its own area, so the
+// place each history entry's page was left at is kept here, read from whatever scrolls it.
+const savedScrollTops = new Map<number, number>();
+const historyEntry = (): number =>
+  typeof window.history.state?.position === 'number' ? window.history.state.position : -1;
+let currentEntry = historyEntry();
+router.beforeEach(() => {
+  savedScrollTops.set(currentEntry, pageScrollTop());
 });
 
 // Only a new page ends a hold: a view clears its own `#c-` hash while its hold is still settling.

@@ -25,6 +25,7 @@ import { useCopied } from '../composables/useCopied';
 import { armedChip, chipAt, touched } from '../lib/reference-click';
 import { blockClipboardText } from '../lib/clipboard';
 import { scrollToAndFlash } from '../lib/flash';
+import { pageScrollTop, pageViewport, scrollPageBy, scrollPageTo } from '../lib/page-scroll';
 import {
   blockIndexAt,
   blockTextRange,
@@ -316,10 +317,8 @@ function scrollToComment(commentId: string) {
 }
 
 function scrollToRange(range: Range) {
-  const header = document.querySelector('[data-sticky-header]');
-  const headerHeight = header ? header.getBoundingClientRect().height : 0;
-  const top = firstLineRect(range).top + window.scrollY - headerHeight - 140;
-  window.scrollTo({ top, behavior: 'smooth' });
+  const top = firstLineRect(range).top + pageScrollTop() - pageViewport().top - 140;
+  scrollPageTo({ top, behavior: 'smooth' });
   if (!range.collapsed) flash(range);
   return true;
 }
@@ -406,7 +405,7 @@ function placeActions(
   const dockTop = document.querySelector('[data-dock]')?.getBoundingClientRect().top ?? Infinity;
   const layerTop = layer.value!.getBoundingClientRect().top;
   const coveredBy = layerTop + below + height + 8 - dockTop;
-  if (coveredBy > 0 && coarsePointer.value) window.scrollBy({ top: coveredBy, behavior: 'smooth' });
+  if (coveredBy > 0 && coarsePointer.value) scrollPageBy({ top: coveredBy, behavior: 'smooth' });
   return {
     messageId: root.dataset.anchorRoot!,
     anchor,
@@ -850,7 +849,7 @@ async function showOnlyDrafts(root: HTMLElement) {
   markDraftPaths();
   await nextTick();
   markDraftPaths();
-  window.scrollTo({ top: 0 });
+  scrollPageTo({ top: 0 });
   measure();
 }
 
@@ -866,7 +865,7 @@ async function showText(root: HTMLElement) {
     await nextTick();
     scrollToComment(jumpTo);
   } else if (card?.isConnected) {
-    window.scrollBy({ top: card.getBoundingClientRect().top - cardTop });
+    scrollPageBy({ top: card.getBoundingClientRect().top - cardTop });
   }
 }
 

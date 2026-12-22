@@ -1,6 +1,13 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 import type { Snapshot } from '@shared/types';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, longChat, test } from './helpers';
+import {
+  attachFakeSession,
+  deliverAndAnswer,
+  detachFakeSession,
+  longChat,
+  pageDistanceFromEnd,
+  test,
+} from './helpers';
 
 // A long main fork, and enough forks off it that the board is taller than the screen.
 async function longChatWithForks(request: APIRequestContext, forkCount: number) {
@@ -51,14 +58,10 @@ for (const viewport of [
 
       await card.locator('.card-link').click();
       await expect(page.getByText('Answer 20.')).toBeVisible();
+      // The wheel over the messages, which scroll on their own between the header and the reply box.
+      await page.locator('[data-scroll-area]').hover();
       await page.mouse.wheel(0, 100_000);
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2,
-          ),
-        )
-        .toBe(true);
+      await expect.poll(() => pageDistanceFromEnd(page)).toBeLessThan(2);
 
       await page.goBack();
       await expect(card).toBeVisible();
@@ -116,9 +119,9 @@ for (const viewport of [
         const distances: number[] = [];
         Object.assign(window, { distancesFromEnd: distances });
         const sample = () => {
-          if (!document.querySelector('.submit-review')) {
-            const { scrollHeight } = document.documentElement;
-            distances.push(scrollHeight - window.innerHeight - window.scrollY);
+          const scroller = document.querySelector('[data-scroll-area]');
+          if (scroller && !document.querySelector('.submit-review')) {
+            distances.push(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop);
           }
           requestAnimationFrame(sample);
         };

@@ -1,5 +1,12 @@
 import { expect, type Page } from '@playwright/test';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, longChat, test } from './helpers';
+import {
+  attachFakeSession,
+  deliverAndAnswer,
+  detachFakeSession,
+  longChat,
+  test,
+  scrollPageTo,
+} from './helpers';
 
 const shownCount = (page: Page) => page.locator('.conversation .message').count();
 
@@ -33,7 +40,7 @@ test('opens a long fork on its newest messages and loads older ones above, keepi
   await expect
     .poll(
       async () => {
-        await page.evaluate(() => window.scrollTo(0, 0));
+        await scrollPageTo(page, 0);
         return shownCount(page);
       },
       { timeout: 15_000 },

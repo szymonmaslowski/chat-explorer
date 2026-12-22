@@ -178,7 +178,7 @@ test('a new component with too long a line cannot widen the page', async ({ page
   await expect(page.locator('.exploration-header')).toBeVisible();
   // Styled through the DOM, since the page's content policy blocks style attributes.
   const addToConversation = (style: Record<string, string>, inFlexRow: boolean) =>
-    page.locator('.main-column').evaluate(
+    page.locator('[data-scroll-area]').evaluate(
       (column, { style, inFlexRow, text }) => {
         const line = document.createElement('span');
         line.textContent = text;

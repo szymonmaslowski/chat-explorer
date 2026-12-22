@@ -1,5 +1,12 @@
 import { expect } from '@playwright/test';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, shimId, test } from './helpers';
+import {
+  attachFakeSession,
+  deliverAndAnswer,
+  detachFakeSession,
+  shimId,
+  test,
+  scrollPageTo,
+} from './helpers';
 
 test('shows the comments an answer part answers as cards above it', async ({ page, request }) => {
   const { explorationId } = await (
@@ -68,7 +75,7 @@ test('shows the comments an answer part answers as cards above it', async ({ pag
   const revealed = page.locator('.comment-card.submitted', { hasText: 'Why these?' });
   await expect(revealed).toBeVisible();
 
-  await page.evaluate(() => window.scrollTo({ top: 0 }));
+  await scrollPageTo(page, 0);
   await revealed.getByRole('button', { name: 'Show the answer' }).click();
   await expect(cards.first()).toBeInViewport();
 
@@ -134,7 +141,7 @@ test('keeps general comments and the reply text as sent cards the answer leads b
   await expect(userMessage.locator('.content')).toHaveCount(0);
 
   const cards = page.locator('.message.assistant').last().locator('.answer-card');
-  await page.evaluate(() => window.scrollTo({ top: 0 }));
+  await scrollPageTo(page, 0);
   await cards.last().getByRole('link', { name: 'Show the comment' }).click();
   await expect(sent.last()).toBeInViewport();
   await sent.first().getByRole('button', { name: 'Show the answer' }).click();

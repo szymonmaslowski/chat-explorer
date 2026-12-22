@@ -7,6 +7,7 @@ import {
   seededDraftQuote,
   tapQuotedText,
   test,
+  scrollPageTo,
 } from './helpers';
 
 test('starts a new exploration', async ({ page }) => {
@@ -171,7 +172,7 @@ test.describe('on a phone', () => {
     const explorationId = await startAnsweredChat(request, paragraphs.join('\n\n'));
     await page.goto(`/e/${explorationId}`);
     await expect(page.getByText('Paragraph 30 here.')).toBeAttached();
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await scrollPageTo(page, 'end');
     await page.evaluate(() => {
       const paragraph = [...document.querySelectorAll('.content p')].at(-1)!;
       const range = document.createRange();

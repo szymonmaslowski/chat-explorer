@@ -6,6 +6,7 @@ import {
   detachFakeSession,
   test,
   showThread,
+  pageScrollTop,
 } from './helpers';
 import { fakeRunner } from './coordinator-helpers';
 import { checkEveryMs, seenAfterMs } from '../src/lib/read-timing';
@@ -230,11 +231,11 @@ test('switching to the Thread of a long fork lands at its end', async ({ page, r
   await page.setViewportSize({ width: 1000, height: 700 });
   await page.goto(`/e/${explorationId}?view=brief`);
   await expect(page.getByRole('region', { name: 'Brief' })).toBeVisible();
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(await pageScrollTop(page)).toBe(0);
   await showThread(page);
   await expect(page.getByText('Answer 7, paragraph 8.')).toBeInViewport();
   await expect(page.getByPlaceholder('Reply to Claude')).toBeInViewport();
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+  expect(await pageScrollTop(page)).toBeGreaterThan(1000);
 });
 
 test('keeps an unread answer unread, and marked, while the page shows the Brief', async ({

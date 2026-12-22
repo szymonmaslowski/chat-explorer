@@ -1,3 +1,5 @@
+import { pageScrollTop, scrollPageBy } from './page-scroll';
+
 // Where the middle of the block being read sits, as a share of the visible height: a little
 // above the centre, so more of what comes next shows below it than what came before above it.
 const readingLine = 0.4;
@@ -22,7 +24,7 @@ export function bringToReadingLine(element: HTMLElement) {
     box.height > visibleHeight * tallBlockShare
       ? visibleTop + topMarginPx
       : visibleTop + visibleHeight * readingLine - box.height / 2;
-  window.scrollBy({ top: box.top - targetTop, behavior: 'smooth' });
+  scrollPageBy({ top: box.top - targetTop, behavior: 'smooth' });
 }
 
 function distanceToStart(element: HTMLElement) {
@@ -31,9 +33,9 @@ function distanceToStart(element: HTMLElement) {
 
 // Brings the start of the element just under the header.
 export function scrollToStart(element: HTMLElement) {
-  window.scrollBy({ top: distanceToStart(element), behavior: 'smooth' });
+  scrollPageBy({ top: distanceToStart(element), behavior: 'smooth' });
 }
 
 // The page scroll position that brings the start of the element just under the header.
 export const scrollTopAtStartOf = (element: HTMLElement) =>
-  window.scrollY + distanceToStart(element);
+  pageScrollTop() + distanceToStart(element);
