@@ -3,6 +3,7 @@ import { credentialNamePattern, credentialTypes } from '@chat-explorer/shared/ne
 import {
   runnerIdHeader,
   runnerReplacedError,
+  type RunContext,
   type RunInput,
 } from '@chat-explorer/shared/protocol.js';
 import type { Hono } from 'hono';
@@ -51,6 +52,10 @@ const activityBody = leaseBody.extend({
   text: z.string().min(1),
 });
 const sessionBody = leaseBody.extend({ sessionId: z.string().min(1) });
+const writtenBriefBody = leaseBody.extend({
+  pointId: z.string(),
+  text: z.string().max(100_000).nullable(),
+});
 const usageBody = leaseBody.extend({
   model: z.string().min(1),
   contextTokens: z.number().int().min(0),
@@ -237,22 +242,39 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     const { leaseId, resume } = contextBody.parse(await context.req.json());
     const pendingIds = new Set(runs.pendingInput(forkId, leaseId).map((message) => message.id));
     const { parentForkId, baseMessageId } = store.fork(forkId);
-    const startingBrief =
-      !resume && parentForkId && baseMessageId && store.forkBrief(forkId) === null
-        ? await startingBriefs.asOf(parentForkId, baseMessageId, {
-            signal: context.req.raw.signal,
-            onWait: () => {
-              const tip = store.fork(forkId).tipMessageId;
-              if (tip) {
-                runs.addActivity(forkId, leaseId, {
-                  afterMessageId: tip,
-                  kind: 'progress',
-                  text: "Waiting for the parent fork's Brief",
-                });
-              }
-            },
-          })
-        : null;
+    const step = (text: string) => () => {
+      const tip = store.fork(forkId).tipMessageId;
+      if (tip) runs.addActivity(forkId, leaseId, { afterMessageId: tip, kind: 'progress', text });
+    };
+    const waiting = {
+      signal: context.req.raw.signal,
+      onWait: step("Waiting for the parent fork's Brief"),
+    };
+    const needsStartingBrief =
+      !resume && parentForkId && baseMessageId && store.forkBrief(forkId) === null;
+    let startingBrief = needsStartingBrief
+      ? await startingBriefs.asOf(parentForkId, baseMessageId, waiting)
+      : null;
+    if (needsStartingBrief && !startingBrief) {
+      const writeBrief = await startingBriefs.toWrite(parentForkId, baseMessageId, waiting);
+      if (writeBrief) {
+        step("Writing the parent fork's Brief")();
+        const { model, coding, network, systemPrompt } = buildRunContext(store, forkId, {
+          resume: true,
+          pendingIds,
+        });
+        return context.json<RunContext>({
+          model,
+          coding,
+          network,
+          systemPrompt,
+          history: null,
+          writeBrief,
+        });
+      }
+      // Another child's runner wrote it meanwhile, or the write failed.
+      startingBrief = await startingBriefs.asOf(parentForkId, baseMessageId, waiting);
+    }
     const runContext = buildRunContext(store, forkId, {
       resume,
       pendingIds,
@@ -263,6 +285,17 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     if (!resume) runs.markOthersSeen(forkId, leaseId);
     runs.markBriefRulesSeen(forkId, leaseId);
     return context.json(runContext);
+  });
+
+  app.post('/api/runner/forks/:forkId/written-brief', async (context) => {
+    const forkId = context.req.param('forkId');
+    const { leaseId, pointId, text } = writtenBriefBody.parse(await context.req.json());
+    runs.checkLease(forkId, leaseId);
+    const { parentForkId, baseMessageId } = store.fork(forkId);
+    if (parentForkId && baseMessageId === pointId) {
+      startingBriefs.written(parentForkId, pointId, text);
+    }
+    return context.json({ ok: true });
   });
 
   app.post('/api/runner/forks/:forkId/turn/start', async (context) => {
