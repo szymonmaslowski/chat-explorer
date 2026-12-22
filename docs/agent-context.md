@@ -1,12 +1,12 @@
 # What a fork's engine is told, and when
 
-A temporary version of this page. It records what the code does at commit `1746671`, so the documentation fork can fold it into its structure and so changes to the context can be judged against it. When the code changes, change this page in the same pull request.
+What the code sends a fork's engine, and when. When the code changes, change this page in the same pull request. The Brief itself, how a reply writes it and when the fork is asked for it, is described with the Brief.
 
 "Engine" means the Claude Code process in a fork's container. "Session" is Claude Code's own conversation, kept in a file on the host (`~/.chat-explorer/runner/forks/<fork id>/claude-projects`), so it outlives the container.
 
 ## The short version
 
-- **The conversation history is sent once per session,** with the fork's first message. It is the biggest part of a new session's size: about three quarters of the first request in a measured fork of a long chat.
+- **The conversation is sent once per session,** with the fork's first message: a Brief in place of the older messages, then the newest messages, at most 30,000 characters of them (section 2a). Before the Brief took that place, the parent's copied messages were about three quarters of the first request in a measured fork of a long chat.
 - **The system prompt is sent on every container start.** The runner passes it as `--append-system-prompt`, new session or resumed.
 - **The digest of the other forks and the notes index are sent once per session,** inside that first message. After that the engine only hears *changes*: one short block before each new message.
 - **Nothing is re-sent each turn.** Within a session, Claude Code already holds the conversation.
@@ -29,15 +29,50 @@ Claude Code adds its own base prompt and the definitions of the tools it was giv
 
 **The first message** is the history block put before the user's message, in this order:
 
-1. An intro: the fork and chat ids, and how many earlier messages were left out.
+1. An intro: the fork and chat ids, and how many earlier messages the Brief sums up or were left out.
 2. "This fork is new: give it a summary" when the fork has no answer yet or is marked `needs_summary`.
-3. "This chat has no title yet" when the chat has none.
-4. **The digest of the other forks.** One line per fork: id, summary, and an excerpt (300 characters) of its latest answer. Archived forks are left out. At most 30 lines, in creation order, so with more than 30 forks it is the *newest* that fall off ("and N more, see list_forks"). It is left out for a fork whose awareness is *separate* ("hears other forks" off).
-5. **The notes index.** Group names and note topics, at most 60 notes ("and N more, see list_notes").
-6. **The messages.** The newest messages of the fork's path, oldest first, as `<message id role>` blocks, until their text reaches `historyBudget` (120,000 characters). A fork's path includes its parent's messages, so a fork of a long chat starts with up to that much. What doesn't fit is a pointer to `read_fork`.
-7. **Request records.** Each request the fork made and how it was decided, shown after the message it was asked under. These are not counted in the budget. They are marked as reported, so a later turn doesn't repeat them.
+3. "This fork has no Brief of its own yet: end your first reply with a `<brief>` block" when the fork has none. A child that has just read its parent's Brief would otherwise answer with the unchanged marker, which does nothing on a fork with no Brief.
+4. "This chat has no title yet" when the chat has none.
+5. **The digest of the other forks.** One line per fork: id, summary, and an excerpt (300 characters) of its latest answer. Archived forks are left out. At most 30 lines, in creation order, so with more than 30 forks it is the *newest* that fall off ("and N more, see list_forks"). It is left out for a fork whose awareness is *separate* ("hears other forks" off).
+6. **The notes index.** Group names and note topics, at most 60 notes ("and N more, see list_notes").
+7. **A Brief,** when there is one to start from: the fork's own, or its parent's as of the branch point. Section 2a says which.
+8. **The messages,** under labels, as `<message id role>` blocks, oldest first, within `historyBudget` (30,000 characters). Section 2a says which ones. What doesn't fit is a pointer to `read_fork`.
+9. **Request records.** Each request the fork made and how it was decided, shown after the message it was asked under. These are not counted in the budget. They are marked as reported, so a later turn doesn't repeat them.
 
 Then the daemon marks the chat as heard: the engine's idea of "what happened elsewhere" starts from here.
+
+## 2a. Where a new session starts from
+
+`buildRunContext` (`run-context.ts`) builds the conversation part of a new session in one of three ways. Each new session logs one line with the way it took and its size: `New session of fork <id>: <rule>, <shown> of <all> messages, <n> characters.`
+
+**A child's first session: the parent's Brief as of the branch point.** The context route asks `StartingBriefs.asOf(parent, branch point)` (`starting-brief.ts`), then the child gets:
+
+1. the parent's Brief, under "The parent fork's Brief, as of the point this fork branched from", in a `<parent-brief>` block;
+2. the parent's messages after that Brief's cover, up to the branch point, under "The parent's messages after that Brief, up to where this fork started". When the Brief covers the branch point, that's just the last exchange, under "The parent's last exchange before this fork started";
+3. the child's own messages, under "This fork's own messages".
+
+The last exchange, the user's message and the answer the child branched from, is always sent word for word, even when the Brief covers it, so the agent sees the reply it continues from. *Why:* a Brief of at most 3,000 characters stands in for up to 120,000 characters of copied messages, which every later request read again from the cache, and every resume after the cache expired read at full price.
+
+The parent's Brief can be used only when its **cover is on the child's path, at or before the branch point**. A Brief with no cover, or one whose cover is after the branch point or no longer on the path, would tell the child about conversation it never had. `asOf` finds it this way:
+
+| Case | Rule | What the child starts from |
+|---|---|---|
+| The Brief covers the branch point | `covered` | the Brief and the last exchange |
+| The branch point is the parent's newest message, the Brief is behind, and the parent's session is warm and idle | `asked` | the parent is asked for its Brief first (the on-demand ask, `askForBrief`), and the child waits up to 2 minutes for it |
+| The Brief ends before the branch point, and the parent can't be asked cheaply | `with-gap` | the Brief and the messages after its cover |
+| The Brief is after the branch point, but an earlier child of the same point started from one | `remembered` | that Brief |
+| None of these | `history` | the parent's newest messages, within the budget |
+
+- **Warm or cold.** A session is warm while its last request is younger than the provider's cache lifetime. The runner reads the lifetime from each request's usage (`ephemeral_1h_input_tokens` or `ephemeral_5m_input_tokens` in Claude Code's stream) and the daemon keeps it with the time of the request (`sessionWarm` in `runs.ts`). An engine that doesn't report one counts as 5 minutes, and after a daemon restart every session counts as cold. *Why:* a warm ask reads the parent's session from the cache, about a tenth of a cold read; a cold ask would read all of it at full price, while the gap is a few messages. A wrong guess changes the cost, never what the child gets.
+- **Only the newest message is asked about.** A parent asked about an older point would write a Brief that also covers what came after it.
+- **Remembered by branch point.** What `asOf` finds for a point is kept in memory, so the children of one point start alike, and a search still waiting for an ask is shared. It's used only while the child has no Brief of its own, and lost with a daemon restart, after which it's found again by the same rules.
+- **Branching at an older message, or from a parent with no Brief,** falls back to `history` for now. A writer that makes a Brief as of the branch point will take these cases.
+
+**A fork's own new session: its own Brief.** A fork that has a Brief and starts a new session anyway, as after a lost session file or a change of engine, gets its own Brief in a `<fork-brief>` block, its first message, the last exchange the Brief covers, and the messages after it.
+
+**No Brief at all: the newest messages.** The messages of the fork's path, newest first, within the budget.
+
+**The budget.** Whatever the way, the messages shown are at most `historyBudget` characters, newest first. Three are always kept: the last exchange at the branch point or the Brief's cover, the fork's first own message, because it states the fork's task, and the newest message.
 
 ## 3. A new message
 
@@ -51,7 +86,7 @@ A message that arrives *during* a turn goes into the running engine at once, wit
 
 ## 4. A turn
 
-The engine works and calls tools. The text it writes before a tool call is shown as activity, the text after the last one is the answer. The answer is posted when the turn ends, unless it is exactly `[no reply]`. The `answer` tool posts a message early. Each turn's usage is reported, which is where the context figure in the page comes from.
+The engine works and calls tools. The text it writes before a tool call is shown as activity, the text after the last one is the answer. The answer is posted when the turn ends, unless it is exactly `[no reply]`. The `answer` tool posts a message early. Each request's usage is reported, which is where the context figure in the page comes from, together with the lifetime of the cache it wrote, which says how long the session stays warm (section 2a).
 
 What the engine reads through tools (`read_fork`, `read_notes`, files) adds to the session and stays in it.
 
@@ -86,13 +121,15 @@ The same path covers a change of the coding switch or the credentials.
 
 ## 8. When the session is not resumed
 
-A fork whose session id is unknown starts a new session, with the full context again. I found no code that clears the id once recorded. Whether a long session is compacted by Claude Code itself is not handled by the app, and I haven't checked it.
+A fork whose session id is unknown starts a new session, with a new context. A fork with a Brief starts from its own Brief (section 2a). I found no code that clears the id once recorded. Whether a long session is compacted by Claude Code itself is not handled by the app, and I haven't checked it.
 
 ## Where each part lives
 
 | Part | Code |
 |---|---|
 | System prompt, digest, notes index, history | `packages/backend/src/store/run-context.ts` |
+| A parent's Brief as of a branch point | `packages/backend/src/store/starting-brief.ts` |
+| Whether a session is warm | `sessionWarm` in `packages/backend/src/store/runs.ts`, from the usage read in `packages/runner/src/claude-stream.ts` |
 | The changed-forks block | `othersUpdate` in `packages/backend/src/store/runs.ts` |
 | Request records and outcomes | `historyRecords` and `takeOutcomes` in `packages/backend/src/store/requests.ts` |
 | Coding-fork prompt, container flags, `--resume` | `packages/runner/src/claude-engine.ts` |
@@ -165,7 +202,7 @@ fork_runs (after the claim)
   lease_id:          lease_7hq…
   runner_id:         runner_…
   lease_expires_at:  60 seconds from now
-  status:            answering
+  status:            working
   session_id:        NULL                  (no Claude Code session has been recorded for this fork)
 ```
 
@@ -189,7 +226,7 @@ The lease carries `sessionId` from `fork_runs.session_id`. Here it is `null`, wh
 { "leaseId": "lease_7hq…", "resume": false }
 ```
 
-*Output:* the daemon builds the context in `buildRunContext` and returns it. It holds the model, the coding switch, the allowed hosts, the system prompt, and the history block. The layout of the history block is described in section 2.
+*Output:* the daemon builds the context in `buildRunContext` and returns it. It holds the model, the coding switch, the allowed hosts, the system prompt, and the history block. The layout of the history block is described in section 2. The example is a fork whose parent had no Brief; with one, a `<parent-brief>` block and the last exchange take the place of the parent's messages (section 2a).
 
 ```json
 {
@@ -226,7 +263,7 @@ The system prompt goes in through `--append-system-prompt`. Claude Code adds its
 {"type":"user","message":{"role":"user","content":"This is fork fork_ab12cd34ef of chat chat_htj2j6mjtg. Its conversation so far follows; …\n\n<message id=\"nam3bmmrt0\" role=\"assistant\">\n…\n</message>\n\nWhy is the digest capped at 30 forks, and why the oldest ones?"}}
 ```
 
-*Output:* the runner marks the turn as open (`startTurn`), and the runner clears its copy of the history, so that it never sends it again in this container. In the database, `fork_runs.status` stays `answering`.
+*Output:* the runner marks the turn as open (`startTurn`), and the runner clears its copy of the history, so that it never sends it again in this container. In the database, `fork_runs.status` stays `working`.
 
 **Step 2.5. The engine answers.**
 
@@ -426,4 +463,4 @@ The number 134,000 stands for the size of the session at that moment, and is not
 
 *Input:* a fork whose `fork_runs.session_id` is empty, even though it has run before. I found no code that clears it once it is recorded, so this is a case that shouldn't happen, but the code allows it.
 
-*Output:* the runner treats it as a new session, as in phase 2. The fork gets the full history block, the digest and the notes index again.
+*Output:* the runner treats it as a new session, as in phase 2. The fork gets a history block, the digest and the notes index again. A fork that has a Brief of its own starts from it, with the messages after it (section 2a).
