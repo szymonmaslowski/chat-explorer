@@ -1494,3 +1494,32 @@ describe("a fork requested in a chat's first turn", () => {
     expect(store.fork(asked.forkId!).baseMessageId).toBe(question.id);
   });
 });
+
+describe('a fork asked for in a first turn that ended unanswered', () => {
+  it('can be approved once a later turn answers, and starts after that answer', () => {
+    const context = createTestStore();
+    const { store, runs } = context;
+    const { exploration, mainFork } = store.createExploration({
+      title: 'New',
+      messages: [{ role: 'user', content: 'Split the work' }],
+    });
+    const requests = new RequestStore(store);
+    const first = runs.claim(mainFork.id, 'runner-a')!;
+    runs.pendingInput(mainFork.id, first.leaseId);
+    runs.startTurn(mainFork.id, first.leaseId);
+    const asked = requests.request(mainFork.id, 'fork', forkAction());
+    runs.stopped(mainFork.id, first.leaseId, null);
+    expect(() => requests.decide(asked.requestId, { decision: 'approve' })).toThrow(
+      /Approve it once the answer is there/,
+    );
+    // The owner asks again, and the second turn answers.
+    store.submit(exploration.id, mainFork.id, 'Try again');
+    const second = runs.claim(mainFork.id, 'runner-a')!;
+    const [question] = runs.pendingInput(mainFork.id, second.leaseId);
+    runs.startTurn(mainFork.id, second.leaseId);
+    const answer = runs.answer(mainFork.id, second.leaseId, 'Here are the parts.');
+    runs.finishTurn(mainFork.id, second.leaseId, question!.id);
+    requests.decide(asked.requestId, { decision: 'approve' });
+    expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
+  });
+});

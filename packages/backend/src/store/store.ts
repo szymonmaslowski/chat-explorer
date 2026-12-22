@@ -2007,7 +2007,13 @@ export class ChatStore {
     while (start >= 0 && path[end + 1]?.role === 'assistant') end += 1;
     if (end > start) return path[end]!.id;
     const before = start >= 0 ? path.slice(0, start + 1) : path;
-    return before.findLast((message) => message.role === 'assistant')?.id ?? null;
+    // With no answer up to there, as after a first turn that ended unanswered, the newest answer
+    // of a later turn: a fork asked for then may start once the fork has answered anything.
+    return (
+      before.findLast((message) => message.role === 'assistant')?.id ??
+      path.findLast((message) => message.role === 'assistant')?.id ??
+      null
+    );
   }
 
   // The message a new fork of this parent starts after: the given one, which has to be on the
