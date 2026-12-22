@@ -61,13 +61,20 @@ The parent's Brief can be used only when its **cover is on the child's path, at 
 | The branch point is the parent's newest message, the Brief is behind, and the parent's session is warm and idle | `asked` | the parent is asked for its Brief first (the on-demand ask, `askForBrief`), and the child waits up to 60 seconds for it, with the step "Waiting for the parent fork's Brief" on its page |
 | The Brief ends before the branch point, and the parent can't be asked cheaply | `with-gap` | the Brief and the messages after its cover |
 | The Brief is after the branch point, but an earlier child of the same point started from one | `remembered` | that Brief |
-| None of these | `history` | the parent's newest messages, within the budget |
+| The branch point is older than the Brief's cover, or the parent has no Brief | `written` | a Brief the writer writes as of the branch point |
+| The writer failed | `history` | the parent's newest messages, within the budget |
 
 - **Warm or cold.** A session is warm while its last request is younger than the provider's cache lifetime. The runner reads the lifetime from each request's usage (`ephemeral_1h_input_tokens` or `ephemeral_5m_input_tokens` in Claude Code's stream) and the daemon keeps it with the time of the request (`sessionWarm` in `runs.ts`). An engine that doesn't report one counts as 5 minutes, and after a daemon restart every session counts as cold. *Why:* a warm ask reads the parent's session from the cache, about a tenth of a cold read; a cold ask would read all of it at full price, while the gap is a few messages. A wrong guess changes the cost, never what the child gets.
 - **The wait.** The ask counts as running from the request until the end of the parent's turn that answers it, so the parent looking idle before that turn starts doesn't end the wait. An ask the runner hasn't taken when the 60 seconds run out is withdrawn: asked later, the parent's cache may have run out, and nobody waits for it. Every child waiting on the search gets the step, also one that joins a search already waiting. A runner that drops its request stops waiting; the search goes on for any other child of the same point, and once none is left the untaken ask is withdrawn at once.
 - **Only the newest message is asked about.** A parent asked about an older point would write a Brief that also covers what came after it.
 - **Remembered by branch point.** What `asOf` finds for a point is kept in memory, so the children of one point start alike, and a search still waiting for an ask is shared. It's used only while the child has no Brief of its own, and lost with a daemon restart, after which it's found again by the same rules.
-- **Branching at an older message, or from a parent with no Brief,** falls back to `history` for now. A writer that makes a Brief as of the branch point will take these cases.
+- **The writer** (`brief-writer.ts`) writes a Brief as of the branch point when the parent's own Brief can't be used: it's after the point, or there is none. It's used even when the parent is warm, because the parent's session knows what came after the point.
+  - **Where it runs.** The daemon can't call a model, so the context reply carries `writeBrief` (the point, the prompt and the model) instead of a history. The child's runner gets it written with `engine.complete` in a short-lived container, sends it back (`POST …/written-brief`), and asks for the context again. The child's page shows the step "Writing the parent fork's Brief".
+  - **What it reads.** The parent's messages up to the point, at most the last 20, each cut at 6,000 characters, the oldest dropped until they're at most 30,000 characters together. It never gets the parent's current Brief, which may describe conversation after the point. *Why these numbers:* a test on one long conversation got 81 to 82% of the facts with no wrong statements, at about 12k input tokens. They're tuned later from the log.
+  - **What it's asked.** The Brief's form (`briefForm`) and the chat's Brief rules (`briefRules`), the same text the agents get, so a written Brief reads like one the agent wrote. A reply that is empty or over 3,000 characters counts as a failure.
+  - **Model:** Sonnet (`briefWriterModel`). *Why:* the cheaper model's hidden thinking made its output swing from 600 to 6,000 tokens a call in the test.
+  - **One write per branch point.** The first child's runner writes it; another child of the same point waits for that, with the waiting step, for up to 2 minutes. A failed write isn't tried again for 10 minutes, and those children start from `history`.
+  - **Kept.** The written Brief is remembered for the branch point. A parent that has no Brief gets it too, with its cover at the branch point, so later children of that point or after it use it as the parent's own. That write is conditional (`keepWrittenBrief`): it's kept only if the parent still has no Brief, so a Brief the agent wrote meanwhile always wins.
 
 **A fork's own new session: its own Brief.** A fork that has a Brief and starts a new session anyway, as after a lost session file or a change of engine, gets its own Brief in a `<fork-brief>` block, its first message, the last exchange the Brief covers, and the messages after it.
 
@@ -130,6 +137,7 @@ A fork whose session id is unknown starts a new session, with a new context. A f
 |---|---|
 | System prompt, digest, notes index, history | `packages/backend/src/store/run-context.ts` |
 | A parent's Brief as of a branch point | `packages/backend/src/store/starting-brief.ts` |
+| The writer's prompt and reply | `packages/backend/src/store/brief-writer.ts` |
 | Whether a session is warm | `sessionWarm` in `packages/backend/src/store/runs.ts`, from the usage read in `packages/runner/src/claude-stream.ts` |
 | The changed-forks block | `othersUpdate` in `packages/backend/src/store/runs.ts` |
 | Request records and outcomes | `historyRecords` and `takeOutcomes` in `packages/backend/src/store/requests.ts` |
