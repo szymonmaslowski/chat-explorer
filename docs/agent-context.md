@@ -97,3 +97,265 @@ A fork whose session id is unknown starts a new session, with the full context a
 | Request records and outcomes | `historyRecords` and `takeOutcomes` in `packages/backend/src/store/requests.ts` |
 | Coding-fork prompt, container flags, `--resume` | `packages/runner/src/claude-engine.ts` |
 | Sending, idle close, restarts | `packages/runner/src/runner.ts` |
+| Reading the engine's output | `packages/runner/src/claude-stream.ts` |
+| Activity lines for tool calls | `packages/shared/src/tool-summary.ts` |
+
+## Examples, phase by phase
+
+Each phase has the **input** (what the engine or the daemon receives) and the **output** (what comes back, and what the app does with it). The ids, texts and numbers are made up unless they say otherwise. Long values are cut with `…`. The engine's output lines are shown with only the fields the runner reads (`claude-stream.ts`); the real lines carry more.
+
+### Phase 1: a fork is created
+
+**Input:** the user comments on an answer, or starts a new fork, and writes:
+
+```text
+Why is the digest capped at 30 forks, and why the oldest ones?
+```
+
+**Output:** a row in `forks`, and nothing else. No engine runs yet.
+
+```text
+id:             fork_ab12cd34ef
+parent_fork_id: fork_9km6ey5t20
+base_message_id nam3bmmrt0
+summary:        Why is the digest capped at 30 forks, and why the oldest ones?   (cut to 80 characters)
+needs_summary:  1
+coding:         0
+```
+
+### Phase 2: the first turn, a new session
+
+**Step 2.1. The runner claims the fork** and has a lease with `sessionId: null`. That null is what makes it a new session.
+
+**Step 2.2. The runner asks for the context.**
+
+Input, `POST /api/runner/forks/fork_ab12cd34ef/context`:
+
+```json
+{ "leaseId": "lease_…", "resume": false }
+```
+
+Output, the `RunContext`:
+
+```json
+{
+  "model": "sonnet",
+  "coding": false,
+  "network": { "hosts": [], "registries": [], "credentials": [] },
+  "systemPrompt": "You are Claude, answering in Chat Explorer: a chat app where …",
+  "history": "This is fork fork_ab12cd34ef of chat chat_htj2j6mjtg. Its conversation so far follows; …\nThis fork is new: give it a summary with set_fork_summary once you know its topic.\n\nThe chat's other forks, for context only (…):\n- [fork_9km6ey5t20] Main chat. Latest answer: …\n\nThe chat's notes (…):\n- Priorities [n4t61jefg2]\n  - [note_ttb1907n1f] Learn the Docker setup …\n\n<message id=\"nam3bmmrt0\" role=\"assistant\">\n…\n</message>"
+}
+```
+
+The full layout of `history` is in section 2. The daemon also marks the chat as heard, so later updates start from now.
+
+**Step 2.3. The container starts.** The runner's `docker run` is followed by Claude Code's own arguments, cut here:
+
+```text
+claude -p --input-format stream-json --output-format stream-json --verbose
+  --model sonnet
+  --session-id 3f9c2a7e-…            (a new uuid; a resumed session has --resume <id> here)
+  --tools WebSearch,Read
+  --allowedTools WebSearch Read(//Users/…/files/**) mcp__chat
+  --mcp-config {"mcpServers":{"chat":{"type":"http","url":"http://host.docker.internal:4518/api/tools/mcp","headers":{"Authorization":"Bearer …"}}}}
+  --strict-mcp-config --permission-prompts none
+  --append-system-prompt "You are Claude, answering in Chat Explorer: …"
+```
+
+**Step 2.4. The first message goes to the engine's stdin.** This is one line. The text is the history block, then the user's message, joined with a blank line.
+
+```json
+{"type":"user","message":{"role":"user","content":"This is fork fork_ab12cd34ef of chat chat_htj2j6mjtg. Its conversation so far follows; …\n\n<message id=\"nam3bmmrt0\" role=\"assistant\">\n…\n</message>\n\nWhy is the digest capped at 30 forks, and why the oldest ones?"}}
+```
+
+**Step 2.5. The engine answers.** The lines come back on stdout, and the runner turns each into an event.
+
+```json
+{"type":"system","subtype":"init","session_id":"3f9c2a7e-…","model":"claude-sonnet-5-5"}
+{"type":"assistant","parent_tool_use_id":null,"message":{"model":"claude-sonnet-5-5","content":[{"type":"tool_use","name":"mcp__chat__set_fork_summary","input":{"summary":"Why the fork digest is capped at 30"}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":65495,"cache_read_input_tokens":0}}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"model":"claude-sonnet-5-5","content":[{"type":"text","text":"The cap is `maxDigestLines` …"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":377,"cache_read_input_tokens":65495}}}
+{"type":"result","result":"The cap is `maxDigestLines` …","is_error":false,"modelUsage":{"claude-sonnet-5-5":{"contextWindow":1000000}}}
+```
+
+What the runner does with them:
+
+| Line | Event | What the app does |
+|---|---|---|
+| `system` / `init` | `session` | records the session id on the fork, so the next start resumes it |
+| `tool_use` `mcp__chat__set_fork_summary` | `tool` | adds the activity "Using set fork summary" after the user's message |
+| `usage` (first request) | `usage` | reports a context of 65,497 tokens (the three counts added), and the page shows it |
+| `text` before a tool call | `text` | kept; shown as activity if a tool call follows |
+| `result` | `turn-finished` | posts `result` as the fork's answer, reports the context window (1,000,000), and finishes the turn |
+
+The summary tool call also sets the fork's summary and clears `needs_summary`.
+
+### Phase 3: a new message
+
+**Step 3.1. The user writes while the container is idle.**
+
+Input: the user's message in the page, with a comment on a quoted answer:
+
+```text
+[c:15wz1ze8js]
+> My earlier answers are 84% of that history.
+Is this repeated every turn?
+```
+
+The runner's long poll (`POST …/input`) returns it:
+
+```json
+{
+  "messages": [{ "id": "msg_…", "text": "[c:15wz1ze8js]\n> My earlier answers are 84% of that history.\nIs this repeated every turn?" }],
+  "others": "Meanwhile in this chat's other forks (read one with read_fork if it matters here):\n- [fork_h652qxg32z] Compare Chat Explorer to T3 Code: 2 new messages\n\nThe user decided on your requests:\n- Request req_8tx3scnj8d, approved by the user:\n  - Message fork fork_z7rn14abb8: done (msg_x9k2…)",
+  "stop": false,
+  "restart": false,
+  "coding": false,
+  "model": "sonnet",
+  "network": { "hosts": [], "registries": [], "credentials": [] }
+}
+```
+
+`others` is `null` when no other fork changed and no request was decided.
+
+**Step 3.2. The runner sends it.** It opens the turn (`startTurn`), then writes one line to stdin. The history is already cleared, so only `others` goes in front:
+
+```json
+{"type":"user","message":{"role":"user","content":"Meanwhile in this chat's other forks (…):\n- [fork_h652qxg32z] Compare Chat Explorer to T3 Code: 2 new messages\n\nThe user decided on your requests:\n- Request req_8tx3scnj8d, approved by the user:\n  - Message fork fork_z7rn14abb8: done (msg_x9k2…)\n\n[c:15wz1ze8js]\n> My earlier answers are 84% of that history.\nIs this repeated every turn?"}}
+```
+
+**Step 3.3. The user writes during a turn.** The message goes to the same stdin as soon as the long poll returns it, with the same blocks in front of the first message of the batch. The runner does not open a second turn: the turn is already open. How Claude Code treats a message that arrives mid-turn is its own behaviour, and I haven't checked it.
+
+**Output:** as in phase 4.
+
+### Phase 4: a turn
+
+**Input:** the stdin line from step 3.2.
+
+**Output:** the engine's lines, in order:
+
+```json
+{"type":"assistant","parent_tool_use_id":null,"message":{"model":"claude-sonnet-5-5","content":[{"type":"text","text":"I'll check the code first."},{"type":"tool_use","name":"Read","input":{"file_path":"/Users/…/run-context.ts"}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":4039,"cache_read_input_tokens":65872}}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"model":"claude-sonnet-5-5","content":[{"type":"text","text":"**No.** The history is sent once per session. …"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":762,"cache_read_input_tokens":69911}}}
+{"type":"result","result":"**No.** The history is sent once per session. …","is_error":false,"modelUsage":{"claude-sonnet-5-5":{"contextWindow":1000000}}}
+```
+
+What the app does, in order:
+
+1. `text` "I'll check the code first." is kept. The tool call that follows turns it into an activity of kind `text`.
+2. `tool` `Read` adds an activity of kind `tool`: "Reading run-context.ts".
+3. Each `usage` line reports the context again: 69,913, then 70,675.
+4. The `result` is the answer. The runner posts it as a message unless it is exactly `[no reply]`.
+5. The runner calls `finishTurn` with the id of the newest message it sent, so the daemon knows what is answered. The run is idle, and the 10-minute idle clock starts.
+
+A call to the `answer` tool posts its text at once as a message of its own. It isn't shown as an activity.
+
+**A failed turn:** if `result` has `is_error: true`, the runner fails the fork with the result text. The page shows the fork as failed, with that text.
+
+### Phase 5: the container stops
+
+**Idle for 10 minutes**
+
+Input: nothing. No message arrived and no turn is open.
+Output: the runner ends the engine's stdin, so Claude Code exits with code 0. If it hasn't exited after a short time, the runner kills it. The container is removed (`--rm`), the credentials folder is deleted, and the fork's run goes idle. The session file stays on the host.
+
+**A turn with no event for 10 minutes**
+
+Output: the run fails with the text `The answer stopped making progress.`
+
+**Stop pressed**
+
+Input: `{ "messages": [], "stop": true }` from the long poll, or a heartbeat reply with `stop`.
+Output: the engine is killed at once. The runner adds the activity `Stopped` after the newest message and reports the stop. No answer is posted.
+
+**Settings changed (model, coding, credentials) or a restart asked for**
+
+Input: a message, and `input.model` (or `coding`, or the credentials) that differs from the container's.
+Output: no turn is open, so the runner closes the container and the message waits. The next claim starts a new container, as in phase 6.
+
+### Phase 6: the container resumes
+
+**Step 6.1. The runner claims the fork.** The lease has `sessionId: "3f9c2a7e-…"`, so `resume` is true.
+
+**Step 6.2. The runner asks for the context.**
+
+Input:
+
+```json
+{ "leaseId": "lease_…", "resume": true }
+```
+
+Output: the system prompt only.
+
+```json
+{
+  "model": "sonnet",
+  "coding": false,
+  "network": { "hosts": [], "registries": [], "credentials": [] },
+  "systemPrompt": "You are Claude, answering in Chat Explorer: a chat app where …",
+  "history": null
+}
+```
+
+The daemon does not mark the chat as heard now, because a resumed session hears from now on.
+
+**Step 6.3. The container starts again.** The arguments are those of step 2.3, with `--resume` in place of `--session-id`:
+
+```text
+claude -p … --model sonnet --resume 3f9c2a7e-… --tools WebSearch,Read … --append-system-prompt "You are Claude, answering in Chat Explorer: …"
+```
+
+**Step 6.4. The first message after the gap.** Only the update blocks and the user's text:
+
+```json
+{"type":"user","message":{"role":"user","content":"Meanwhile in this chat's other forks (…):\n- [fork_30bsvysr0y] Review PR #12: archive a fork without its children: 4 new messages\n\nWhat about switching models?"}}
+```
+
+**Output:** the same lines as in phase 4. The first request carries the whole session again, and the cache decides what it costs. From this fork's own transcript, a resume after a 16-hour gap:
+
+```json
+{"input_tokens":2,"cache_creation_input_tokens":121591,"cache_read_input_tokens":0}
+```
+
+The runner reports this as a context of 121,593 tokens. The next request in the same turn reads it back:
+
+```json
+{"input_tokens":2,"cache_creation_input_tokens":2507,"cache_read_input_tokens":121591}
+```
+
+### Phase 7: the model changes
+
+**Step 7.1. The user changes the model** under This fork, from Sonnet to Opus.
+
+Input: the setting is saved. Output: nothing reaches the engine, and no tokens are used. The running container keeps `--model sonnet`.
+
+**Step 7.2. The user writes.** The long poll returns the message together with the new model:
+
+```json
+{ "messages": [{ "id": "msg_…", "text": "Please go on." }], "stop": false, "model": "opus", "coding": false, "…": "…" }
+```
+
+**Step 7.3. The runner sees the difference.** The container's model is `sonnet` and `input.model` is `opus`. No turn is open, so the runner closes the container and the message waits. If a turn were open, nothing would change until it ended.
+
+**Step 7.4. The next claim starts a new container,** with the same session and the new model:
+
+```text
+claude -p … --model opus --resume 3f9c2a7e-… … --append-system-prompt "You are Claude, answering in Chat Explorer: …"
+```
+
+The context request is `resume: true`, so the reply is as in step 6.2 with `"model": "opus"` and `"history": null`.
+
+**Step 7.5. The message goes to stdin.** It has the same shape as in step 6.4. The engine is not told that the model changed.
+
+**Output:** the `init` line now names the new model, and the first request is cold for it:
+
+```json
+{"type":"system","subtype":"init","session_id":"3f9c2a7e-…","model":"claude-opus-5-5"}
+{"type":"assistant","…":"…","message":{"model":"claude-opus-5-5","content":[…],"usage":{"input_tokens":2,"cache_creation_input_tokens":134000,"cache_read_input_tokens":0}}}
+```
+
+The number 134,000 stands for the session's size at that moment. It is written to the cache for the new model. Later requests read it. The page's context figure now comes from the new model's results.
+
+### Phase 8: the session is not resumed
+
+**Input:** a fork whose session id is not known. The lease has `sessionId: null`.
+**Output:** a new session, as in phase 2, with the full history block, the digest and the notes index again.
