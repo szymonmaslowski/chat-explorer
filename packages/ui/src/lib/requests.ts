@@ -92,8 +92,10 @@ export function outcomeLabel(item: RequestItem, deferred = false) {
   }
 }
 
-// A card with nothing left for the user to decide.
-export const isHandled = (request: ActionRequest) => request.status !== 'waiting';
+// A card with nothing left for the user to decide, and nothing left to run: an approved card that
+// waits for the asking turn to end stays open, saying so, until it has run.
+export const isHandled = (request: ActionRequest) =>
+  request.status !== 'waiting' && !request.deferred;
 
 // The cards at one spot of the conversation, in order: each run of handled cards next to each
 // other is one group, and a card still waiting, or one kept open, stands alone between them.

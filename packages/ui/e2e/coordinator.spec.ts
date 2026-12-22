@@ -173,6 +173,10 @@ test('starts a fork approved mid-turn once the turn answers, after that answer',
   const record = page.locator('.request-card:not(.waiting)');
   await expect(record).toContainText('runs when Claude finishes answering');
   await expect(record.getByRole('link', { name: 'Open the fork' })).toHaveCount(0);
+  // Opened again, the approved card that hasn't run yet still shows in full, not folded.
+  await page.reload();
+  await expect(record).toContainText('runs when Claude finishes answering');
+  await expect(page.locator('.request-group')).toHaveCount(0);
 
   const answer = await answerAndEndTurn(request, runner, {
     explorationId,
