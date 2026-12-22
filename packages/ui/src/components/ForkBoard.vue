@@ -71,13 +71,15 @@ const columnsArea = useTemplateRef<HTMLElement>('columnsArea');
 const stickyNames = useTemplateRef<HTMLElement>('stickyNames');
 const columnsScrollLeft = ref(0);
 const namesStuck = ref(false);
-function updateNamesStuck() {
+function updateNamesStuck(event?: Event) {
   if (!stickyNames.value || !columnsArea.value) return;
+  // Only a scroll of the page or of a box holding the columns moves them under the header.
+  if (event?.target instanceof Element && !event.target.contains(columnsArea.value)) return;
   namesStuck.value =
     stickyNames.value.getBoundingClientRect().top >
     columnsArea.value.getBoundingClientRect().top + 0.5;
 }
-watch(layout, updateNamesStuck, { flush: 'post' });
+watch(layout, () => updateNamesStuck(), { flush: 'post' });
 onMounted(() => {
   updateNamesStuck();
   document.addEventListener('scroll', updateNamesStuck, { capture: true, passive: true });
