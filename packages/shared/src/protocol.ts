@@ -26,6 +26,9 @@ export interface RunUsage {
   model: string;
   contextTokens: number;
   contextWindow: number | null;
+  // How long the provider keeps this request's prompt cache, as far as the engine adapter can
+  // tell; null when the response didn't say. It decides whether asking the fork's session is cheap.
+  cacheLifetimeMs?: number | null;
 }
 
 // What a runner needs to start an engine for a fork: the model, the standing instructions, and for

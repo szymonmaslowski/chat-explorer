@@ -13,6 +13,8 @@ interface StreamUsage {
   input_tokens?: number;
   cache_creation_input_tokens?: number;
   cache_read_input_tokens?: number;
+  // How the request's new cache entries split by lifetime.
+  cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number };
 }
 
 type StreamLine =
@@ -37,6 +39,17 @@ const contextTokensOf = (usage: StreamUsage) =>
   (usage.input_tokens ?? 0) +
   (usage.cache_creation_input_tokens ?? 0) +
   (usage.cache_read_input_tokens ?? 0);
+
+const hourMs = 60 * 60_000;
+const fiveMinutesMs = 5 * 60_000;
+
+// The lifetime of the cache entries a request wrote.
+// A request that only read the cache doesn't say.
+const cacheLifetimeOf = (usage: StreamUsage) => {
+  if ((usage.cache_creation?.ephemeral_1h_input_tokens ?? 0) > 0) return hourMs;
+  if ((usage.cache_creation?.ephemeral_5m_input_tokens ?? 0) > 0) return fiveMinutesMs;
+  return null;
+};
 
 // Turns one line of `claude -p --output-format stream-json --verbose` into runner events. Lines
 // from subagents only add activity: their usage is not the fork's context.
@@ -71,6 +84,7 @@ export function parseClaudeStreamLine(raw: string): EngineEvent[] {
           type: 'usage',
           model: line.message.model,
           contextTokens: contextTokensOf(line.message.usage),
+          cacheLifetimeMs: cacheLifetimeOf(line.message.usage),
         });
       }
       return events;
