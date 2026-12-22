@@ -13,6 +13,7 @@ import { buildRunContext } from '../store/run-context.js';
 import type { RunStore } from '../store/runs.js';
 import type { ChatStore } from '../store/store.js';
 import type { RequestStore } from '../store/requests.js';
+import { StartingBriefs } from '../store/starting-brief.js';
 import { waitUntil } from '../store/wait-until.js';
 
 export interface RunnerRoutesOptions {
@@ -108,6 +109,7 @@ const sameSecret = (given: string, expected: string) => {
 // messages, report back, and let it go. Every call carries the machine token.
 export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
   const { store, runs, bus, machineToken } = options;
+  const startingBriefs = new StartingBriefs(store, runs, bus);
 
   app.use(
     '/api/runner/*',
@@ -234,10 +236,16 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     const forkId = context.req.param('forkId');
     const { leaseId, resume } = contextBody.parse(await context.req.json());
     const pendingIds = new Set(runs.pendingInput(forkId, leaseId).map((message) => message.id));
+    const { parentForkId, baseMessageId } = store.fork(forkId);
+    const startingBrief =
+      !resume && parentForkId && baseMessageId && store.forkBrief(forkId) === null
+        ? await startingBriefs.asOf(parentForkId, baseMessageId)
+        : null;
     const runContext = buildRunContext(store, forkId, {
       resume,
       pendingIds,
       requests: options.requests,
+      startingBrief,
     });
     // A new session's digest covers the other forks so far; a resumed one hears from now on.
     if (!resume) runs.markOthersSeen(forkId, leaseId);

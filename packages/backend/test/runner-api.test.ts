@@ -70,6 +70,28 @@ describe('runner API', () => {
     expect(store.readFork(mainForkId).messages.at(-1)).toMatchObject({ text: 'A minute.' });
   });
 
+  it("gives a child's first session the parent's Brief instead of the parent's messages", async () => {
+    const { runner, store, explorationId, mainForkId } = setup();
+    store.submit(explorationId, mainForkId, 'Second question');
+    store.deliverQueued(explorationId);
+    const answer = store.addRunnerAnswer(
+      mainForkId,
+      'Second answer\n\n<brief>\nThe parent so far.\n</brief>',
+    );
+    const child = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, child.id, 'Child question');
+    const { body } = await runner('claim', { runnerId: 'runner-a', waitMs: 1_000 });
+    expect(body.lease).toMatchObject({ forkId: child.id });
+    const { body: context } = await runner(`forks/${child.id}/context`, {
+      leaseId: body.lease.leaseId,
+      resume: false,
+    });
+    expect(context.history).toContain('<parent-brief>\nThe parent so far.\n</parent-brief>');
+    expect(context.history).toContain('Second question');
+    expect(context.history).not.toContain('Question one');
+    expect(context.history).not.toContain('Child question');
+  });
+
   it('keeps the Brief of a final "[no reply]" with the answer posted earlier in the turn', async () => {
     const { runner, store, explorationId, mainForkId } = setup();
     store.submit(explorationId, mainForkId, 'Quick and long');

@@ -2,10 +2,11 @@ import { supervisorMessagePrefix, type ChatStore } from './store.js';
 import { noReply, type RunContext } from '@chat-explorer/shared/protocol.js';
 import { briefRules } from '@chat-explorer/shared/brief.js';
 import type { RequestStore } from './requests.js';
+import type { StartingBrief } from './starting-brief.js';
 
-// The newest messages of a long fork go into a new session up to about this many characters; the
-// rest is a pointer to read_fork.
-export const historyBudget = 120_000;
+// A new session gets at most this many characters of messages, besides the Briefs and the ones it
+// always keeps; the rest is a pointer to read_fork.
+export const historyBudget = 30_000;
 
 export const systemPrompt = `You are Claude, answering in Chat Explorer: a chat app where the user reads your answers in a browser, selects text and comments on it, and branches the conversation into forks. You are working on one fork. Your final reply of each turn is posted in the fork as your answer.
 
@@ -83,10 +84,111 @@ function notesDigest(store: ChatStore, explorationId: string) {
   return lines.join('\n');
 }
 
+type ContextMessage = ReturnType<ChatStore['readFork']>['messages'][number];
+
+// Where a new session starts from:
+// - `own-brief`: the fork's own Brief, as after a lost session or a change of engine;
+// - a parent's Brief as of the branch point, found by one of the rules in starting-brief.ts;
+// - `history`: no usable Brief, so only the newest messages.
+type NewSessionRule = 'own-brief' | StartingBrief['rule'] | 'history';
+
+interface Section {
+  label: string | null;
+  messages: ContextMessage[];
+}
+
+// The messages that fit in the budget, newest first, besides those always kept. The result keeps
+// the path's order.
+function fitToBudget(messages: ContextMessage[], alwaysKept: Set<string>) {
+  let length = messages
+    .filter((message) => alwaysKept.has(message.id))
+    .reduce((total, message) => total + message.text.length, 0);
+  const kept = new Set(alwaysKept);
+  for (const message of messages.toReversed()) {
+    if (kept.has(message.id)) continue;
+    length += message.text.length;
+    if (length > historyBudget) break;
+    kept.add(message.id);
+  }
+  return kept;
+}
+
+// The labelled parts of a new session's conversation: a Brief in place of the older messages, then
+// the messages after it, cut to the budget.
+function newSessionSections(
+  store: ChatStore,
+  forkId: string,
+  answered: ContextMessage[],
+  startingBrief: StartingBrief | null,
+) {
+  const fork = store.fork(forkId);
+  const ownMessages = answered.filter((message) => message.forkId === forkId);
+  const first = ownMessages[0];
+  const ownBrief = store.forkBrief(forkId);
+  const ownCover = ownBrief?.coversMessageId
+    ? answered.findIndex((message) => message.id === ownBrief.coversMessageId)
+    : -1;
+  const newest = answered.at(-1);
+  if (ownBrief && ownCover !== -1) {
+    const after = answered.slice(ownCover + 1);
+    // The last exchange the Brief covers too, so the agent sees the reply it continues from.
+    const lastExchange = answered.slice(Math.max(0, ownCover - 1), ownCover + 1);
+    const before = first && answered.indexOf(first) < ownCover - 1 ? [first] : [];
+    return {
+      rule: 'own-brief' as NewSessionRule,
+      brief: `This fork's Brief, as you wrote it last:\n<fork-brief>\n${ownBrief.text}\n</fork-brief>`,
+      sections: [
+        { label: "This fork's first message:", messages: before },
+        { label: 'The messages after that Brief:', messages: [...lastExchange, ...after] },
+      ],
+      alwaysKept: [...before, ...lastExchange, ...(newest ? [newest] : [])],
+    };
+  }
+  const point = fork.baseMessageId
+    ? answered.findIndex((message) => message.id === fork.baseMessageId)
+    : -1;
+  const cover = startingBrief
+    ? answered.findIndex((message) => message.id === startingBrief.coversMessageId)
+    : -1;
+  if (startingBrief && point !== -1 && cover !== -1 && cover <= point) {
+    const exchangeStart = Math.max(cover + 1, point - 1, 0);
+    const gap = answered.slice(cover + 1, exchangeStart);
+    const lastExchange = answered.slice(Math.min(exchangeStart, Math.max(0, point - 1)), point + 1);
+    const own = answered.slice(point + 1);
+    return {
+      rule: startingBrief.rule as NewSessionRule,
+      brief: `The parent fork's Brief, as of the point this fork branched from:\n<parent-brief>\n${startingBrief.text}\n</parent-brief>`,
+      sections: [
+        {
+          label:
+            gap.length > 0
+              ? "The parent's messages after that Brief, up to where this fork started:"
+              : "The parent's last exchange before this fork started:",
+          messages: [...gap, ...lastExchange],
+        },
+        { label: "This fork's own messages:", messages: own },
+      ],
+      alwaysKept: [...lastExchange, ...(first ? [first] : []), ...(newest ? [newest] : [])],
+    };
+  }
+  return {
+    rule: 'history' as NewSessionRule,
+    brief: null,
+    sections: [{ label: null, messages: answered }],
+    alwaysKept: [...(first ? [first] : []), ...(newest ? [newest] : [])],
+  };
+}
+
 export function buildRunContext(
   store: ChatStore,
   forkId: string,
-  options: { resume: boolean; pendingIds: Set<string>; requests?: RequestStore },
+  options: {
+    resume: boolean;
+    pendingIds: Set<string>;
+    requests?: RequestStore;
+    // The parent's Brief as of where this fork branched, for a fork with none of its own yet.
+    startingBrief?: StartingBrief | null;
+  },
 ): RunContext {
   const fork = store.readFork(forkId);
   const explorationId = store.forkExplorationId(forkId);
@@ -101,14 +203,24 @@ export function buildRunContext(
     .join('\n\n');
   if (options.resume) return { model, coding, network, systemPrompt: prompt, history: null };
   const answered = fork.messages.filter((message) => !options.pendingIds.has(message.id));
-  const kept: typeof answered = [];
-  let length = 0;
-  for (const message of answered.toReversed()) {
-    length += message.text.length;
-    if (length > historyBudget && kept.length > 0) break;
-    kept.unshift(message);
-  }
-  const omitted = answered.length - kept.length;
+  const { rule, brief, sections, alwaysKept } = newSessionSections(
+    store,
+    forkId,
+    answered,
+    options.startingBrief ?? null,
+  );
+  const kept = fitToBudget(
+    sections.flatMap((section) => section.messages),
+    new Set(alwaysKept.map((message) => message.id)),
+  );
+  const shownSections: Section[] = sections
+    .map((section) => ({
+      label: section.label,
+      messages: section.messages.filter((message) => kept.has(message.id)),
+    }))
+    .filter((section) => section.messages.length > 0);
+  const shown = shownSections.flatMap((section) => section.messages);
+  const omitted = answered.length - shown.length;
   const digest = othersDigest(store, forkId);
   const notes = notesDigest(store, explorationId);
   const isNewFork =
@@ -116,13 +228,16 @@ export function buildRunContext(
     !fork.messages.some((message) => message.forkId === forkId && message.role === 'assistant');
   const intro = [
     `This is fork ${forkId} of chat ${explorationId}. Its conversation so far follows; the messages after it are new.`,
-    ...(omitted > 0
+    ...(omitted > 0 && shown[0]
       ? [
-          `${omitted} earlier messages are left out; read them with read_fork (forkId ${forkId}, before ${kept[0]!.id}).`,
+          `${omitted} earlier messages are ${brief ? 'summed up by the Brief or ' : ''}left out; read them with read_fork (forkId ${forkId}, before ${shown[0].id}).`,
         ]
       : []),
     ...(isNewFork
       ? ['This fork is new: give it a summary with set_fork_summary once you know its topic.']
+      : []),
+    ...(store.forkBrief(forkId) === null
+      ? ['This fork has no Brief of its own yet: end your first reply with a <brief> block.']
       : []),
     ...(store.chatTitle(explorationId).trim() === ''
       ? [
@@ -135,25 +250,27 @@ export function buildRunContext(
   // Each request shows after the message it was asked under, with how it was decided.
   const records = options.requests?.historyRecords(forkId) ?? [];
   options.requests?.markReported(forkId);
-  const keptIds = new Set(kept.map((message) => message.id));
+  const shownIds = new Set(shown.map((message) => message.id));
   const recordsAfter = (messageId: string | null) =>
     records
       .filter((record) => record.afterMessageId === messageId)
       .map((record) => `<requests>\n${record.text}\n</requests>`);
   const messages = [
+    ...(brief ? [brief] : []),
     ...records
-      .filter((record) => record.afterMessageId === null || !keptIds.has(record.afterMessageId))
+      .filter((record) => record.afterMessageId === null || !shownIds.has(record.afterMessageId))
       .map((record) => `<requests>\n${record.text}\n</requests>`),
-    ...kept.flatMap((message) => [
-      `<message id="${message.id}" role="${message.role}">\n${message.text}\n</message>`,
-      ...recordsAfter(message.id),
+    ...shownSections.flatMap((section) => [
+      ...(section.label && brief ? [section.label] : []),
+      ...section.messages.flatMap((message) => [
+        `<message id="${message.id}" role="${message.role}">\n${message.text}\n</message>`,
+        ...recordsAfter(message.id),
+      ]),
     ]),
   ];
-  return {
-    model,
-    coding,
-    network,
-    systemPrompt: prompt,
-    history: [intro.join('\n'), ...messages].join('\n\n'),
-  };
+  const history = [intro.join('\n'), ...messages].join('\n\n');
+  console.info(
+    `New session of fork ${forkId}: ${rule}, ${shown.length} of ${answered.length} messages, ${history.length} characters.`,
+  );
+  return { model, coding, network, systemPrompt: prompt, history };
 }
