@@ -25,10 +25,21 @@ const maxRemembered = 500;
 // was found for a point is remembered, so the children of one point start alike even after the
 // parent's Brief has moved past it. Lost with a daemon restart, after which it's found again by the
 // same rules.
+// One search for a branch point, shared by the children that start there at the same time.
+interface Search {
+  result: Promise<StartingBrief | null>;
+  // True once the fork was asked and the search waits for its Brief.
+  waiting: boolean;
+  callers: number;
+  onWaits: Set<() => void>;
+  // Aborted when the last caller leaves, which ends the wait.
+  stop: AbortController;
+}
+
 export class StartingBriefs {
   private readonly remembered = new Map<string, Omit<StartingBrief, 'rule'>>();
   // By point: a search still waiting for the parent's ask, which later requests share.
-  private readonly searches = new Map<string, Promise<StartingBrief | null>>();
+  private readonly searches = new Map<string, Search>();
 
   constructor(
     private readonly store: ChatStore,
@@ -39,39 +50,55 @@ export class StartingBriefs {
 
   // Null when the fork has no Brief that is on its path at or before the point: phase 2's writer
   // will write one, and until then the child gets the parent's messages. Also null for a caller
-  // whose `signal` aborts; the search goes on for the others waiting on it. `onWait` is called
-  // when the search starts waiting for the fork's ask.
+  // whose `signal` aborts; the search goes on for the others waiting on it, and once none is left,
+  // the ask is withdrawn. `onWait` is called while the search waits for the fork's ask, for every
+  // caller, including one that joins a search already waiting.
   async asOf(
     forkId: string,
     pointId: string,
     options: { signal?: AbortSignal; onWait?: () => void } = {},
   ): Promise<StartingBrief | null> {
+    const { signal, onWait } = options;
+    if (signal?.aborted) return null;
     let search = this.searches.get(pointId);
     if (!search) {
-      search = this.find(forkId, pointId, options.onWait).finally(() =>
+      const created: Search = {
+        waiting: false,
+        callers: 0,
+        onWaits: new Set(),
+        stop: new AbortController(),
+        result: Promise.resolve(null),
+      };
+      search = created;
+      this.searches.set(pointId, created);
+      created.result = this.find(forkId, pointId, created).finally(() =>
         this.searches.delete(pointId),
       );
-      this.searches.set(pointId, search);
     }
-    const { signal } = options;
-    if (!signal) return search;
-    if (signal.aborted) return null;
+    const joined = search;
+    joined.callers += 1;
+    if (onWait) {
+      if (joined.waiting) onWait();
+      else joined.onWaits.add(onWait);
+    }
+    const leave = () => {
+      joined.callers -= 1;
+      if (onWait) joined.onWaits.delete(onWait);
+      if (joined.callers === 0) joined.stop.abort();
+    };
+    if (!signal) return joined.result.finally(leave);
     return Promise.race([
-      search,
+      joined.result,
       new Promise<null>((resolve) =>
         signal.addEventListener('abort', () => resolve(null), { once: true }),
       ),
-    ]);
+    ]).finally(leave);
   }
 
-  private async find(
-    forkId: string,
-    pointId: string,
-    onWait?: () => void,
-  ): Promise<StartingBrief | null> {
+  private async find(forkId: string, pointId: string, search: Search) {
     let usable = this.usableBrief(forkId, pointId);
     if (usable && usable.coversMessageId !== pointId && this.askable(forkId, pointId)) {
-      if (await this.askAndWait(forkId, pointId, onWait)) {
+      if (await this.askAndWait(forkId, pointId, search)) {
         usable = this.usableBrief(forkId, pointId);
         if (usable?.coversMessageId === pointId) return this.remember(pointId, usable, 'asked');
       }
@@ -84,7 +111,7 @@ export class StartingBriefs {
       );
     }
     const remembered = this.remembered.get(pointId);
-    return remembered ? { ...remembered, rule: 'remembered' } : null;
+    return remembered ? { ...remembered, rule: 'remembered' as const } : null;
   }
 
   // The fork's Brief, when its cover is on the path at or before the point. A Brief with no cover,
@@ -110,15 +137,17 @@ export class StartingBriefs {
     );
   }
 
-  private async askAndWait(forkId: string, pointId: string, onWait?: () => void) {
+  private async askAndWait(forkId: string, pointId: string, search: Search) {
     try {
       this.runs.askForBrief(forkId);
     } catch {
       // Not askable after all, as when the terminal answers the parent.
       return false;
     }
-    onWait?.();
-    // The ask ends with the Brief, or with the fork idle again when its reply brought none.
+    search.waiting = true;
+    for (const onWait of search.onWaits) onWait();
+    // The ask ends with the Brief, or with the fork idle again when its reply brought none. It
+    // stops early once every caller went away.
     const done = await waitUntil(
       this.bus,
       () =>
@@ -126,6 +155,7 @@ export class StartingBriefs {
           ? true
           : null,
       this.askWaitMs,
+      search.stop.signal,
     );
     if (done === null) this.runs.withdrawBriefAsk(forkId);
     return done !== null;

@@ -333,3 +333,53 @@ describe('waiting for a warm parent to write its Brief', () => {
     expect(await search).toBeNull();
   });
 });
+
+describe('children waiting on one search', () => {
+  function warmParent() {
+    const context = parentWithBrief();
+    const { store, runs, clock, explorationId, parentId } = context;
+    store.submit(explorationId, parentId, 'Third question');
+    store.deliverQueued(explorationId);
+    const lease = runs.claim(parentId, 'runner-a')!;
+    runs.recordSession(parentId, lease.leaseId, 'session-1');
+    runs.recordUsage(parentId, lease.leaseId, {
+      model: 'claude-opus-5-5',
+      contextTokens: 50_000,
+      contextWindow: null,
+      cacheLifetimeMs: hourMs,
+    });
+    const third = store.addRunnerAnswer(parentId, 'Third answer');
+    runs.finishTurn(parentId, lease.leaseId, third.id, { askedBrief: true });
+    clock.now += 60_000;
+    return { ...context, third };
+  }
+
+  it('shows the wait on the page of every child, also one that joins later', async () => {
+    const { store, runs, bus, parentId, third } = warmParent();
+    const briefs = new StartingBriefs(store, runs, bus, 20);
+    const firstWaits = vi.fn();
+    const laterWaits = vi.fn();
+    const first = briefs.asOf(parentId, third.id, { onWait: firstWaits });
+    const later = briefs.asOf(parentId, third.id, { onWait: laterWaits });
+    await Promise.all([first, later]);
+    expect(firstWaits).toHaveBeenCalledTimes(1);
+    expect(laterWaits).toHaveBeenCalledTimes(1);
+  });
+
+  it('withdraws the ask at once when every child waiting for it went away', async () => {
+    const { store, runs, bus, parentId, third } = warmParent();
+    const briefs = new StartingBriefs(store, runs, bus);
+    const leaving = [new AbortController(), new AbortController()];
+    const searches = leaving.map((controller) =>
+      briefs.asOf(parentId, third.id, { signal: controller.signal }),
+    );
+    expect(runs.hasBriefAsk(parentId)).toBe(true);
+    leaving[0]!.abort();
+    await searches[0];
+    expect(runs.hasBriefAsk(parentId)).toBe(true);
+    leaving[1]!.abort();
+    await searches[1];
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(runs.hasBriefAsk(parentId)).toBe(false);
+  });
+});
