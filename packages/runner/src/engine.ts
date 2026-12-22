@@ -1,4 +1,4 @@
-import type { ClaudeModel } from '@chat-explorer/shared/models.js';
+import type { ClaudeModel, CompletionModel } from '@chat-explorer/shared/models.js';
 import type { Credential } from './access-config.js';
 
 // What any engine reports while it works, in the runner's own terms, whatever its wire format.
@@ -56,8 +56,9 @@ export interface EngineRun {
 
 export interface Engine {
   start(spec: EngineRunSpec): EngineRun;
-  // A single answer without tools or a session, for small jobs like naming a note.
-  complete(prompt: string): Promise<string>;
+  // A single answer without tools or a session, for jobs like naming a note or writing a Brief. The
+  // model defaults to the cheap one for small jobs.
+  complete(prompt: string, options?: { model?: CompletionModel }): Promise<string>;
   // Brings back what the engine's containers go out through, if it stopped since the runner
   // started, and, given the run about to start, gets what its credentials need. Awaited before each
   // start and completion.

@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { claudeDockerArguments } from '../src/claude-engine.js';
+import { claudeCompletionArguments, claudeDockerArguments } from '../src/claude-engine.js';
 import { claudeDockerfile, isolatedDockerConfig, newerVersion } from '../src/claude-image.js';
 import { toolSummary } from '@chat-explorer/shared/tool-summary.js';
 import { parseClaudeStreamLine, streamUserMessage } from '../src/claude-stream.js';
@@ -53,6 +53,12 @@ describe('reading Claude Code stream-json', () => {
       lifetime({ cache_creation: { ephemeral_5m_input_tokens: 10, ephemeral_1h_input_tokens: 0 } }),
     ).toMatchObject({ cacheLifetimeMs: 5 * 60_000 });
     expect(lifetime({ cache_read_input_tokens: 500 })).toMatchObject({ cacheLifetimeMs: null });
+  });
+
+  it('runs a completion on the cheap model, or on the one it asks for', () => {
+    const modelOf = (args: string[]) => args[args.indexOf('--model') + 1];
+    expect(modelOf(claudeCompletionArguments('Name it', 'image'))).toBe('haiku');
+    expect(modelOf(claudeCompletionArguments('Write it', 'image', 'sonnet'))).toBe('sonnet');
   });
 
   it('reports a usage limit that is reached', () => {
