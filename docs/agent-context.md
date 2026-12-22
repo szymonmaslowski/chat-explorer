@@ -58,7 +58,7 @@ The parent's Brief can be used only when its **cover is on the child's path, at 
 | Case | Rule | What the child starts from |
 |---|---|---|
 | The Brief covers the branch point | `covered` | the Brief and the last exchange |
-| The branch point is the parent's newest message, the Brief is behind, and the parent's session is warm and idle | `asked` | the parent is asked for its Brief first (the on-demand ask, `askForBrief`), and the child waits up to 2 minutes for it |
+| The branch point is the parent's newest message, the Brief is behind, and the parent's session is warm and idle | `asked` | the parent is asked for its Brief first (the on-demand ask, `askForBrief`), and the child waits up to 60 seconds for it |
 | The Brief ends before the branch point, and the parent can't be asked cheaply | `with-gap` | the Brief and the messages after its cover |
 | The Brief is after the branch point, but an earlier child of the same point started from one | `remembered` | that Brief |
 | None of these | `history` | the parent's newest messages, within the budget |

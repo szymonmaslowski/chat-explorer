@@ -16,8 +16,8 @@ export interface StartingBrief {
   rule: StartingBriefRule;
 }
 
-// Long enough for the runner to claim an idle parent, start its container and get one short reply.
-export const briefAskWaitMs = 120_000;
+// A warm ask is one cached request; the child's first answer waits for it, so not much longer.
+export const briefAskWaitMs = 60_000;
 // Each entry is one Brief of at most a few thousand characters.
 const maxRemembered = 500;
 

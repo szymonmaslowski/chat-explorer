@@ -187,7 +187,8 @@ describe("a child's first session", () => {
     const context = parentWithBrief();
     const { store, explorationId, second } = context;
     const { childId } = childAt(context, second.id, 'The task of this fork');
-    store.addRunnerAnswer(childId, 'x'.repeat(historyBudget - 50));
+    // Too long to fit next to the newer messages, so the older ones are left out from here.
+    store.addRunnerAnswer(childId, 'x'.repeat(historyBudget));
     store.submit(explorationId, childId, 'Follow-up');
     store.deliverQueued(explorationId);
     store.addRunnerAnswer(childId, 'Newest answer');
@@ -202,7 +203,8 @@ describe("a child's first session", () => {
     expect(history).toContain('Follow-up');
     // The parent's latest answer shows only in the digest of the other forks.
     expect(history).not.toContain('role="assistant">\nSecond answer');
-    expect(history).toMatch(/4 earlier messages are left out; read them with read_fork/);
+    expect(history).not.toContain('x'.repeat(100));
+    expect(history).toMatch(/5 earlier messages are left out; read them with read_fork/);
   });
 });
 
