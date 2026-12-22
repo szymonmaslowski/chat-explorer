@@ -1,9 +1,12 @@
+import { insertedAttribute } from '@shared/speech-blocks';
 import type { Router } from 'vue-router';
+import { copyToClipboard } from './clipboard';
 
 // With a mouse or the keyboard, a click on a chip opens it at once, as on any link. A touch on a
-// chip never goes anywhere by itself: it arms the chip, and a button floats right under it, and
-// only that button navigates. The touch is also a touch on whatever holds the chip, which does what
-// it always does with one: a section of a message or a note shows its buttons.
+// chip never goes anywhere by itself: it arms the chip, which shows two buttons at its right end,
+// inside its border: one opens what it names, one copies its id. The touch is also a touch on
+// whatever holds the chip, which does what it always does with one: a section of a message or a
+// note shows its buttons.
 
 // A click with a modifier key held is the browser's, to open the chip in a new tab or window.
 const modified = (event: Event) =>
@@ -35,7 +38,12 @@ export const touched = (event: MouseEvent) => {
   );
 };
 
-let armed: { chip: HTMLAnchorElement; button: HTMLButtonElement; stop: () => void } | null = null;
+let armed: { chip: HTMLAnchorElement; actions: HTMLElement; stop: () => void } | null = null;
+
+// The buttons go in the chip's label, after the title, so the title is what gives way for them and a
+// chip that wraps keeps them with its label. The label is hidden from assistive technology, since
+// the chip's own name says what it holds; with buttons in it, it is not.
+const labelOf = (chip: HTMLAnchorElement) => chip.querySelector<HTMLElement>('.ref-label') ?? chip;
 // A click goes through every handler up to the document, and arms its chip once.
 const armedBy = new WeakSet<Event>();
 
@@ -44,29 +52,35 @@ export const armedChip = () => armed?.chip ?? null;
 export function disarmChip() {
   if (!armed) return;
   armed.stop();
-  armed.button.remove();
+  armed.actions.remove();
+  labelOf(armed.chip).setAttribute('aria-hidden', 'true');
   armed.chip.classList.remove('ref-armed');
   armed = null;
 }
 
-const arrow =
-  '<svg viewBox="0 0 24 24" aria-hidden="true" class="media-icon open"><path d="M7 17L17 7M9 7h8v8" /></svg>';
+const icon = (path: string) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true" class="media-icon"><path d="${path}" /></svg>`;
+const openIcon = icon('M7 17L17 7M9 7h8v8');
+const copyIcon = icon(
+  'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
+);
+const checkIcon = icon('M4 12.5l5 5L20 6.5');
+const copiedForMs = 1500;
 
-const gap = 4;
-const margin = 8;
-
-// Under the line of the chip that was clicked, inside the page, whatever the layout does.
-function place(chip: HTMLAnchorElement, button: HTMLButtonElement, clickY: number) {
-  if (!chip.isConnected) return disarmChip();
-  const rects = [...chip.getClientRects()];
-  const rect = rects.find((box) => clickY >= box.top && clickY <= box.bottom) ?? rects[0];
-  if (!rect) return;
-  const left = Math.min(
-    rect.left,
-    document.documentElement.clientWidth - button.offsetWidth - margin,
-  );
-  button.style.top = `${rect.bottom + window.scrollY + gap}px`;
-  button.style.left = `${Math.max(margin, left) + window.scrollX}px`;
+function button(name: string, label: string, icon: string, act: (event: Event) => void) {
+  const element = document.createElement('button');
+  element.type = 'button';
+  element.className = `ref-action ref-${name}`;
+  element.setAttribute('aria-label', label);
+  element.title = label;
+  element.innerHTML = icon;
+  element.addEventListener('click', (click) => {
+    // The buttons sit inside the link: what they do is theirs alone.
+    click.preventDefault();
+    click.stopPropagation();
+    act(click);
+  });
+  return element;
 }
 
 // A touch arms the chip, and a second touch on it lets it go. It also goes when anything else is
@@ -84,32 +98,34 @@ export function armChip(event: MouseEvent, chip: HTMLAnchorElement, router: Rout
   disarmChip();
   if (again) return;
   const href = chip.getAttribute('href') ?? '';
-  const label = chip.getAttribute('title') ?? chip.dataset.refId ?? 'the link';
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'ref-go';
-  button.setAttribute('aria-label', `Open ${label}`);
-  button.title = `Open ${label}`;
-  button.innerHTML = arrow;
-  button.addEventListener('click', (click) => {
-    click.stopPropagation();
+  const id = chip.dataset.refId ?? '';
+  const label = chip.getAttribute('title') ?? id;
+  const actions = document.createElement('span');
+  actions.className = 'ref-actions';
+  actions.setAttribute(insertedAttribute, '');
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  const copy = button('copy', `Copy ID ${id}`, copyIcon, async () => {
+    await copyToClipboard({ plain: id });
+    copy.innerHTML = checkIcon;
+    copy.setAttribute('aria-label', 'Copied');
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      copy.innerHTML = copyIcon;
+      copy.setAttribute('aria-label', `Copy ID ${id}`);
+    }, copiedForMs);
+  });
+  const open = button('open', `Open ${label}`, openIcon, () => {
     disarmChip();
     void router.push(href);
   });
-  document.body.append(button);
+  actions.append(open, copy);
+  const holder = labelOf(chip);
+  holder.removeAttribute('aria-hidden');
+  holder.append(actions);
   chip.classList.add('ref-armed');
-  const replace = () => place(chip, button, event.clientY);
-  replace();
-  // The page can move under the button: a note opening, a card growing, the window turning.
-  const resizeObserver = new ResizeObserver(replace);
-  resizeObserver.observe(document.body);
   const onClick = (click: Event) => {
     if (click === event) return;
-    if (
-      click.target instanceof Node &&
-      (button.contains(click.target) || chip.contains(click.target))
-    )
-      return;
+    if (click.target instanceof Node && chip.contains(click.target)) return;
     disarmChip();
   };
   const onKey = (key: KeyboardEvent) => {
@@ -121,9 +137,9 @@ export function armChip(event: MouseEvent, chip: HTMLAnchorElement, router: Rout
   document.addEventListener('keydown', onKey);
   armed = {
     chip,
-    button,
+    actions,
     stop: () => {
-      resizeObserver.disconnect();
+      clearTimeout(copiedTimer);
       document.removeEventListener('click', onClick);
       document.removeEventListener('keydown', onKey);
     },
