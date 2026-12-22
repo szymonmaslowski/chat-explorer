@@ -7,6 +7,7 @@ import { useExpandedArea } from '../composables/useExpandedArea';
 import { useMediaQuery } from '../composables/useMediaQuery';
 import { insertAtCursor } from '../lib/insert-text';
 import { plural } from '../lib/plural';
+import { caretLine } from '../lib/caret-line';
 import { atDraft, stepBack, stepForward } from '../lib/reply-history';
 import { transferredFiles } from '../lib/transferred-files';
 import { replyFilesOwner, restoreFileDrafts, useFileDrafts } from '../stores/file-drafts';
@@ -208,8 +209,8 @@ async function refreshFromDaemon() {
 onMounted(() => document.addEventListener('visibilitychange', refreshFromDaemon));
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', refreshFromDaemon));
 
-// On a keyboard, ArrowUp on the first line brings back the messages sent in this fork, and
-// ArrowDown on the last line goes forward again, to what was being typed. Typing ends the walk.
+// On a keyboard, ArrowUp on the first line on screen brings back the messages sent in this fork,
+// and ArrowDown on the last line goes forward again, to what was being typed. Typing ends the walk.
 const keyboard = useMediaQuery('(pointer: fine)');
 let history = atDraft();
 const endHistoryWalk = () => (history = atDraft());
@@ -284,23 +285,25 @@ function saveAsComment() {
 }
 
 function stepThroughHistory(event: KeyboardEvent) {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
   const box = event.target as HTMLTextAreaElement;
   const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
   if (!keyboard.value || !plain || event.isComposing || box.selectionStart !== box.selectionEnd) {
     return;
   }
-  const caret = box.selectionStart;
+  const line = caretLine(box);
   const step =
-    event.key === 'ArrowUp' && !box.value.slice(0, caret).includes('\n')
-      ? stepBack(props.sentTexts, history, box.value)
-      : event.key === 'ArrowDown' && !box.value.slice(caret).includes('\n')
-        ? stepForward(props.sentTexts, history)
-        : null;
+    event.key === 'ArrowUp'
+      ? line.first && stepBack(props.sentTexts, history, box.value)
+      : line.last && stepForward(props.sentTexts, history);
   if (!step) return;
   event.preventDefault();
   history = step.history;
   text.value = step.text;
-  void nextTick(() => box.setSelectionRange(step.text.length, step.text.length));
+  // The caret goes where the same key next walks through the message's own lines first: its end
+  // going back, its start going forward. The draft gets it at the end, where typing goes on.
+  const caret = event.key === 'ArrowDown' && step.history.at !== null ? 0 : step.text.length;
+  void nextTick(() => box.setSelectionRange(caret, caret));
 }
 
 function onKeydown(event: KeyboardEvent) {
