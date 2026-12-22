@@ -6,7 +6,7 @@ import { buildRunContext, historyBudget } from '../src/store/run-context.js';
 import { createTestStore } from './helpers.js';
 
 describe('the context of a new engine session', () => {
-  it('holds the fork so far, newest messages first in the budget, with a pointer to the rest', () => {
+  it('holds the fork so far, its first message and the newest ones in the budget, with a pointer to the rest', () => {
     const { store } = createTestStore();
     const long = 'x'.repeat(historyBudget / 2);
     const { mainFork } = store.createExploration({
@@ -25,8 +25,9 @@ describe('the context of a new engine session', () => {
     });
     expect(context.model).toBe('sonnet');
     expect(context.history).toContain('Second question');
-    expect(context.history).not.toContain('Oldest question');
-    expect(context.history).toMatch(/2 earlier messages are left out; read them with read_fork/);
+    expect(context.history).toContain('Oldest question');
+    expect(context.history?.split(long)).toHaveLength(2);
+    expect(context.history).toMatch(/1 earlier messages are left out; read them with read_fork/);
     expect(context.history).not.toContain('New question');
     expect(context.systemPrompt).toContain('[c:');
     expect(context.systemPrompt).toContain('"Drafted by the fork <forkId>." under its tag');

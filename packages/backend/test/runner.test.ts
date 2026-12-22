@@ -216,7 +216,12 @@ describe('the runner', () => {
     run!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
     run!.emit({ type: 'text', text: 'Let me check.' });
     run!.emit({ type: 'tool', name: 'WebSearch', summary: 'Searching the web for "redis"' });
-    run!.emit({ type: 'usage', model: 'claude-haiku-5-5', contextTokens: 5_000 });
+    run!.emit({
+      type: 'usage',
+      model: 'claude-haiku-5-5',
+      contextTokens: 5_000,
+      cacheLifetimeMs: 60 * 60_000,
+    });
     run!.emit({ type: 'text', text: 'Redis works.' });
     run!.emit({ type: 'turn-finished', answer: 'Redis works.', failed: false, contextWindow: 1e6 });
     await until(() => messages().at(-1)?.text === 'Redis works.');

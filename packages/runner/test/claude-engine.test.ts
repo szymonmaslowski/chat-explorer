@@ -35,8 +35,24 @@ describe('reading Claude Code stream-json', () => {
       type: 'usage',
       model: 'claude-haiku-5-5',
       contextTokens: 2 + 2820 + 1397,
+      cacheLifetimeMs: 60 * 60_000,
     });
     expect(events.some((event) => event.type === 'rate-limited')).toBe(false);
+  });
+
+  it('reports the lifetime of the cache entries a request wrote, and none for a cache read', () => {
+    const usageLine = (usage: object) =>
+      JSON.stringify({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { model: 'claude-sonnet-5-5', content: [], usage },
+      });
+    const lifetime = (usage: object) =>
+      parseClaudeStreamLine(usageLine(usage)).find((event) => event.type === 'usage');
+    expect(
+      lifetime({ cache_creation: { ephemeral_5m_input_tokens: 10, ephemeral_1h_input_tokens: 0 } }),
+    ).toMatchObject({ cacheLifetimeMs: 5 * 60_000 });
+    expect(lifetime({ cache_read_input_tokens: 500 })).toMatchObject({ cacheLifetimeMs: null });
   });
 
   it('reports a usage limit that is reached', () => {

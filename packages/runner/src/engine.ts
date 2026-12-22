@@ -6,7 +6,8 @@ export type EngineEvent =
   | { type: 'session'; sessionId: string; model: string }
   | { type: 'tool'; name: string; summary: string }
   | { type: 'text'; text: string }
-  | { type: 'usage'; model: string; contextTokens: number }
+  // `cacheLifetimeMs`: how long the provider keeps the request's prompt cache; null when unknown.
+  | { type: 'usage'; model: string; contextTokens: number; cacheLifetimeMs: number | null }
   | { type: 'turn-finished'; answer: string; failed: boolean; contextWindow: number | null }
   | { type: 'rate-limited'; resetsAt: number | null }
   // A tool call is still running; nothing to show, but the turn is not stuck.

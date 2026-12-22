@@ -235,7 +235,11 @@ class ForkWorker {
   // Text Claude wrote before a tool call is activity; text after the last one is the answer.
   private pendingText: string[] = [];
   private contextWindow: number | null = null;
-  private lastUsage: { model: string; contextTokens: number } | null = null;
+  private lastUsage: {
+    model: string;
+    contextTokens: number;
+    cacheLifetimeMs: number | null;
+  } | null = null;
   private reports: Promise<unknown> = Promise.resolve();
   private finished = false;
   private closing = false;
@@ -498,7 +502,11 @@ class ForkWorker {
         this.pendingText.push(event.text);
         return;
       case 'usage':
-        this.lastUsage = { model: event.model, contextTokens: event.contextTokens };
+        this.lastUsage = {
+          model: event.model,
+          contextTokens: event.contextTokens,
+          cacheLifetimeMs: event.cacheLifetimeMs,
+        };
         await client.usage(this.lease, { ...this.lastUsage, contextWindow: this.contextWindow });
         return;
       case 'heartbeat':
