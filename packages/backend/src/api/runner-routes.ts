@@ -54,6 +54,7 @@ const usageBody = leaseBody.extend({
   model: z.string().min(1),
   contextTokens: z.number().int().min(0),
   contextWindow: z.number().int().positive().nullable(),
+  cacheLifetimeMs: z.number().int().positive().nullable().optional(),
 });
 const waitingBody = leaseBody.extend({ until: z.string() });
 const waitingMemoryBody = leaseBody.extend({ reason: z.string().min(1) });

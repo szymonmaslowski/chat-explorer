@@ -32,6 +32,9 @@ const runnerOnlineMs = 90_000;
 // After this many attempts that died before answering, the fork waits for Retry.
 export const maxFailedAttempts = 3;
 const maxUpdateLines = 10;
+// The cache lifetime assumed for an engine that doesn't report one: the shortest a provider offers,
+// so a wrong guess only costs a cold read, and only when the session is asked.
+export const defaultCacheLifetimeMs = 5 * 60_000;
 // A terminal session that answered and then made no step for this long has stopped working, as
 // when the user interrupted it without it waiting for feedback again.
 export const followUpIdleMs = 10 * 60_000;
@@ -75,6 +78,9 @@ export class RunStore {
   // Forks the reader asked for a fresh Brief, waiting for the runner to ask the fork's engine. Lost
   // with a daemon restart; the reader can ask again.
   private readonly briefAsks = new Set<string>();
+  // By fork: when its engine last made a request, and how long the provider keeps that request's
+  // cache. Lost with a daemon restart, after which every session counts as cold.
+  private readonly lastRequests = new Map<string, { at: number; cacheLifetimeMs: number | null }>();
   private readonly runnerReports: {
     [Kind in keyof RunnerReports]?: { value: RunnerReports[Kind]; at: number };
   } = {};
@@ -170,6 +176,20 @@ export class RunStore {
 
   hasBriefAsk(forkId: string) {
     return this.briefAsks.has(forkId);
+  }
+
+  // The fork is idle and nothing is asked of it: any ask of its Brief is over.
+  isIdle(forkId: string) {
+    const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
+    return !this.briefAsks.has(forkId) && (row?.status ?? 'idle') === 'idle';
+  }
+
+  // Whether the fork's session would still be read from the provider's cache, so asking it costs a
+  // tenth of a cold read.
+  sessionWarm(forkId: string) {
+    const last = this.lastRequests.get(forkId);
+    if (!last) return false;
+    return this.now() - last.at < (last.cacheLifetimeMs ?? defaultCacheLifetimeMs);
   }
 
   runnerSeen() {
@@ -562,6 +582,12 @@ export class RunStore {
 
   recordUsage(forkId: string, leaseId: string, usage: RunUsage) {
     this.requireLease(forkId, leaseId);
+    // A request that only read the cache keeps the lifetime its entries were written with.
+    this.lastRequests.set(forkId, {
+      at: this.now(),
+      cacheLifetimeMs:
+        usage.cacheLifetimeMs ?? this.lastRequests.get(forkId)?.cacheLifetimeMs ?? null,
+    });
     this.update(forkId, {
       model: usage.model,
       context_tokens: usage.contextTokens,
