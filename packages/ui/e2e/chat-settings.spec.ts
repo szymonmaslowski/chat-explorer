@@ -27,7 +27,9 @@ test('opens a chat on the page its settings name, and shows the fork model there
   await expect(page).toHaveURL(new RegExp(`/e/${explorationId}/f/fork_\\w+/settings$`));
   await expect(page.locator('.reply-bar')).toHaveCount(0);
   await expect(page.locator('.message')).toHaveCount(0);
-  await expect(settings.locator('code').first()).toHaveText(explorationId);
+  await expect(settings.getByRole('region', { name: 'This chat' }).locator('code')).toHaveText(
+    explorationId,
+  );
   await expect(settings.locator('.build-version')).toContainText(
     /App version: (unknown|[0-9a-f]{7,}(-dirty)?)$/,
   );
@@ -128,6 +130,23 @@ test('opens a chat on the page its settings name, and shows the fork model there
   await expect(settings.getByRole('region', { name: 'This fork' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Chat', exact: true }).click();
   await expect(page).toHaveURL(`/e/${explorationId}/map`);
+});
+
+test("puts the open fork's own settings above the chat's", async ({ page, request }) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'How do I cache?' } })
+  ).json();
+  const settings = page.getByRole('region', { name: 'Chat settings' });
+  const cardHeadings = settings.locator(':scope > .card > h2');
+
+  await page.goto(`/e/${explorationId}`);
+  await page.getByRole('button', { name: 'Chat settings' }).click();
+  await expect(cardHeadings).toHaveText(['This fork', 'Requests', 'This chat', 'This device']);
+
+  // Opened with no fork, the panel starts with the chat.
+  await page.goto(`/e/${explorationId}/notes`);
+  await page.getByRole('button', { name: 'Chat settings' }).click();
+  await expect(cardHeadings).toHaveText(['This chat', 'This device']);
 });
 
 test('marks a coding fork next to its id, on the graph and on the board', async ({

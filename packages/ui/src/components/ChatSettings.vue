@@ -52,6 +52,14 @@ async function setDefaultPage(explorationId: string, defaultPage: ChatDefaultPag
 
 <template>
   <section class="chat-settings" aria-label="Chat settings">
+    <ForkModelInfo
+      v-if="fork"
+      class="card"
+      :fork="fork"
+      :run="run"
+      :chat-model="exploration.model"
+    />
+    <ForkRequestSettings v-if="fork" class="card" :fork="fork" />
     <section class="card" aria-label="This chat">
       <h2>This chat</h2>
       <CopyableId label="Chat ID" :id="exploration.id" />
@@ -91,14 +99,6 @@ async function setDefaultPage(explorationId: string, defaultPage: ChatDefaultPag
         <span v-if="briefInstructionsUnsent" class="hint">Not sent yet</span>
       </div>
     </section>
-    <ForkModelInfo
-      v-if="fork"
-      class="card"
-      :fork="fork"
-      :run="run"
-      :chat-model="exploration.model"
-    />
-    <ForkRequestSettings v-if="fork" class="card" :fork="fork" />
     <section class="card device" aria-label="This device">
       <h2>This device</h2>
       <p class="muted">
