@@ -239,7 +239,19 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     const { parentForkId, baseMessageId } = store.fork(forkId);
     const startingBrief =
       !resume && parentForkId && baseMessageId && store.forkBrief(forkId) === null
-        ? await startingBriefs.asOf(parentForkId, baseMessageId)
+        ? await startingBriefs.asOf(parentForkId, baseMessageId, {
+            signal: context.req.raw.signal,
+            onWait: () => {
+              const tip = store.fork(forkId).tipMessageId;
+              if (tip) {
+                runs.addActivity(forkId, leaseId, {
+                  afterMessageId: tip,
+                  kind: 'progress',
+                  text: "Waiting for the parent fork's Brief",
+                });
+              }
+            },
+          })
         : null;
     const runContext = buildRunContext(store, forkId, {
       resume,
