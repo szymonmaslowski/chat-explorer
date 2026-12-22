@@ -235,3 +235,101 @@ describe("a fork's own new session", () => {
     expect(console.info).toHaveBeenCalledWith(expect.stringMatching(/: own-brief/));
   });
 });
+
+describe('waiting for a warm parent to write its Brief', () => {
+  // A parent whose engine answered a third question a minute ago, on a cache that lasts an hour,
+  // and still runs: its lease is held, and the run is idle between turns.
+  function warmParent() {
+    const context = parentWithBrief();
+    const { store, runs, clock, explorationId, parentId } = context;
+    store.submit(explorationId, parentId, 'Third question');
+    store.deliverQueued(explorationId);
+    const lease = runs.claim(parentId, 'runner-a')!;
+    runs.recordSession(parentId, lease.leaseId, 'session-1');
+    runs.recordUsage(parentId, lease.leaseId, {
+      model: 'claude-opus-5-5',
+      contextTokens: 50_000,
+      contextWindow: null,
+      cacheLifetimeMs: hourMs,
+    });
+    const third = store.addRunnerAnswer(parentId, 'Third answer');
+    runs.finishTurn(parentId, lease.leaseId, third.id, { askedBrief: true });
+    clock.now += 60_000;
+    return { ...context, third, lease };
+  }
+
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('keeps waiting while the engine has taken the ask but not started its turn', async () => {
+    const { store, runs, bus, parentId, third, lease } = warmParent();
+    const search = new StartingBriefs(store, runs, bus).asOf(parentId, third.id);
+    const ask = runs.takeBriefAsk(parentId, lease.leaseId)!;
+    // Any event of any chat makes the wait check again.
+    bus.publish('chat_elsewhere', { type: 'messages.read', messageIds: [], readAt: null });
+    await tick();
+    runs.startTurn(parentId, lease.leaseId);
+    runs.finalAnswer(parentId, lease.leaseId, '<brief>\nFresh\n</brief>', ask.seenUpTo, {
+      briefOnly: true,
+    });
+    runs.finishTurn(parentId, lease.leaseId, ask.seenUpTo, { askedBrief: true });
+    expect(await search).toMatchObject({ rule: 'asked', text: 'Fresh' });
+  });
+
+  it('goes ahead with the gap when the ask is never answered, and withdraws it', async () => {
+    const { store, runs, bus, parentId, third } = warmParent();
+    const startingBrief = await new StartingBriefs(store, runs, bus, 20).asOf(parentId, third.id);
+    expect(startingBrief).toMatchObject({ rule: 'with-gap', text: 'Brief after one' });
+    expect(runs.hasBriefAsk(parentId)).toBe(false);
+  });
+
+  it('never asks a parent that is answering', async () => {
+    const { store, runs, bus, explorationId, parentId, third, lease } = warmParent();
+    store.submit(explorationId, parentId, 'Fourth question');
+    runs.startTurn(parentId, lease.leaseId);
+    const ask = vi.spyOn(runs, 'askForBrief');
+    // The child branched at the third answer, which is still the parent's newest message.
+    const startingBrief = await new StartingBriefs(store, runs, bus).asOf(parentId, third.id);
+    expect(startingBrief).toMatchObject({ rule: 'with-gap' });
+    expect(ask).not.toHaveBeenCalled();
+    expect(runs.hasBriefAsk(parentId)).toBe(false);
+  });
+
+  it('never asks a parent the terminal answers', async () => {
+    const { store, runs, bus, explorationId, parentId, third, lease } = warmParent();
+    runs.release(parentId, lease.leaseId);
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    const startingBrief = await new StartingBriefs(store, runs, bus).asOf(parentId, third.id);
+    expect(startingBrief).toMatchObject({ rule: 'with-gap' });
+    expect(runs.hasBriefAsk(parentId)).toBe(false);
+  });
+
+  it('shares one search and one ask between children of the same point', async () => {
+    const { store, runs, bus, parentId, third, lease } = warmParent();
+    const ask = vi.spyOn(runs, 'askForBrief');
+    const briefs = new StartingBriefs(store, runs, bus);
+    const first = briefs.asOf(parentId, third.id);
+    const second = briefs.asOf(parentId, third.id);
+    const taken = runs.takeBriefAsk(parentId, lease.leaseId)!;
+    runs.startTurn(parentId, lease.leaseId);
+    runs.finalAnswer(parentId, lease.leaseId, '<brief>\nShared\n</brief>', taken.seenUpTo, {
+      briefOnly: true,
+    });
+    runs.finishTurn(parentId, lease.leaseId, taken.seenUpTo, { askedBrief: true });
+    expect(await first).toMatchObject({ rule: 'asked', text: 'Shared' });
+    expect(await second).toEqual(await first);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops waiting for a caller that went away, and tells the page while it waits', async () => {
+    const { store, runs, bus, parentId, third } = warmParent();
+    const waiting = vi.fn();
+    const abort = new AbortController();
+    const search = new StartingBriefs(store, runs, bus, 20).asOf(parentId, third.id, {
+      signal: abort.signal,
+      onWait: waiting,
+    });
+    expect(waiting).toHaveBeenCalledTimes(1);
+    abort.abort();
+    expect(await search).toBeNull();
+  });
+});

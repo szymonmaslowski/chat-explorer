@@ -38,19 +38,40 @@ export class StartingBriefs {
   ) {}
 
   // Null when the fork has no Brief that is on its path at or before the point: phase 2's writer
-  // will write one, and until then the child gets the parent's messages.
-  asOf(forkId: string, pointId: string): Promise<StartingBrief | null> {
-    const running = this.searches.get(pointId);
-    if (running) return running;
-    const search = this.find(forkId, pointId).finally(() => this.searches.delete(pointId));
-    this.searches.set(pointId, search);
-    return search;
+  // will write one, and until then the child gets the parent's messages. Also null for a caller
+  // whose `signal` aborts; the search goes on for the others waiting on it. `onWait` is called
+  // when the search starts waiting for the fork's ask.
+  async asOf(
+    forkId: string,
+    pointId: string,
+    options: { signal?: AbortSignal; onWait?: () => void } = {},
+  ): Promise<StartingBrief | null> {
+    let search = this.searches.get(pointId);
+    if (!search) {
+      search = this.find(forkId, pointId, options.onWait).finally(() =>
+        this.searches.delete(pointId),
+      );
+      this.searches.set(pointId, search);
+    }
+    const { signal } = options;
+    if (!signal) return search;
+    if (signal.aborted) return null;
+    return Promise.race([
+      search,
+      new Promise<null>((resolve) =>
+        signal.addEventListener('abort', () => resolve(null), { once: true }),
+      ),
+    ]);
   }
 
-  private async find(forkId: string, pointId: string): Promise<StartingBrief | null> {
+  private async find(
+    forkId: string,
+    pointId: string,
+    onWait?: () => void,
+  ): Promise<StartingBrief | null> {
     let usable = this.usableBrief(forkId, pointId);
     if (usable && usable.coversMessageId !== pointId && this.askable(forkId, pointId)) {
-      if (await this.askAndWait(forkId, pointId)) {
+      if (await this.askAndWait(forkId, pointId, onWait)) {
         usable = this.usableBrief(forkId, pointId);
         if (usable?.coversMessageId === pointId) return this.remember(pointId, usable, 'asked');
       }
@@ -89,13 +110,14 @@ export class StartingBriefs {
     );
   }
 
-  private async askAndWait(forkId: string, pointId: string) {
+  private async askAndWait(forkId: string, pointId: string, onWait?: () => void) {
     try {
       this.runs.askForBrief(forkId);
     } catch {
       // Not askable after all, as when the terminal answers the parent.
       return false;
     }
+    onWait?.();
     // The ask ends with the Brief, or with the fork idle again when its reply brought none.
     const done = await waitUntil(
       this.bus,
@@ -105,6 +127,7 @@ export class StartingBriefs {
           : null,
       this.askWaitMs,
     );
+    if (done === null) this.runs.withdrawBriefAsk(forkId);
     return done !== null;
   }
 

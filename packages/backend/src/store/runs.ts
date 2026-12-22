@@ -78,6 +78,9 @@ export class RunStore {
   // Forks the reader asked for a fresh Brief, waiting for the runner to ask the fork's engine. Lost
   // with a daemon restart; the reader can ask again.
   private readonly briefAsks = new Set<string>();
+  // Forks whose engine took the reader's ask and hasn't ended that turn yet. The run is still idle
+  // until the turn starts, so without this the ask would look over before it began.
+  private readonly briefAsksTaken = new Set<string>();
   // By fork: when its engine last made a request, and how long the provider keeps that request's
   // cache. Lost with a daemon restart, after which every session counts as cold.
   private readonly lastRequests = new Map<string, { at: number; cacheLifetimeMs: number | null }>();
@@ -170,8 +173,17 @@ export class RunStore {
     this.requireLease(forkId, leaseId);
     if (!this.briefAsks.delete(forkId)) return null;
     const ask = this.chats.briefAskOnDemand(forkId);
-    if (ask) this.askingBrief.add(leaseId);
+    if (ask) {
+      this.askingBrief.add(leaseId);
+      this.briefAsksTaken.add(forkId);
+    }
     return ask;
+  }
+
+  // An ask nobody waits for any more, withdrawn while the runner hasn't taken it: asked later, the
+  // fork's cache may have run out. False once the runner took it.
+  withdrawBriefAsk(forkId: string) {
+    return this.briefAsks.delete(forkId);
   }
 
   hasBriefAsk(forkId: string) {
@@ -180,8 +192,9 @@ export class RunStore {
 
   // The fork is idle and nothing is asked of it: any ask of its Brief is over.
   isIdle(forkId: string) {
+    if (this.briefAsks.has(forkId) || this.briefAsksTaken.has(forkId)) return false;
     const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
-    return !this.briefAsks.has(forkId) && (row?.status ?? 'idle') === 'idle';
+    return (row?.status ?? 'idle') === 'idle';
   }
 
   // Whether the fork's session would still be read from the provider's cache, so asking it costs a
@@ -267,6 +280,7 @@ export class RunStore {
       let failedAttempts = row.failed_attempts;
       const died = row.lease_id !== null;
       if (died) {
+        this.briefAsksTaken.delete(forkId);
         failedAttempts += 1;
         this.interrupt(row);
       }
@@ -370,6 +384,7 @@ export class RunStore {
   // the fork is free again.
   stopped(forkId: string, leaseId: string, upToMessageId: string | null) {
     this.requireLease(forkId, leaseId);
+    this.briefAsksTaken.delete(forkId);
     this.askingBrief.delete(leaseId);
     this.briefRulesSeen.delete(leaseId);
     // A fork stopped before its engine had its messages, such as while it waited for memory or for
@@ -427,7 +442,10 @@ export class RunStore {
   ) {
     this.requireLease(forkId, leaseId);
     // A turn's end looks after the Brief itself, so an ask the reader made meanwhile is done.
-    if (!options.more) this.briefAsks.delete(forkId);
+    if (!options.more) {
+      this.briefAsks.delete(forkId);
+      this.briefAsksTaken.delete(forkId);
+    }
     const briefAsk =
       options.more || options.askedBrief
         ? null
@@ -613,6 +631,7 @@ export class RunStore {
   // next claim still tells the engine.
   release(forkId: string, leaseId: string) {
     this.requireLease(forkId, leaseId);
+    this.briefAsksTaken.delete(forkId);
     this.askingBrief.delete(leaseId);
     this.briefRulesSeen.delete(leaseId);
     this.update(forkId, { ...noLease, status: 'idle', status_detail: null });
@@ -622,6 +641,7 @@ export class RunStore {
   // The run died before answering. The fork is claimable again, until it has failed too often.
   fail(forkId: string, leaseId: string, reason: string) {
     const row = this.requireLease(forkId, leaseId);
+    this.briefAsksTaken.delete(forkId);
     this.askingBrief.delete(leaseId);
     this.briefRulesSeen.delete(leaseId);
     const failedAttempts = row.failed_attempts + 1;

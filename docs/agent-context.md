@@ -58,12 +58,13 @@ The parent's Brief can be used only when its **cover is on the child's path, at 
 | Case | Rule | What the child starts from |
 |---|---|---|
 | The Brief covers the branch point | `covered` | the Brief and the last exchange |
-| The branch point is the parent's newest message, the Brief is behind, and the parent's session is warm and idle | `asked` | the parent is asked for its Brief first (the on-demand ask, `askForBrief`), and the child waits up to 60 seconds for it |
+| The branch point is the parent's newest message, the Brief is behind, and the parent's session is warm and idle | `asked` | the parent is asked for its Brief first (the on-demand ask, `askForBrief`), and the child waits up to 60 seconds for it, with the step "Waiting for the parent fork's Brief" on its page |
 | The Brief ends before the branch point, and the parent can't be asked cheaply | `with-gap` | the Brief and the messages after its cover |
 | The Brief is after the branch point, but an earlier child of the same point started from one | `remembered` | that Brief |
 | None of these | `history` | the parent's newest messages, within the budget |
 
 - **Warm or cold.** A session is warm while its last request is younger than the provider's cache lifetime. The runner reads the lifetime from each request's usage (`ephemeral_1h_input_tokens` or `ephemeral_5m_input_tokens` in Claude Code's stream) and the daemon keeps it with the time of the request (`sessionWarm` in `runs.ts`). An engine that doesn't report one counts as 5 minutes, and after a daemon restart every session counts as cold. *Why:* a warm ask reads the parent's session from the cache, about a tenth of a cold read; a cold ask would read all of it at full price, while the gap is a few messages. A wrong guess changes the cost, never what the child gets.
+- **The wait.** The ask counts as running from the request until the end of the parent's turn that answers it, so the parent looking idle before that turn starts doesn't end the wait. An ask the runner hasn't taken when the 60 seconds run out is withdrawn: asked later, the parent's cache may have run out, and nobody waits for it. A runner that drops its request stops waiting; the search goes on for any other child of the same point.
 - **Only the newest message is asked about.** A parent asked about an older point would write a Brief that also covers what came after it.
 - **Remembered by branch point.** What `asOf` finds for a point is kept in memory, so the children of one point start alike, and a search still waiting for an ask is shared. It's used only while the child has no Brief of its own, and lost with a daemon restart, after which it's found again by the same rules.
 - **Branching at an older message, or from a parent with no Brief,** falls back to `history` for now. A writer that makes a Brief as of the branch point will take these cases.
