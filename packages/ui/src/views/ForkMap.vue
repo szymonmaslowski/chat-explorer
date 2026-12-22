@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Fork } from '@shared/types';
 import { stratify, tree } from 'd3-hierarchy';
-import { computed, ref } from 'vue';
+import { computed, ref, useTemplateRef } from 'vue';
 import { api, ApiError } from '../api';
 import AttentionDot from '../components/AttentionDot.vue';
 import BoardCard from '../components/BoardCard.vue';
@@ -25,6 +25,7 @@ import { awaitsAnswer, strongestAttention } from '../lib/read-state';
 import { openExploration } from '../stores/exploration';
 import { explorationIndex } from '../stores/exploration-index';
 import { offline } from '../lib/online';
+import { useStickyHeaderHeight } from '../composables/useStickyHeaderHeight';
 
 const props = defineProps<{ explorationId: string; currentForkId?: string; side?: boolean }>();
 
@@ -62,6 +63,9 @@ function chooseWorkingOnly(shown: boolean) {
   storeWorkingOnly(props.explorationId, shown);
 }
 const workingForks = computed(() => workingForkIds(state.value.forkRuns));
+
+// Not `[data-sticky-header]`: beside a fork, the fork's own header is the one that answers to it.
+useStickyHeaderHeight(useTemplateRef<HTMLElement>('page'), '.top');
 
 const view = ref<MapView>(readMapView(props.explorationId));
 function chooseView(chosen: MapView) {
@@ -181,7 +185,7 @@ const layout = computed(() => {
 </script>
 
 <template>
-  <div class="map-page">
+  <div ref="page" class="map-page" :class="{ 'in-column': side }">
     <ExplorationHeader
       :state="state"
       page="map"
@@ -290,6 +294,11 @@ const layout = computed(() => {
   flex-direction: column;
   min-height: 100dvh;
   padding: 0 1rem;
+  --board-names-top: calc(var(--banner-height, 0px) + var(--sticky-header-height, 0px));
+}
+
+.map-page.in-column {
+  --board-names-top: var(--sticky-header-height, 0px);
 }
 
 .top {
