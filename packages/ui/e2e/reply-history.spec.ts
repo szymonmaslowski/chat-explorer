@@ -142,6 +142,13 @@ test('The first and last lines follow the box when its width changes', async ({
   await box.press('End');
   await box.press('ArrowUp');
   await expect(box).toHaveValue('Sent before');
+
+  // Expanded, the box is taller and wider, and a wrapped paragraph still walks its lines.
+  await box.press('ArrowDown');
+  await page.getByRole('button', { name: 'Expand' }).click();
+  await box.fill(paragraph.repeat(2));
+  await box.press('ArrowUp');
+  await expect(box).toHaveValue(paragraph.repeat(2));
 });
 
 test('An empty box brings back the last message on ArrowUp', async ({ page, request }) => {
