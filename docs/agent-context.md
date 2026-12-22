@@ -72,7 +72,19 @@ The next message claims the fork again and starts a new container with `--resume
 
 What the engine missed while the container was off arrives as in section 3: the changed-forks block and the request outcomes before the next message.
 
-## 7. When the session is not resumed
+## 7. The model changes
+
+The model is the fork's own (`forks.model`), or else the chat's (`forkModel` in `packages/backend/src/store/store.ts`). The runner offers `sonnet` and `opus` (`packages/shared/src/models.ts`). Claude Code gets it as `--model` when a container starts, so a running container keeps the model it started with.
+
+- **While a turn is open,** nothing changes: the turn finishes on the old model.
+- **Between turns,** the runner sees that the model differs from the container's (`containerChanged` in `inputLoop`) and lets the container go when the next message arrives. A new container starts for that message with the new `--model`.
+- **The session is kept.** The new container resumes the same session, as in section 6: the system prompt is built again, with no history, digest or notes index. The engine's conversation stays as it was, including the answers of the old model.
+- **The first request after the switch is a full one.** The new model has not seen the session's prefix, so it is read in full, not from the cache the old model built. This costs time and tokens for that one request, not extra context.
+- **The context window can differ,** so the figure in the page is taken from the new model's first result (`contextWindow`).
+
+The same path covers a change of the coding switch or the credentials.
+
+## 8. When the session is not resumed
 
 A fork whose session id is unknown starts a new session, with the full context again. I found no code that clears the id once recorded. Whether a long session is compacted by Claude Code itself is not handled by the app, and I haven't checked it.
 
