@@ -1986,6 +1986,16 @@ export class ChatStore {
     return toFork(fork);
   }
 
+  // The user's message a turn answers, found from a message of that turn on the fork's path: the
+  // newest message of the user's at or before it.
+  turnQuestion(forkId: string, messageId: string | null) {
+    const fork = this.requireForkRow(forkId);
+    const path = this.pathTo(fork.tip_message_id ?? fork.base_message_id);
+    const at = path.findIndex((message) => message.id === messageId);
+    if (at < 0) return null;
+    return path.slice(0, at + 1).findLast((message) => message.role === 'user')?.id ?? null;
+  }
+
   // The answer of the turn that a message started, on a fork's path: the last of the answers right
   // after it. Before that turn is answered, the newest answer before the message, so a fork that
   // branches here never starts on a question nobody answered.

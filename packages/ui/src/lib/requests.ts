@@ -57,6 +57,13 @@ export function decisionSummary(request: ActionRequest) {
   }
   const at = request.decidedAt === null ? '' : ` · ${time(request.decidedAt)}`;
   if (request.status === 'rejected') return `Rejected${at}`;
+  // The card waits for the end of the turn that asked, so its new fork starts after the answer.
+  // Its other items wait with it and run after the fork, in order.
+  if (request.deferred) {
+    const by =
+      request.decidedBy === 'autonomous' ? 'Allowed by the autonomous setting' : 'Approved';
+    return `${by} · runs when Claude finishes answering${at}`;
+  }
   const done = request.items.filter((item) => item.outcome === 'done').length;
   // The autonomous setting approves nothing: it runs its one item, which may fail or not run.
   if (request.decidedBy === 'autonomous') {
@@ -67,7 +74,8 @@ export function decisionSummary(request: ActionRequest) {
   return `Approved ${done} of ${request.items.length}${at}`;
 }
 
-export function outcomeLabel(item: RequestItem) {
+export function outcomeLabel(item: RequestItem, deferred = false) {
+  if (deferred && item.outcome === null) return 'Runs when Claude finishes answering';
   switch (item.outcome) {
     case 'done':
       return 'Done';
@@ -84,8 +92,10 @@ export function outcomeLabel(item: RequestItem) {
   }
 }
 
-// A card with nothing left for the user to decide.
-export const isHandled = (request: ActionRequest) => request.status !== 'waiting';
+// A card with nothing left for the user to decide, and nothing left to run: an approved card that
+// waits for the asking turn to end stays open, saying so, until it has run.
+export const isHandled = (request: ActionRequest) =>
+  request.status !== 'waiting' && !request.deferred;
 
 // The cards at one spot of the conversation, in order: each run of handled cards next to each
 // other is one group, and a card still waiting, or one kept open, stands alone between them.

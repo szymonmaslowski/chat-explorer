@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext } from '@playwright/test';
-import { fakeRunner, newChat } from './coordinator-helpers';
+import { answerAndEndTurn, fakeRunner, newChat } from './coordinator-helpers';
 import { test } from './helpers';
 
 // A chat whose main fork may start forks with a card and add note groups without one, in a turn
@@ -25,7 +25,15 @@ async function chatInTurn(request: APIRequestContext) {
     const asked = await tool('request_fork', { title: 'Research', brief: 'Look it up.' });
     return JSON.parse(asked.result.content[0].text).requestId as string;
   };
-  return { path: `/e/${explorationId}/f/${mainForkId}`, tool, addGroups, askForFork };
+  // Claude answers and the turn ends, so an approved fork starts at once.
+  const endTurn = () =>
+    answerAndEndTurn(request, runner, {
+      explorationId,
+      forkId: mainForkId,
+      leaseId: lease.leaseId,
+      content: 'Asked.',
+    });
+  return { path: `/e/${explorationId}/f/${mainForkId}`, tool, addGroups, askForFork, endTurn };
 }
 
 test('folds handled requests next to each other into one row', async ({ page, request }) => {
@@ -90,6 +98,7 @@ test('a card decided on the page stays in full until the fork opens again', asyn
 }) => {
   const chat = await chatInTurn(request);
   await chat.askForFork();
+  await chat.endTurn();
   await page.goto(chat.path);
 
   const card = page.locator('.request-card');

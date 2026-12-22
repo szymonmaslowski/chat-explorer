@@ -59,7 +59,7 @@ import { api } from '../api';
 import { newId, outbox } from '../stores/outbox';
 import { stopSpeech } from '../stores/speech';
 import { offline } from '../lib/online';
-import { endOfFork, requestPlacement, waitingRequests } from '../lib/requests';
+import { endOfFork, isHandled, requestPlacement, waitingRequests } from '../lib/requests';
 import type { ActionRequest } from '@shared/requests';
 
 const props = defineProps<{ explorationId: string; forkId?: string }>();
@@ -247,11 +247,17 @@ onMounted(() => {
 });
 const onDecided = (request: ActionRequest) =>
   applyEvent(state.value, { type: 'request.updated', request });
-// A card the reader saw waiting stays in full once decided, so the result shows, until they come
-// back to the fork. Cards that arrive decided, as Autonomous ones do, fold at once.
+// A card the reader saw waiting, or approved and waiting for the turn to end, stays in full once it
+// has run, so the result shows, until they come back to the fork. Cards that arrive decided, as
+// Autonomous ones do, fold at once.
 const seenWaiting = ref(new Set<string>());
+const notYetRun = computed(() =>
+  [...state.value.requests.values()]
+    .filter((request) => request.forkId === fork.value?.id && !isHandled(request))
+    .map((request) => request.id),
+);
 watch(
-  [() => fork.value?.id, () => waitingHere.value.map((request) => request.id)],
+  [() => fork.value?.id, notYetRun],
   ([forkId, waitingIds], previous) => {
     const seen = forkId === previous?.[0] ? seenWaiting.value : new Set<string>();
     seenWaiting.value = new Set([...seen, ...waitingIds]);

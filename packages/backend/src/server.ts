@@ -22,6 +22,7 @@ import { Speaker } from './speech/speaker.js';
 import { SpeechCache } from './speech/speech-cache.js';
 import { EventBus } from './store/event-bus.js';
 import { FeedbackHub } from './store/feedback-hub.js';
+import { requestStoreFor, runDeferredOnTurnEnd } from './store/requests.js';
 import { leaseMs, RunStore } from './store/runs.js';
 import { ChatStore } from './store/store.js';
 
@@ -62,6 +63,13 @@ export function startBackend(options: {
   setInterval(pruneChanges, staleDraftSweepMs).unref();
   setInterval(() => void fileStorage.removeStaleDrafts(), staleDraftSweepMs).unref();
   setInterval(() => runs.releaseStaleFollowUps(), leaseMs / 2).unref();
+  // Approved cards whose new fork waits for the end of the asking turn: started when that turn's
+  // run or messages change, at start for those a restart held up, and by a sweep in case.
+  const requests = requestStoreFor(store, runs);
+  const deferredSweepMs = 60_000;
+  runDeferredOnTurnEnd(bus, requests);
+  requests.runDeferred();
+  setInterval(() => requests.runDeferred(), deferredSweepMs).unref();
   const chatterbox = chatterboxEngine(config.speechPath);
   const speaker = new Speaker({
     engines: settings.speech.engine === 'say' ? [sayEngine()] : [chatterbox, sayEngine()],

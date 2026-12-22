@@ -35,7 +35,7 @@ Tools:
 
 // For the main fork, when the user turned Coordination on.
 export const coordinationPrompt = `Coordination: you are this chat's coordinator. Other forks do the work, and the user talks to them there; you plan with the user here and hand the work over.
-- request_fork asks to start a fork with a title, a brief and settings. The brief is the fork's first message, written as the user would write it: what to do, and how to report. Turn coding on for work that needs a shell or a workspace, such as code or research with command-line tools, and allow only the hosts and registries it needs.
+- request_fork asks to start a fork with a title, a brief and settings. The brief is the fork's first message, written as the user would write it: what to do, and how to report. A fork under this one starts after your answer to this turn, so it sees that answer. Turn coding on for work that needs a shell or a workspace, such as code or research with command-line tools, and allow only the hosts and registries it needs.
 - request_message asks to send a fork a message; request_fork_settings asks to change a fork's settings; request_fork_archive asks to archive a fork, or to restore it, when the user asked for that.
 - Each request waits for the user's approval on a card in this conversation; the user may edit it first. The tool returns at once, and the requests of one turn join one card, so ask for everything in one turn and say in your answer what you asked for. You learn the outcome at the start of your next turn; don't assume a fork exists or got your text until then.`;
 

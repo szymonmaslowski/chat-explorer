@@ -575,4 +575,9 @@ export const migrations = [
   -- The user's own rules for how a chat's forks write their Brief; empty when there are none.
   ALTER TABLE explorations ADD COLUMN brief_instructions TEXT NOT NULL DEFAULT '';
   `,
+  `
+  -- An approved card whose new fork waits for the end of the turn that asked for it, so the fork
+  -- starts after that turn's answer. Its items run when the turn ends.
+  ALTER TABLE action_requests ADD COLUMN deferred INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

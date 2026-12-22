@@ -28,6 +28,7 @@ const card = (id: string, overrides: Partial<ActionRequest> = {}): ActionRequest
   decidedAt: new Date(2026, 11, 17, 18, 13).getTime(),
   reason: null,
   allowedAreas: [],
+  deferred: false,
   draft: null,
   createdAt: 0,
   updatedAt: 0,
@@ -48,6 +49,19 @@ describe('requestSegments', () => {
           : segment.requests.map((request) => request.id),
       ),
     ).toEqual([['r1', 'r2'], 'r3', ['r4'], 'r5', ['r6']]);
+  });
+});
+
+describe('a card that waits for the asking turn to end', () => {
+  it('stays open until it has run, and folds after', () => {
+    const held = card('r2', { decidedBy: 'user', deferred: true, items: [item(null)] });
+    const ids = (requests: ActionRequest[]) =>
+      requestSegments(requests, new Set()).map((segment) =>
+        segment.kind === 'card' ? segment.request.id : segment.requests.map(({ id }) => id),
+      );
+    expect(ids([card('r1'), held, card('r3')])).toEqual([['r1'], 'r2', ['r3']]);
+    const ran = { ...held, deferred: false, items: [item('done')] };
+    expect(ids([card('r1'), ran, card('r3')])).toEqual([['r1', 'r2', 'r3']]);
   });
 });
 
