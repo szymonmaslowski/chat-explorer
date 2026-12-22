@@ -1399,3 +1399,98 @@ describe('a fork under the asking fork, approved before that turn answers', () =
     expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
   });
 });
+
+describe("a fork requested in a chat's first turn", () => {
+  // A new chat: the user's first message, which the runner is answering, mid-turn.
+  const firstTurn = () => {
+    const context = createTestStore();
+    const { store, runs, bus } = context;
+    const { exploration, mainFork } = store.createExploration({
+      title: 'New',
+      messages: [{ role: 'user', content: 'Split the work' }],
+    });
+    const requests = new RequestStore(store);
+    runDeferredOnTurnEnd(bus, requests);
+    const lease = runs.claim(mainFork.id, 'runner-a')!;
+    const [question] = runs.pendingInput(mainFork.id, lease.leaseId);
+    runs.startTurn(mainFork.id, lease.leaseId);
+    return {
+      ...context,
+      requests,
+      explorationId: exploration.id,
+      mainForkId: mainFork.id,
+      lease,
+      question: question!,
+    };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('waits for the first answer like any turn, and starts after it', async () => {
+    const { store, runs, requests, mainForkId, lease, question } = firstTurn();
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    expect(requests.decide(asked.requestId, { decision: 'approve' }).deferred).toBe(true);
+    const answer = runs.answer(mainForkId, lease.leaseId, 'Here are the parts.');
+    runs.finishTurn(mainForkId, lease.leaseId, question.id);
+    await settle();
+    expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
+  });
+
+  it('is held under the Autonomous setting while the first turn runs', async () => {
+    const { store, runs, requests, mainForkId, lease, question } = firstTurn();
+    store.setForkAutonomous(mainForkId, ['forks']);
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    expect(asked.status).toBe('starts when this turn ends');
+    const answer = runs.answer(mainForkId, lease.leaseId, 'Started a fork.');
+    runs.finishTurn(mainForkId, lease.leaseId, question.id);
+    await settle();
+    expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
+  });
+
+  it("can't be approved, or started by Autonomous, once the first turn ended unanswered", () => {
+    const { store, runs, requests, mainForkId, lease, explorationId } = firstTurn();
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    runs.stopped(mainForkId, lease.leaseId, null);
+    expect(() => requests.decide(asked.requestId, { decision: 'approve' })).toThrow(
+      /hasn't answered in this fork yet/,
+    );
+    expect(requests.get(asked.requestId).status).toBe('waiting');
+    store.setForkAutonomous(mainForkId, ['forks']);
+    const autonomous = requests.request(mainForkId, 'fork', forkAction());
+    expect(autonomous.status).toBe('waiting for approval');
+    expect(store.snapshot(explorationId).forks).toHaveLength(1);
+  });
+
+  it('fails a held card whose first turn ends unanswered, saying to ask again', async () => {
+    for (const end of ['stopped', 'failed'] as const) {
+      const { store, runs, requests, mainForkId, lease, explorationId } = firstTurn();
+      const asked = requests.request(mainForkId, 'fork', forkAction());
+      requests.decide(asked.requestId, { decision: 'approve' });
+      if (end === 'stopped') runs.stopped(mainForkId, lease.leaseId, null);
+      else runs.fail(mainForkId, lease.leaseId, 'The engine died.');
+      await settle();
+      const card = requests.get(asked.requestId);
+      expect(card.deferred).toBe(false);
+      expect(card.items[0]).toMatchObject({ outcome: 'failed' });
+      expect(card.items[0]?.detail).toMatch(/ended without an answer.*Ask for it again/);
+      expect(store.snapshot(explorationId).forks).toHaveLength(1);
+    }
+  });
+
+  it('starts after the question when the user picks it on the card', () => {
+    const { store, runs, requests, mainForkId, lease, question } = firstTurn();
+    const asked = requests.request(mainForkId, 'fork', forkAction());
+    runs.stopped(mainForkId, lease.leaseId, null);
+    const { original } = requests.get(asked.requestId).items[0]!;
+    requests.decide(asked.requestId, {
+      decision: 'approve',
+      items: [
+        {
+          id: asked.itemId,
+          selected: true,
+          action: { ...original, baseMessageId: question.id } as RequestAction,
+        },
+      ],
+    });
+    expect(store.fork(asked.forkId!).baseMessageId).toBe(question.id);
+  });
+});
