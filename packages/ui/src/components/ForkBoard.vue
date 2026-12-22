@@ -560,7 +560,7 @@ async function onDrop(columnId: string | null, cards: Fork[]) {
   visibility: visible;
 }
 
-.sticky-name {
+.column.sticky-name {
   display: block;
   line-height: 2rem;
   overflow: hidden;
