@@ -877,6 +877,13 @@ export class ChatStore {
         kind: row.kind,
         messageCount: row.message_count,
         awaitingAnswer: row.awaiting_answer === 1,
+        archived: row.archived_at !== null,
+        updatedAt: row.updated_at,
+        settings: {
+          coding: row.coding === 1,
+          model: row.model,
+          ...toFork(row).network,
+        },
         run: runs.get(row.id) ?? null,
       }));
   }
@@ -2278,6 +2285,16 @@ export class ChatStore {
       shimId,
     );
     return this.attachedExplorationIds(shimId);
+  }
+
+  // A session reads only the chat it is attached to, as a fork reads only its own chat: another
+  // chat's forks and notes look like none at all.
+  requireAttachedRead(explorationId: string, shimId: string, what: string) {
+    const attached = this.attachedExplorationIds(shimId);
+    if (attached.length === 0) {
+      throw new StoreError('detached', 'This session is not attached to an exploration.');
+    }
+    if (!attached.includes(explorationId)) throw new StoreError('not_found', `${what} not found.`);
   }
 
   requireAttachedShim(explorationId: string, shimId: string) {

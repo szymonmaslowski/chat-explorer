@@ -15,6 +15,14 @@ import {
   requestToolFields,
 } from '@chat-explorer/shared/request-tools.js';
 import {
+  listRequestsDescription,
+  listRequestsFields,
+  listRequestsLimit,
+  readRequestsLimit,
+  requestStatuses,
+  type RequestStatus,
+} from '@chat-explorer/shared/requests.js';
+import {
   readNotesDescription,
   readNotesLimit,
   searchNotesDescription,
@@ -90,6 +98,15 @@ export function createShim(options: ShimOptions) {
       );
     }
     return attachment;
+  };
+
+  // Reads name the session, so the daemon serves only the chat it is attached to.
+  const read = <Result>(path: string, params: Record<string, string | undefined> = {}) => {
+    const query = new URLSearchParams({ shimId });
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) query.set(key, value);
+    }
+    return request<Result>(`${path}?${query}`);
   };
 
   const tool =
@@ -198,14 +215,14 @@ export function createShim(options: ShimOptions) {
     'get_map',
     {
       description:
-        'Get the fork tree of an exploration: each fork with its parent, summary, message count, whether it awaits an answer, and its run: who answers it (heldByTerminal), status (idle, working, waiting_limit, waiting_memory, failed), model and context use. No message bodies.',
-      inputSchema: {
-        explorationId: z.string().optional().describe('Defaults to the attached exploration'),
-      },
+        "Get the attached exploration's fork tree: each fork with its parent, summary, message count, whether it awaits an answer, whether it is archived, when it last got a message, a summary or a settings change (updatedAt), its settings (coding, model, hosts, registries, credentials; a null model follows the chat's) and its run: who answers it (heldByTerminal), status (idle, working, waiting_limit, waiting_memory, failed), model and context use. No message bodies.",
+      inputSchema: {},
     },
-    tool(async ({ explorationId }: { explorationId?: string | undefined }) => {
-      const id = explorationId ?? requireAttachment().explorationId;
-      return json(await request<{ forks: ForkMapEntry[] }>(`/api/internal/explorations/${id}/map`));
+    tool(async () => {
+      const { explorationId } = requireAttachment();
+      return json(
+        await read<{ forks: ForkMapEntry[] }>(`/api/internal/explorations/${explorationId}/map`),
+      );
     }),
   );
 
@@ -237,11 +254,13 @@ export function createShim(options: ShimOptions) {
         limit?: number | undefined;
         maxChars?: number | undefined;
       }) => {
-        const query = new URLSearchParams();
-        if (limit) query.set('limit', String(limit));
-        if (maxChars) query.set('maxChars', String(maxChars));
-        const search = query.size > 0 ? `?${query}` : '';
-        return json(await request<ForkRead>(`/api/internal/forks/${forkId}${search}`));
+        requireAttachment();
+        return json(
+          await read<ForkRead>(`/api/internal/forks/${forkId}`, {
+            limit: limit ? String(limit) : undefined,
+            maxChars: maxChars ? String(maxChars) : undefined,
+          }),
+        );
       },
     ),
   );
@@ -404,9 +423,8 @@ export function createShim(options: ShimOptions) {
     },
     tool(async ({ groupId }: { groupId?: string | undefined }) => {
       const { explorationId } = requireAttachment();
-      const query = groupId ? `?groupId=${encodeURIComponent(groupId)}` : '';
       return json(
-        await request<NotesList>(`/api/internal/explorations/${explorationId}/notes${query}`),
+        await read<NotesList>(`/api/internal/explorations/${explorationId}/notes`, { groupId }),
       );
     }),
   );
@@ -419,11 +437,10 @@ export function createShim(options: ShimOptions) {
     },
     tool(async ({ noteIds }: { noteIds: string[] }) => {
       const { explorationId } = requireAttachment();
-      const ids = encodeURIComponent(noteIds.join(','));
       return json(
-        await request<NotesRead>(
-          `/api/internal/explorations/${explorationId}/notes/read?ids=${ids}`,
-        ),
+        await read<NotesRead>(`/api/internal/explorations/${explorationId}/notes/read`, {
+          ids: noteIds.join(','),
+        }),
       );
     }),
   );
@@ -436,11 +453,10 @@ export function createShim(options: ShimOptions) {
     },
     tool(async ({ query }: { query: string }) => {
       const { explorationId } = requireAttachment();
-      const q = encodeURIComponent(query);
       return json(
-        await request<NotesFound>(
-          `/api/internal/explorations/${explorationId}/notes/search?q=${q}`,
-        ),
+        await read<NotesFound>(`/api/internal/explorations/${explorationId}/notes/search`, {
+          q: query,
+        }),
       );
     }),
   );
@@ -569,8 +585,55 @@ export function createShim(options: ShimOptions) {
     },
     tool(async () => {
       const { explorationId } = requireAttachment();
-      return json(await request(`/api/internal/explorations/${explorationId}/board`));
+      return json(await read(`/api/internal/explorations/${explorationId}/board`));
     }),
+  );
+
+  server.registerTool(
+    'list_requests',
+    {
+      description: listRequestsDescription,
+      inputSchema: {
+        status: z.enum(requestStatuses).optional().describe(listRequestsFields.status),
+        forkId: z.string().optional().describe(listRequestsFields.forkId),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(listRequestsLimit)
+          .optional()
+          .describe(listRequestsFields.limit),
+        requestIds: z
+          .array(z.string())
+          .min(1)
+          .max(readRequestsLimit)
+          .optional()
+          .describe(listRequestsFields.requestIds),
+      },
+    },
+    tool(
+      async ({
+        status,
+        forkId,
+        limit,
+        requestIds,
+      }: {
+        status?: RequestStatus | undefined;
+        forkId?: string | undefined;
+        limit?: number | undefined;
+        requestIds?: string[] | undefined;
+      }) => {
+        const { explorationId } = requireAttachment();
+        return json(
+          await read(`/api/internal/explorations/${explorationId}/requests`, {
+            status,
+            forkId,
+            limit: limit ? String(limit) : undefined,
+            ids: requestIds?.join(','),
+          }),
+        );
+      },
+    ),
   );
 
   server.registerTool(

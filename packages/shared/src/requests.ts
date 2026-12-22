@@ -82,7 +82,8 @@ export interface RequestItem {
   resultId: string | null;
 }
 
-export type RequestStatus = 'waiting' | 'approved' | 'rejected';
+export const requestStatuses = ['waiting', 'approved', 'rejected'] as const;
+export type RequestStatus = (typeof requestStatuses)[number];
 export type RequestDecider = 'user' | 'autonomous';
 export type RequestOrigin = 'fork' | 'terminal';
 
@@ -111,6 +112,35 @@ export interface ActionRequest {
   createdAt: number;
   updatedAt: number;
 }
+
+// A card as list_requests shows it in its index: one line per item, without the texts.
+export interface RequestSummary {
+  id: string;
+  forkId: string;
+  requestedBy: RequestOrigin;
+  status: RequestStatus;
+  decidedBy: RequestDecider | null;
+  createdAt: number;
+  decidedAt: number | null;
+  items: { id: string; description: string; outcome: RequestItemOutcome | null }[];
+}
+
+// A card as list_requests reads it whole, without the user's unsaved edits on a waiting card.
+export type RequestRead = Omit<ActionRequest, 'draft'>;
+
+export const listRequestsLimit = 100;
+export const readRequestsLimit = 10;
+export const defaultListRequestsLimit = 20;
+
+// What the terminal's and the runner's list_requests share.
+export const listRequestsDescription = `Read the request cards: what Claude asked, and what the user approved, edited or rejected. Without requestIds: an index of the newest cards first (${defaultListRequestsLimit} by default), one line per item with its outcome, and how many more there are. With requestIds: those cards whole, up to ${readRequestsLimit}, each item as asked (original) and as approved with the user's edits (final). A waiting card shows what was asked, not the user's edits in progress.`;
+
+export const listRequestsFields = {
+  status: 'Only cards in this state; the index only',
+  forkId: 'Only the cards shown in this fork, in the index and when reading by id',
+  limit: `How many cards the index lists, up to ${listRequestsLimit}`,
+  requestIds: 'Read these cards whole instead of the index',
+};
 
 // What the user changed on a waiting card so far: ticks, edited items, the reason and the areas
 // to allow. Items not named are ticked and as Claude asked.

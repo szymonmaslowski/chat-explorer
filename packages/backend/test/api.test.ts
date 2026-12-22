@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { Database } from '../src/db/database.js';
 import { migrations } from '../src/db/schema.js';
+import { RequestStore } from '../src/store/requests.js';
 import { createTestApp, draft, seedConversation, testPort } from './helpers.js';
 
 describe('request guard', () => {
@@ -243,8 +244,10 @@ describe('internal API', () => {
 
   it("returns a fork's Brief with its path to the terminal, or null when it has none", async () => {
     const { request, store, clock } = createTestApp();
-    const { mainForkId } = seedConversation(store);
-    const read = async () => (await request(`/api/internal/forks/${mainForkId}`)).json();
+    const { explorationId, mainForkId } = seedConversation(store);
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    const read = async () =>
+      (await request(`/api/internal/forks/${mainForkId}?shimId=shim-a`)).json();
     expect((await read()).brief).toBeNull();
     clock.now = 7_000_000;
     const reply = store.addRunnerAnswer(mainForkId, 'More.\n<brief>\nThe main thread.\n</brief>');
@@ -460,6 +463,72 @@ describe("Claude's changes from a terminal session", () => {
     }
   });
 
+  it("reads only the attached session's chat, as a fork reads only its own", async () => {
+    const { request, store } = createTestApp();
+    const { explorationId, mainForkId } = seedConversation(store);
+    const other = seedConversation(store);
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    const noteIn = (chatId: string) =>
+      store.createNote(chatId, { groupId: store.createNoteGroup(chatId, {}).id, topic: 'x' }).id;
+    const notes = {
+      [explorationId]: noteIn(explorationId),
+      [other.explorationId]: noteIn(other.explorationId),
+    };
+    const reads = (chatId: string, forkId: string) => [
+      `/api/internal/explorations/${chatId}/map`,
+      `/api/internal/explorations/${chatId}/board`,
+      `/api/internal/explorations/${chatId}/notes`,
+      `/api/internal/explorations/${chatId}/notes/read?ids=${notes[chatId]}`,
+      `/api/internal/explorations/${chatId}/notes/search?q=x`,
+      `/api/internal/explorations/${chatId}/requests`,
+      `/api/internal/forks/${forkId}`,
+    ];
+    const join = (path: string, shimId: string) =>
+      `${path}${path.includes('?') ? '&' : '?'}shimId=${shimId}`;
+    for (const path of reads(explorationId, mainForkId)) {
+      expect((await request(join(path, 'shim-a'))).status, path).toBe(200);
+      const detached = await request(join(path, 'shim-b'));
+      expect(detached.status, path).toBe(409);
+      expect(await detached.json()).toMatchObject({ error: 'detached' });
+      // A shim from before this check names no session; it must hear to reload, not to attach.
+      const outdated = await request(path);
+      expect(outdated.status, path).toBe(400);
+      expect(await outdated.json()).toMatchObject({
+        error: 'invalid',
+        message: expect.stringContaining('/reload-plugins'),
+      });
+    }
+    for (const path of reads(other.explorationId, other.mainForkId)) {
+      const foreign = await request(join(path, 'shim-a'));
+      expect(foreign.status, path).toBe(404);
+      expect(await foreign.json()).toMatchObject({ error: 'not_found' });
+    }
+  });
+
+  it("keeps list_requests to the named fork, in the index and by id, as the runner's does", async () => {
+    const { request, store } = createTestApp();
+    const { explorationId, mainForkId, answer } = seedConversation(store);
+    const side = store.forkAtAnswer(answer.id);
+    const other = seedConversation(store);
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    const requests = new RequestStore(store);
+    const ask = (forkId: string, groupId: string) =>
+      requests.request(forkId, 'fork', { kind: 'note_group', groupId, name: 'x', checklist: false })
+        .requestId;
+    const mainCard = ask(mainForkId, 'grp_main000001');
+    ask(side.id, 'grp_side000001');
+    const list = (query: string) =>
+      request(`/api/internal/explorations/${explorationId}/requests?shimId=shim-a&${query}`);
+
+    const index = await (await list(`forkId=${mainForkId}`)).json();
+    expect(index.requests.map((card: { id: string }) => card.id)).toEqual([mainCard]);
+    const outside = await list(`forkId=${side.id}&ids=${mainCard}`);
+    expect(outside.status).toBe(404);
+    const foreign = await list(`forkId=${other.mainForkId}`);
+    expect(foreign.status).toBe(404);
+    expect(await foreign.json()).toMatchObject({ error: 'not_found' });
+  });
+
   it('arranges the board of the attached chat, once the user approves', async () => {
     const { request, store } = createTestApp();
     const { explorationId } = seedConversation(store);
@@ -479,7 +548,7 @@ describe("Claude's changes from a terminal session", () => {
       method: 'POST',
       json: { decision: 'approve' },
     });
-    const read = await request(`/api/internal/explorations/${explorationId}/board`);
+    const read = await request(`/api/internal/explorations/${explorationId}/board?shimId=shim-a`);
     expect(await read.json()).toMatchObject({ columns: [{ name: 'system' }], ungrouped: [] });
   });
 });
