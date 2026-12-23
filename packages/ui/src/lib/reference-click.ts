@@ -38,7 +38,12 @@ export const touched = (event: MouseEvent) => {
   );
 };
 
-let armed: { chip: HTMLAnchorElement; actions: HTMLElement; stop: () => void } | null = null;
+let armed: {
+  chip: HTMLAnchorElement;
+  actions: HTMLElement;
+  href: string;
+  stop: () => void;
+} | null = null;
 
 // The buttons go in the chip's label, after the title, so the title is what gives way for them and a
 // chip that wraps keeps them with its label. The label is hidden from assistive technology, since
@@ -54,6 +59,9 @@ export function disarmChip() {
   armed.stop();
   armed.actions.remove();
   labelOf(armed.chip).setAttribute('aria-hidden', 'true');
+  // The chip is a link again.
+  armed.chip.setAttribute('href', armed.href);
+  armed.chip.removeAttribute('role');
   armed.chip.classList.remove('ref-armed');
   armed = null;
 }
@@ -65,7 +73,30 @@ const copyIcon = icon(
   'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
 );
 const checkIcon = icon('M4 12.5l5 5L20 6.5');
-const copiedForMs = 1500;
+const failedIcon = icon('M6 6l12 12M18 6L6 18');
+const shownForMs = 1500;
+
+// The page may be on a plain-HTTP address of the local network, where there is no clipboard API;
+// the older way still copies there. Whether it did is told.
+async function copyText(text: string) {
+  try {
+    await copyToClipboard({ plain: text });
+    return true;
+  } catch {}
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.setAttribute('readonly', '');
+  field.style.position = 'fixed';
+  field.style.opacity = '0';
+  document.body.append(field);
+  field.select();
+  let copied = false;
+  try {
+    copied = document.execCommand('copy');
+  } catch {}
+  field.remove();
+  return copied;
+}
 
 function button(name: string, label: string, icon: string, act: (event: Event) => void) {
   const element = document.createElement('button');
@@ -105,14 +136,18 @@ export function armChip(event: MouseEvent, chip: HTMLAnchorElement, router: Rout
   actions.setAttribute(insertedAttribute, '');
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   const copy = button('copy', `Copy ID ${id}`, copyIcon, async () => {
-    await copyToClipboard({ plain: id });
-    copy.innerHTML = checkIcon;
-    copy.setAttribute('aria-label', 'Copied');
+    const copied = await copyText(id);
+    copy.innerHTML = copied ? checkIcon : failedIcon;
+    copy.classList.toggle('failed', !copied);
+    copy.setAttribute('aria-label', copied ? 'Copied' : `Could not copy ${id}`);
+    copy.title = copy.getAttribute('aria-label')!;
     clearTimeout(copiedTimer);
     copiedTimer = setTimeout(() => {
       copy.innerHTML = copyIcon;
+      copy.classList.remove('failed');
       copy.setAttribute('aria-label', `Copy ID ${id}`);
-    }, copiedForMs);
+      copy.title = `Copy ID ${id}`;
+    }, shownForMs);
   });
   const open = button('open', `Open ${label}`, openIcon, () => {
     disarmChip();
@@ -122,6 +157,11 @@ export function armChip(event: MouseEvent, chip: HTMLAnchorElement, router: Rout
   const holder = labelOf(chip);
   holder.removeAttribute('aria-hidden');
   holder.append(actions);
+  // While armed the chip is a labelled group of buttons, not a link: a link with buttons inside it
+  // would be interactive content inside interactive content, which assistive technology may not
+  // reach into. Touching it does not go anywhere by itself anyway.
+  chip.removeAttribute('href');
+  chip.setAttribute('role', 'group');
   chip.classList.add('ref-armed');
   const onClick = (click: Event) => {
     if (click === event) return;
@@ -138,6 +178,7 @@ export function armChip(event: MouseEvent, chip: HTMLAnchorElement, router: Rout
   armed = {
     chip,
     actions,
+    href,
     stop: () => {
       clearTimeout(copiedTimer);
       document.removeEventListener('click', onClick);

@@ -483,6 +483,21 @@ a.ref-chip:hover {
 .ref-chip.ref-armed {
   border-color: var(--accent);
   align-items: center;
+  /* Room for the buttons and a few characters of the id, even in a narrow spot such as a nested
+     list: the chip then runs past its line before the buttons are cut off. */
+  min-width: min(9rem, 100vw - 3rem);
+}
+
+/* The title gives way first, then the id: the buttons never do. */
+.ref-chip.ref-armed .ref-title {
+  flex-shrink: 1000;
+}
+
+.ref-chip.ref-armed .ref-id {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ref-chip .ref-actions {
@@ -506,6 +521,7 @@ a.ref-chip:hover {
   display: inline-block;
   max-width: 100%;
   overflow: hidden;
+  padding-bottom: 0.2rem;
   border-radius: 1.4rem;
   vertical-align: middle;
 }
@@ -534,6 +550,10 @@ a.ref-chip:hover {
   border-radius: 50%;
   background: var(--surface);
   border: 1px solid var(--border);
+}
+
+.ref-action.failed {
+  color: var(--danger);
 }
 
 .ref-action:active::before {

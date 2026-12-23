@@ -708,6 +708,12 @@ async function expectButtonsInsideChip(page: Page, chip: Locator, forkId: string
     expect((await title.boundingBox())!.width).toBeLessThan(titleBefore - 40);
     expect(await title.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   }
+  // The round marks stay whole inside a rounded border: the box leaves room below them.
+  if (!plain) {
+    expect(chipBox.y + chipBox.height - (actionsBox.y + actionsBox.height)).toBeGreaterThanOrEqual(
+      3,
+    );
+  }
   // A thumb tall and wide, side by side, open first.
   const [openBox, copyBox] = [
     (await buttons.nth(0).boundingBox())!,
@@ -843,4 +849,75 @@ test('an armed chip holds its buttons inside its border on a request card and in
   const briefChip = page.getByRole('region', { name: 'Brief' }).locator('a.ref-chip');
   await expect(briefChip).toHaveCount(1);
   await expectButtonsInsideChip(page, briefChip, child);
+});
+
+test('an armed chip keeps its buttons in a narrow spot, is no link while armed, and tells a failed copy', async ({
+  page,
+  context,
+  request,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Name the fork' } })
+  ).json();
+  const snapshot = (await (
+    await request.get(`/api/explorations/${explorationId}`)
+  ).json()) as Snapshot;
+  const forkId = snapshot.forks[0]!.id;
+  await attachFakeSession(request, explorationId);
+  await request.patch(`/api/internal/forks/${forkId}`, { data: { shimId, summary: chipTitle } });
+  // A list in a list in a list, then a quoted list: the chip's line is narrow.
+  await deliverAndAnswer(
+    request,
+    explorationId,
+    `- a\n  - b\n    - c\n      > - d\n      > - e ${forkId}`,
+  );
+  await detachFakeSession(request);
+
+  await page.goto(`/e/${explorationId}`);
+  const chip = page.locator('.message a.ref-chip');
+  await expect(chip).toHaveCount(1);
+  const [lineBox] = [
+    await chip.evaluate((element) => element.parentElement!.getBoundingClientRect().width),
+  ];
+  expect(lineBox).toBeLessThan(200);
+
+  await chip.locator('.ref-id').tap();
+  const actions = chip.locator('.ref-actions');
+  await expect(actions.getByRole('button')).toHaveCount(2);
+  // Both buttons are whole, inside the chip, and the chip and the page stay on the screen.
+  const chipBox = (await chip.boundingBox())!;
+  for (const name of [/^Open/, /^Copy ID/]) {
+    const box = (await actions.getByRole('button', { name }).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(chipBox.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(chipBox.x + chipBox.width + 1);
+    expect(box.width).toBeGreaterThanOrEqual(40);
+  }
+  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(360);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  // While armed, the chip is a labelled group, not a link around buttons.
+  await expect(chip).not.toHaveAttribute('href');
+  await expect(chip).toHaveAttribute('role', 'group');
+  await page.keyboard.press('Escape');
+  await expect(chip).toHaveAttribute('href', /^\/e\//);
+  await expect(chip).not.toHaveAttribute('role');
+
+  // A copy that fails says so, and one the older way still works.
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error('denied'));
+    document.execCommand = () => false;
+  });
+  await chip.locator('.ref-id').tap();
+  const copy = chip.locator('.ref-copy');
+  await copy.tap();
+  await expect(chip.getByRole('button', { name: `Could not copy ${forkId}` })).toBeVisible();
+  await expect(copy).toHaveClass(/failed/);
+  await expect(chip.getByRole('button', { name: `Copy ID ${forkId}` })).toBeVisible();
+  await page.evaluate(() => {
+    document.execCommand = () => true;
+  });
+  await copy.tap();
+  await expect(chip.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect(copy).not.toHaveClass(/failed/);
 });
