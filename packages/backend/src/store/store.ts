@@ -800,7 +800,7 @@ export class ChatStore {
     if (!newestAnswer || this.forkBrief(fork.id)?.coversMessageId === newestAnswer.id) return null;
     const tooLong = tooLongBrief(this.messageText(newestAnswer));
     if (tooLong) {
-      return `${briefTooLongNote(tooLong.text.length)} It wasn't kept: end this reply with a shorter <brief> block.`;
+      return `Your last reply's Brief was ${tooLong.text.length.toLocaleString('en-GB')} characters, over the ${briefMaxLength.toLocaleString('en-GB')} limit, so it wasn't kept: end this reply with a shorter <brief> block.`;
     }
     // The user's rules come elsewhere: in the engine's standing instructions, and once per batch to
     // the terminal.

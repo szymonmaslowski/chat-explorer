@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { briefForm, briefMaxLength, takeBrief } from '@chat-explorer/shared/brief.js';
+import {
+  briefForm,
+  briefMaxLength,
+  briefTooLongNote,
+  takeBrief,
+  tooLongBrief,
+} from '@chat-explorer/shared/brief.js';
 
 describe('taking the Brief out of a reply', () => {
   it('takes a block that ends the reply, and leaves the rest', () => {
@@ -46,6 +52,19 @@ describe('taking the Brief out of a reply', () => {
       /^a markdown Brief in three parts: the fork's goal, in one sentence; a description .* then what happened recently\./,
     );
     expect(briefForm).toMatch(/3,000 characters at most$/);
+  });
+
+  it('finds a Brief block over the limit that ends a reply, and says why it was not kept', () => {
+    const block = `<brief>\n${'x'.repeat(3_340)}\n</brief>`;
+    expect(tooLongBrief(`The answer.\n\n${block}\n`)).toEqual({
+      rest: 'The answer.',
+      text: 'x'.repeat(3_340),
+    });
+    expect(tooLongBrief(`The answer.\n<brief>\n${'x'.repeat(3_000)}\n</brief>`)).toBeNull();
+    expect(tooLongBrief(`${block}\nAnd more text.`)).toBeNull();
+    expect(briefTooLongNote(3_340)).toBe(
+      'Your Brief was 3,340 characters, over the 3,000 limit: write a shorter one.',
+    );
   });
 
   it('takes a reply that is only a block, leaving no text, as the answer to the ask is', () => {

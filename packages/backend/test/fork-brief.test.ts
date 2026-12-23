@@ -174,6 +174,16 @@ describe('fork briefs', () => {
     );
   });
 
+  it('tells the terminal why, when its last Brief was over the limit', () => {
+    const { store } = createTestStore();
+    const { explorationId, mainForkId } = seedConversation(store);
+    store.addRunnerAnswer(mainForkId, withBrief('The answer.', 'x'.repeat(3_340)));
+    ask(store, explorationId, mainForkId, 'A question');
+    expect(store.pendingForks(explorationId)[0]!.briefReminder).toBe(
+      "Your last reply's Brief was 3,340 characters, over the 3,000 limit, so it wasn't kept: end this reply with a shorter <brief> block.",
+    );
+  });
+
   it('moves the cover with a final "[no reply]" marker to the answer posted mid-turn', () => {
     const { store, runs } = createTestStore();
     const { explorationId, mainForkId } = seedConversation(store);
