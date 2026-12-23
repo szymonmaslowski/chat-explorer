@@ -49,7 +49,7 @@ export const router = createRouter({
     if (savedPosition) {
       await whenActiveExplorationLoaded();
       if (showsThread(to)) await whenWindowReady();
-      if (!isStale()) scrollPageTo({ top: savedScrollTops.get(currentEntry) ?? savedPosition.top });
+      if (!isStale()) scrollPageTo({ top: savedScrollTop(currentEntry) ?? savedPosition.top });
       return;
     }
     // Views scroll to `#m-`, `#c-` and `#n-` targets themselves once the content has rendered.
@@ -71,14 +71,37 @@ export const router = createRouter({
 });
 
 // The router restores only the window's place, and a fork's page scrolls its own area, so the
-// place each history entry's page was left at is kept here, read from whatever scrolls it.
-const savedScrollTops = new Map<number, number>();
+// place each history entry's page was left at is kept here, read from whatever scrolls it. It is
+// kept for the tab's session, as the browser keeps the window's: Back after a reload, or after a
+// page outside the app, finds it too.
+const scrollTopsKey = 'chat-explorer:scroll-tops';
+function readScrollTops(): Record<string, number> {
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(scrollTopsKey) ?? '{}');
+    return typeof stored === 'object' && stored !== null ? (stored as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+function saveScrollTop(entry: number) {
+  const tops = readScrollTops();
+  tops[entry] = pageScrollTop();
+  try {
+    sessionStorage.setItem(scrollTopsKey, JSON.stringify(tops));
+  } catch {
+    // Storage full or blocked: Back then opens the page as a new visit would.
+  }
+}
+function savedScrollTop(entry: number) {
+  const top = readScrollTops()[entry];
+  return typeof top === 'number' ? top : undefined;
+}
 const historyEntry = (): number =>
   typeof window.history.state?.position === 'number' ? window.history.state.position : -1;
 let currentEntry = historyEntry();
-router.beforeEach(() => {
-  savedScrollTops.set(currentEntry, pageScrollTop());
-});
+router.beforeEach(() => saveScrollTop(currentEntry));
+// A reload or a page outside the app runs no navigation guard.
+window.addEventListener('pagehide', () => saveScrollTop(currentEntry));
 
 // Only a new page ends a hold: a view clears its own `#c-` hash while its hold is still settling.
 router.beforeEach((to, from) => {

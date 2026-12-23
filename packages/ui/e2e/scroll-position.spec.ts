@@ -6,6 +6,8 @@ import {
   detachFakeSession,
   longChat,
   pageDistanceFromEnd,
+  pageScrollTop,
+  scrollPageTo,
   test,
 } from './helpers';
 
@@ -67,6 +69,37 @@ for (const viewport of [
       await expect(card).toBeVisible();
       await page.waitForTimeout(500);
       expect(await page.evaluate(() => window.scrollY)).toBe(boardScroll);
+    });
+
+    test('going back to a fork after a full page load finds the place it was left at', async ({
+      page,
+      request,
+    }) => {
+      const { explorationId } = await longChat(request, 20);
+      await page.goto(`/e/${explorationId}`);
+      await expect(page.getByText('Answer 20.')).toBeAttached();
+      await page.locator('.conversation').hover();
+      await page.mouse.wheel(0, -1);
+      await scrollPageTo(page, 700);
+      await expect.poll(async () => Math.abs((await pageScrollTop(page)) - 700)).toBeLessThan(2);
+
+      // A reload in between, on the next page.
+      await page.getByRole('link', { name: 'Chat', exact: true }).click();
+      await expect(page).toHaveURL(/\/map/);
+      await page.reload();
+      await page.goBack();
+      await expect(page.getByText('Answer 20.')).toBeAttached();
+      await expect.poll(async () => Math.abs((await pageScrollTop(page)) - 700)).toBeLessThan(2);
+
+      // A page outside the app in between.
+      await page.getByRole('link', { name: 'Chat', exact: true }).click();
+      await expect(page).toHaveURL(/\/map/);
+      await page.goto('about:blank');
+      await page.goBack();
+      await expect(page).toHaveURL(/\/map/);
+      await page.goBack();
+      await expect(page.getByText('Answer 20.')).toBeAttached();
+      await expect.poll(async () => Math.abs((await pageScrollTop(page)) - 700)).toBeLessThan(2);
     });
 
     test('going back from a fork that is still settling keeps the board where it was', async ({
