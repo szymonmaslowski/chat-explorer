@@ -123,6 +123,9 @@ export class StartingBriefs {
     this.writing.delete(pointId);
     const text = reply === null ? null : writtenBriefText(reply);
     if (text === null) {
+      for (const [failedPoint, failedAt] of this.failedWrites) {
+        if (this.now() - failedAt >= writeRetryMs) this.failedWrites.delete(failedPoint);
+      }
       this.failedWrites.set(pointId, this.now());
       console.warn(`No Brief was written for fork ${forkId} as of ${pointId}.`);
     } else {

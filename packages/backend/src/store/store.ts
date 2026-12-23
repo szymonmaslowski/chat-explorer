@@ -79,6 +79,7 @@ import {
 import { defaultGroupName, noteForkMessage, reorderedIds } from '@chat-explorer/shared/notes.js';
 import {
   briefAsk,
+  briefMaxLength,
   briefUnchangedMarker,
   takeBrief,
   type BriefUpdate,
@@ -864,6 +865,12 @@ export class ChatStore {
     briefSince: number | null,
   ) {
     const fork = this.requireForkRow(forkId);
+    if (text.trim() === '' || text.length > briefMaxLength) {
+      throw new StoreError(
+        'invalid',
+        `A Brief has some text, at most ${briefMaxLength} characters.`,
+      );
+    }
     const kept = this.db.transaction(() => {
       if ((this.forkBrief(fork.id)?.updatedAt ?? null) !== briefSince) return null;
       return this.keepBrief(fork.id, coversMessageId, { kind: 'new', text });
