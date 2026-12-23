@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BoardColumn, Fork } from '@shared/types';
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { api, ApiError } from '../api';
 import { archivedForkIds, boardLayout, dropAnchor } from '../lib/board';
 import { offline } from '../lib/online';
@@ -63,6 +63,32 @@ async function change(request: Promise<unknown>) {
     error.value = failure instanceof ApiError ? failure.message : 'Something went wrong.';
   }
 }
+
+// The columns scroll sideways, which makes their box the one a sticky heading sticks to, so it
+// would never stick to the page. A strip of the names sits outside that box instead, following its
+// sideways scroll, and shows only once the real headings have gone under the page's header.
+const columnsArea = useTemplateRef<HTMLElement>('columnsArea');
+const stickyNames = useTemplateRef<HTMLElement>('stickyNames');
+const columnsScrollLeft = ref(0);
+const namesStuck = ref(false);
+function updateNamesStuck(event?: Event) {
+  if (!stickyNames.value || !columnsArea.value) return;
+  // Only a scroll of the page or of a box holding the columns moves them under the header.
+  if (event?.target instanceof Element && !event.target.contains(columnsArea.value)) return;
+  namesStuck.value =
+    stickyNames.value.getBoundingClientRect().top >
+    columnsArea.value.getBoundingClientRect().top + 0.5;
+}
+watch(layout, () => updateNamesStuck(), { flush: 'post' });
+onMounted(() => {
+  updateNamesStuck();
+  document.addEventListener('scroll', updateNamesStuck, { capture: true, passive: true });
+  window.addEventListener('resize', updateNamesStuck);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('scroll', updateNamesStuck, { capture: true });
+  window.removeEventListener('resize', updateNamesStuck);
+});
 
 // Moves with the menu: one place up or down among the cards shown, or to the bottom of a column.
 function moveBy(fork: Fork, cards: Fork[], step: -1 | 1) {
@@ -247,160 +273,180 @@ async function onDrop(columnId: string | null, cards: Fork[]) {
     </section>
     <hr class="divider" />
 
-    <div class="columns-scroll">
-      <div class="columns">
-        <section
-          v-for="(view, columnIndex) in layout.columns"
-          :key="view.column.id"
-          class="column"
-          :data-column="view.column.name"
-        >
-          <header class="column-heading">
-            <form
-              v-if="renamingId === view.column.id"
-              class="rename"
-              @submit.prevent="saveRename(view.column)"
-            >
-              <input
-                ref="renameInput"
-                v-model="renameDraft"
-                aria-label="Column name"
-                maxlength="80"
-                @keydown.esc="renamingId = null"
-              />
-              <div class="form-buttons">
-                <ConfirmButton
-                  class="icon-button delete-column"
-                  label="Delete column"
-                  title="Delete column"
-                  danger
-                  @confirm="change(api.deleteBoardColumn(explorationId, view.column.id))"
-                >
-                  <MediaIcon name="trash" /><span class="visually-hidden">Delete column</span>
-                </ConfirmButton>
-                <button type="button" @click="renamingId = null">Cancel</button>
-                <button type="submit" class="primary" :disabled="!renameDraft.trim()">Save</button>
-              </div>
-            </form>
-            <template v-else>
-              <h2>{{ view.column.name }}</h2>
-              <span class="count">{{ view.forks.length }}</span>
-              <div v-if="!archivedOnly && !offline" class="column-actions">
-                <button
-                  type="button"
-                  class="icon-button"
-                  aria-label="Rename column"
-                  title="Rename column"
-                  @click="startRename(view.column)"
-                >
-                  <MediaIcon name="edit" />
-                </button>
-                <button
-                  type="button"
-                  class="icon-button"
-                  aria-label="Move column left"
-                  title="Move column left"
-                  :disabled="columnIndex === 0"
-                  @click="moveColumn(view.column, -1)"
-                >
-                  ‹
-                </button>
-                <button
-                  type="button"
-                  class="icon-button"
-                  aria-label="Move column right"
-                  title="Move column right"
-                  :disabled="columnIndex === layout.columns.length - 1"
-                  @click="moveColumn(view.column, 1)"
-                >
-                  ›
-                </button>
-              </div>
-            </template>
-          </header>
-          <div
-            class="column-body"
-            @dragover="onDragOverBody($event, view.column.id, view.forks)"
-            @drop.prevent="onDrop(view.column.id, view.forks)"
+    <div ref="columnsArea" class="columns-area">
+      <div
+        v-if="layout.columns.length > 0"
+        ref="stickyNames"
+        class="sticky-names"
+        :class="{ stuck: namesStuck }"
+        aria-hidden="true"
+      >
+        <div class="columns" :style="{ transform: `translateX(${-columnsScrollLeft}px)` }">
+          <div v-for="view in layout.columns" :key="view.column.id" class="column sticky-name">
+            {{ view.column.name }}
+          </div>
+        </div>
+      </div>
+      <div
+        class="columns-scroll"
+        @scroll="columnsScrollLeft = ($event.target as HTMLElement).scrollLeft"
+      >
+        <div class="columns">
+          <section
+            v-for="(view, columnIndex) in layout.columns"
+            :key="view.column.id"
+            class="column"
+            :data-column="view.column.name"
           >
-            <p
-              v-if="view.forks.length === 0 && !placeholderAt(view.column.id, 0)"
-              class="muted empty"
+            <header class="column-heading">
+              <form
+                v-if="renamingId === view.column.id"
+                class="rename"
+                @submit.prevent="saveRename(view.column)"
+              >
+                <input
+                  ref="renameInput"
+                  v-model="renameDraft"
+                  aria-label="Column name"
+                  maxlength="80"
+                  @keydown.esc="renamingId = null"
+                />
+                <div class="form-buttons">
+                  <ConfirmButton
+                    class="icon-button delete-column"
+                    label="Delete column"
+                    title="Delete column"
+                    danger
+                    @confirm="change(api.deleteBoardColumn(explorationId, view.column.id))"
+                  >
+                    <MediaIcon name="trash" /><span class="visually-hidden">Delete column</span>
+                  </ConfirmButton>
+                  <button type="button" @click="renamingId = null">Cancel</button>
+                  <button type="submit" class="primary" :disabled="!renameDraft.trim()">
+                    Save
+                  </button>
+                </div>
+              </form>
+              <template v-else>
+                <h2>{{ view.column.name }}</h2>
+                <span class="count">{{ view.forks.length }}</span>
+                <div v-if="!archivedOnly && !offline" class="column-actions">
+                  <button
+                    type="button"
+                    class="icon-button"
+                    aria-label="Rename column"
+                    title="Rename column"
+                    @click="startRename(view.column)"
+                  >
+                    <MediaIcon name="edit" />
+                  </button>
+                  <button
+                    type="button"
+                    class="icon-button"
+                    aria-label="Move column left"
+                    title="Move column left"
+                    :disabled="columnIndex === 0"
+                    @click="moveColumn(view.column, -1)"
+                  >
+                    ‹
+                  </button>
+                  <button
+                    type="button"
+                    class="icon-button"
+                    aria-label="Move column right"
+                    title="Move column right"
+                    :disabled="columnIndex === layout.columns.length - 1"
+                    @click="moveColumn(view.column, 1)"
+                  >
+                    ›
+                  </button>
+                </div>
+              </template>
+            </header>
+            <div
+              class="column-body"
+              @dragover="onDragOverBody($event, view.column.id, view.forks)"
+              @drop.prevent="onDrop(view.column.id, view.forks)"
             >
-              {{ filtered ? 'Nothing working.' : 'Drop forks here.' }}
-            </p>
-            <template v-for="(fork, index) in view.forks" :key="fork.id">
+              <p
+                v-if="view.forks.length === 0 && !placeholderAt(view.column.id, 0)"
+                class="muted empty"
+              >
+                {{ filtered ? 'Nothing working.' : 'Drop forks here.' }}
+              </p>
+              <template v-for="(fork, index) in view.forks" :key="fork.id">
+                <div
+                  v-if="placeholderAt(view.column.id, index)"
+                  class="drop-placeholder"
+                  @dragover.prevent.stop
+                  @drop.prevent.stop="onDrop(view.column.id, view.forks)"
+                >
+                  {{ draggedFork?.summary }}
+                </div>
+                <BoardCard
+                  :fork="fork"
+                  :url="forkUrl(fork)"
+                  :class="{ 'drag-source': dragHidesSource && dragged === fork.id }"
+                  :message-count="messageCounts.get(fork.id) ?? 0"
+                  :bookmark-count="bookmarkCounts.get(fork.id) ?? 0"
+                  :awaiting-answer="awaiting(fork)"
+                  :attention="attention.get(fork.id)"
+                  :archived="archivedIds.has(fork.id)"
+                  :current="fork.id === currentForkId"
+                  :movable="movable"
+                  :columns="columns"
+                  :can-move-up="index > 0"
+                  :can-move-down="index < view.forks.length - 1"
+                  :draggable="movable"
+                  @dragstart="onDragStart($event, fork)"
+                  @dragend="endDrag"
+                  @dragover="onDragOverCard($event, view.column.id, index, false)"
+                  @drop.prevent.stop="onDrop(view.column.id, view.forks)"
+                  @move-to="moveToColumn(fork, $event)"
+                  @up="moveBy(fork, view.forks, -1)"
+                  @down="moveBy(fork, view.forks, 1)"
+                  @archive="change(api.archiveFork(fork.id))"
+                />
+              </template>
               <div
-                v-if="placeholderAt(view.column.id, index)"
+                v-if="placeholderAt(view.column.id, view.forks.length)"
                 class="drop-placeholder"
+                :style="view.forks.length === 0 ? underPointer() : undefined"
                 @dragover.prevent.stop
                 @drop.prevent.stop="onDrop(view.column.id, view.forks)"
               >
                 {{ draggedFork?.summary }}
               </div>
-              <BoardCard
-                :fork="fork"
-                :url="forkUrl(fork)"
-                :class="{ 'drag-source': dragHidesSource && dragged === fork.id }"
-                :message-count="messageCounts.get(fork.id) ?? 0"
-                :bookmark-count="bookmarkCounts.get(fork.id) ?? 0"
-                :awaiting-answer="awaiting(fork)"
-                :attention="attention.get(fork.id)"
-                :archived="archivedIds.has(fork.id)"
-                :current="fork.id === currentForkId"
-                :movable="movable"
-                :columns="columns"
-                :can-move-up="index > 0"
-                :can-move-down="index < view.forks.length - 1"
-                :draggable="movable"
-                @dragstart="onDragStart($event, fork)"
-                @dragend="endDrag"
-                @dragover="onDragOverCard($event, view.column.id, index, false)"
-                @drop.prevent.stop="onDrop(view.column.id, view.forks)"
-                @move-to="moveToColumn(fork, $event)"
-                @up="moveBy(fork, view.forks, -1)"
-                @down="moveBy(fork, view.forks, 1)"
-                @archive="change(api.archiveFork(fork.id))"
-              />
-            </template>
-            <div
-              v-if="placeholderAt(view.column.id, view.forks.length)"
-              class="drop-placeholder"
-              :style="view.forks.length === 0 ? underPointer() : undefined"
-              @dragover.prevent.stop
-              @drop.prevent.stop="onDrop(view.column.id, view.forks)"
-            >
-              {{ draggedFork?.summary }}
             </div>
-          </div>
-        </section>
+          </section>
 
-        <button
-          v-if="!archivedOnly && !offline && !addingColumn"
-          type="button"
-          class="icon-button add-column"
-          aria-label="New group"
-          title="New group"
-          @click="startAdding"
-        >
-          <MediaIcon name="plus" />
-        </button>
-        <section v-if="addingColumn" class="column new-column">
-          <form class="rename" @submit.prevent="addColumn">
-            <input
-              ref="newInput"
-              v-model="newName"
-              aria-label="New column name"
-              placeholder="Column name"
-              maxlength="80"
-              @keydown.esc="addingColumn = false"
-            />
-            <div class="form-buttons">
-              <button type="button" @click="addingColumn = false">Cancel</button>
-              <button type="submit" class="primary" :disabled="!newName.trim()">Save</button>
-            </div>
-          </form>
-        </section>
+          <button
+            v-if="!archivedOnly && !offline && !addingColumn"
+            type="button"
+            class="icon-button add-column"
+            aria-label="New group"
+            title="New group"
+            @click="startAdding"
+          >
+            <MediaIcon name="plus" />
+          </button>
+          <section v-if="addingColumn" class="column new-column">
+            <form class="rename" @submit.prevent="addColumn">
+              <input
+                ref="newInput"
+                v-model="newName"
+                aria-label="New column name"
+                placeholder="Column name"
+                maxlength="80"
+                @keydown.esc="addingColumn = false"
+              />
+              <div class="form-buttons">
+                <button type="button" @click="addingColumn = false">Cancel</button>
+                <button type="submit" class="primary" :disabled="!newName.trim()">Save</button>
+              </div>
+            </form>
+          </section>
+        </div>
       </div>
     </div>
 
@@ -498,6 +544,32 @@ async function onDrop(columnId: string | null, cards: Fork[]) {
   margin: 1rem 0;
   border: none;
   border-top: 2px solid var(--border);
+}
+
+.sticky-names {
+  position: sticky;
+  top: var(--board-names-top, 0px);
+  z-index: 2;
+  height: 2rem;
+  margin-bottom: -2rem;
+  overflow: hidden;
+  visibility: hidden;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+
+.sticky-names.stuck {
+  visibility: visible;
+}
+
+.column.sticky-name {
+  display: block;
+  line-height: 2rem;
+  overflow: hidden;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .columns-scroll {
