@@ -340,6 +340,40 @@ describe('runner API', () => {
     expect(store.snapshot(explorationId).forkRuns[0]).toMatchObject({ heldByTerminal: false });
   });
 
+  it("marks a detaching terminal session's unfinished turn as interrupted, not its finished one", async () => {
+    const { store, hub, runs, request } = createTestApp({ sessionLeases: true });
+    const { explorationId, mainForkId, answer } = seedConversation(store);
+    const side = store.forkAtAnswer(answer.id);
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    store.submit(explorationId, mainForkId, 'Left half done');
+    store.submit(explorationId, side.id, 'Answered, then more work');
+    runs.handToTerminal(side.id);
+    const result = await hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 10 });
+    const inReplyTo = (forkId: string) =>
+      result.status === 'feedback'
+        ? result.forks.find((fork) => fork.forkId === forkId)!.inReplyTo
+        : '';
+    runs.addShimActivity(mainForkId, 'shim-a', {
+      afterMessageId: inReplyTo(mainForkId),
+      kind: 'tool',
+      text: 'Halfway',
+    });
+    const reply = store.addAssistantMessage({
+      shimId: 'shim-a',
+      forkId: side.id,
+      inReplyTo: inReplyTo(side.id),
+      content: 'Answered.',
+    });
+    runs.finishShimTurn(side.id, 'shim-a', inReplyTo(side.id), reply.id);
+    runs.addShimActivity(side.id, 'shim-a', { kind: 'tool', text: 'After the answer' });
+
+    await request('/api/internal/detach', { method: 'POST', json: { shimId: 'shim-a' } });
+    const steps = Object.fromEntries(
+      store.snapshot(explorationId).activities.map((step) => [step.text, step.interrupted]),
+    );
+    expect(steps).toEqual({ Halfway: true, 'After the answer': false });
+  });
+
   it('rejects a stale lease', async () => {
     const { runner, store, explorationId, mainForkId } = setup();
     store.submit(explorationId, mainForkId, 'Hello');

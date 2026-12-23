@@ -823,6 +823,8 @@ export class RunStore {
     );
     for (const row of held) {
       this.followUps.delete(row.fork_id);
+      // A turn the session left unanswered ended there, as a lease running out would mark it.
+      if (this.hasUnanswered(row.fork_id)) this.interrupt(row);
       this.update(row.fork_id, { ...noLease, cut_off: 0, status: 'idle', status_detail: null });
       this.publishRun(row.fork_id);
     }
