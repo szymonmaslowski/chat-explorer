@@ -425,6 +425,7 @@ function addNewFork(
     model: null,
     coordination: false,
     autonomous: [],
+    briefInstructions: '',
     createdAt: now,
     updatedAt: now,
     archivedAt: null,

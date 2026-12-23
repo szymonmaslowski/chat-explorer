@@ -101,6 +101,8 @@ export interface Fork {
   needsSummary: boolean;
   // The board column the fork is filed under; null puts it in the Ungrouped section.
   boardColumnId: string | null;
+  // The user's own rules for how this fork writes its Brief, on top of the chat's; empty when none.
+  briefInstructions: string;
   // Its place among the forks of the same column, top to bottom.
   boardPosition: number;
 }

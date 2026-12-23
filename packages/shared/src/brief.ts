@@ -46,27 +46,52 @@ export function takeBrief(content: string): { content: string; update: BriefUpda
   return { content: rest, update: { kind: 'new', text } };
 }
 
-// The user's rules, as the agent reads them wherever it is asked for a Brief; empty when none.
-export function briefRules(instructions: string) {
-  return instructions.trim() === ''
-    ? ''
-    : `Write the Brief following the user's rules for this chat, which win where they differ from the usual form:\n<brief-rules>\n${instructions.trim()}\n</brief-rules>`;
+// The user's rules, as the agent reads them wherever it is asked for a Brief: the chat's, then the
+// fork's own, which win over the chat's where they differ. Empty when there are none.
+export function briefRules(chatInstructions: string, forkInstructions = '') {
+  const chat =
+    chatInstructions.trim() === ''
+      ? ''
+      : `Write the Brief following the user's rules for this chat, which win where they differ from the usual form:\n<brief-rules>\n${chatInstructions.trim()}\n</brief-rules>`;
+  return [chat, forkBriefRules(forkInstructions)].filter(Boolean).join('\n\n');
 }
 
-// Sent to an agent that already works under other rules, once, when the user changes or removes them.
-export function briefRulesChange(instructions: string) {
+// The fork's own rules alone, as the terminal gets them with each fork it answers.
+export function forkBriefRules(instructions: string) {
+  return instructions.trim() === ''
+    ? ''
+    : `Write this fork's Brief following the user's rules for this fork too, which win where they differ from the chat's rules and from the usual form:\n<fork-brief-rules>\n${instructions.trim()}\n</fork-brief-rules>`;
+}
+
+// Sent once to an agent that already works under other rules, when the user changes or removes them.
+// For a fork's engine: the rules it follows now, the chat's and the fork's together.
+export function briefRulesChange(rules: string) {
+  return rules === ''
+    ? "The user removed the rules for this fork's Brief: write it in the usual form."
+    : `The user changed the rules for this fork's Brief. ${rules}`;
+}
+
+// For the terminal, which answers many forks: the chat's rules changed, for every fork.
+export function chatBriefRulesChange(instructions: string) {
   return instructions.trim() === ''
     ? "The user removed this chat's rules for the Brief: write it in the usual form."
     : `The user changed this chat's rules for the Brief. ${briefRules(instructions)}`;
 }
 
+// For the terminal: one fork's own rules changed.
+export function forkBriefRulesChange(instructions: string) {
+  return instructions.trim() === ''
+    ? "The user removed this fork's own rules for its Brief: follow the chat's rules, if any, and the usual form."
+    : `The user changed this fork's own rules for its Brief. ${forkBriefRules(instructions)}`;
+}
+
 // Sent to the agent right after a turn that left the fork's Brief out of date, or when the reader
 // asks for a fresh one, on the same session. It carries the current Brief, which a long session may
-// no longer hold, and the user's rules. A fork with no Brief yet can only write one.
-export function briefAsk(current: string | null, instructions: string) {
+// no longer hold, and the user's rules (briefRules). A fork with no Brief yet can only write one.
+export function briefAsk(current: string | null, rules: string) {
   const ask =
     current === null
       ? "Reply with only this fork's Brief in a <brief> block: it has none yet."
       : `Reply with only this fork's Brief in a <brief> block, or ${briefUnchangedMarker} if it hasn't changed. Its current Brief:\n<current-brief>\n${current}\n</current-brief>`;
-  return [ask, briefRules(instructions)].filter(Boolean).join('\n\n');
+  return [ask, rules].filter(Boolean).join('\n\n');
 }

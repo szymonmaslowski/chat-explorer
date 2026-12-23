@@ -57,6 +57,7 @@ describe('the post-tool-use hook', () => {
       userMessages: [{ id: 'm2', text: 'Also the tests' }],
       repliesTo: null,
       briefReminder: null,
+      forkBriefRules: null,
     };
     const context = postToolUseOutput('abc', [fork])?.hookSpecificOutput.additionalContext;
     expect(context).toContain('exploration abc');
@@ -100,6 +101,7 @@ describe('steps of an attached terminal session', () => {
       forks: [],
       remind: false,
       briefRules: null,
+      forkBriefRules: [],
     });
     expect(store.snapshot(explorationId).activities.map((activity) => activity.text)).toEqual([
       'Found the cause.',

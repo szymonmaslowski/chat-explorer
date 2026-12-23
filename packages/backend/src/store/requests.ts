@@ -705,6 +705,7 @@ export class RequestStore {
             registries: action.registries,
             credentials: action.credentials,
           },
+          briefInstructions: action.briefInstructions ?? '',
         });
         return { resultId: fork.id, value: { forkId: fork.id } };
       }
@@ -715,12 +716,24 @@ export class RequestStore {
       }
       case 'fork_settings': {
         const fork = this.requireFork(explorationId, action.forkId);
-        const { title, awareness, coding, model, hosts, registries, credentials } = action.changes;
+        const {
+          title,
+          awareness,
+          coding,
+          model,
+          hosts,
+          registries,
+          credentials,
+          briefInstructions,
+        } = action.changes;
         this.checkCeilings({ coding, hosts, credentials });
         if (title !== undefined) chats.updateForkSummary({ forkId: fork.id, summary: title });
         if (awareness !== undefined) chats.setForkAwareness(fork.id, awareness);
         if (coding !== undefined) chats.setForkCoding(fork.id, coding);
         if (model !== undefined) chats.setForkModel(fork.id, model);
+        if (briefInstructions !== undefined) {
+          chats.setForkBriefInstructions(fork.id, briefInstructions);
+        }
         if (hosts !== undefined || registries !== undefined || credentials !== undefined) {
           const network = chats.fork(fork.id).network;
           chats.setForkNetwork(fork.id, {

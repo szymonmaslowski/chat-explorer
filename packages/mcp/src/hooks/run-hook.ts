@@ -57,16 +57,17 @@ async function postToolUse(request: DaemonRequest, input: HookInput, config: Con
   const lines = input.transcript_path
     ? readNewTranscriptLines(input.transcript_path, join(config.home, 'hooks'), sessionId)
     : [];
-  const { explorationId, forks, remind, briefRules } = await request<{
+  const { explorationId, forks, remind, briefRules, forkBriefRules } = await request<{
     explorationId: string | null;
     forks: PendingFork[];
     remind?: boolean;
     briefRules?: string | null;
+    forkBriefRules?: { forkId: string; text: string }[];
   }>(`/api/internal/sessions/${encodeURIComponent(sessionId)}/steps`, {
     json: {
       texts: assistantTexts(lines),
       tool: postToolUseStep(input.tool_name ?? '', input.tool_input ?? {}),
     },
   });
-  return postToolUseOutput(explorationId, forks, remind, briefRules ?? null);
+  return postToolUseOutput(explorationId, forks, remind, briefRules ?? null, forkBriefRules);
 }

@@ -431,11 +431,11 @@ describe('the runner', () => {
     expect(await turn('First', 0)).not.toContain('Brief rules');
     store.setBriefInstructions(explorationId, 'Name every open PR.');
     const changed = await turn('Second', 1);
-    expect(changed).toContain("The user changed this chat's rules for the Brief.");
+    expect(changed).toContain("The user changed the rules for this fork's Brief.");
     expect(changed).toContain('<brief-rules>\nName every open PR.\n</brief-rules>');
-    expect(await turn('Third', 2)).not.toContain('rules for the Brief');
+    expect(await turn('Third', 2)).not.toContain("rules for this fork's Brief");
     store.setBriefInstructions(explorationId, '');
-    expect(await turn('Fourth', 3)).toContain("The user removed this chat's rules for the Brief");
+    expect(await turn('Fourth', 3)).toContain("The user removed the rules for this fork's Brief");
     expect(engineRuns).toHaveLength(1);
     await runner.stop();
   });

@@ -80,7 +80,9 @@ import { defaultGroupName, noteForkMessage, reorderedIds } from '@chat-explorer/
 import {
   briefAsk,
   briefMaxLength,
+  briefRules,
   briefUnchangedMarker,
+  forkBriefRules,
   takeBrief,
   type BriefUpdate,
   type ForkBrief,
@@ -804,6 +806,13 @@ export class ChatStore {
     return this.requireExplorationRow(explorationId).brief_instructions;
   }
 
+  // The rules a fork's Brief follows, as its agent reads them: the chat's, then the fork's own. Every
+  // reader of the rules goes through here.
+  briefRulesOf(forkId: string) {
+    const fork = this.requireForkRow(forkId);
+    return briefRules(this.briefInstructions(fork.exploration_id), fork.brief_instructions);
+  }
+
   // A reply's text without its Brief, which becomes the fork's Brief once the reply is stored.
   private appendReply(fork: ForkRow, reply: string) {
     const { content, update } = takeBrief(reply);
@@ -959,6 +968,11 @@ export class ChatStore {
     return this.updateForkSettings(forkId, { model });
   }
 
+  // The user's own rules for how the fork writes its Brief, on top of the chat's.
+  setForkBriefInstructions(forkId: string, briefInstructions: string) {
+    return this.updateForkSettings(forkId, { brief_instructions: briefInstructions.trim() });
+  }
+
   setForkNetwork(forkId: string, network: ForkNetwork) {
     return this.updateForkSettings(forkId, {
       allowed_hosts: JSON.stringify(network.hosts),
@@ -980,6 +994,7 @@ export class ChatStore {
         | 'credentials'
         | 'coordination'
         | 'autonomous'
+        | 'brief_instructions'
       >
     >,
   ) {
@@ -1234,7 +1249,7 @@ export class ChatStore {
     const brief = this.forkBrief(fork.id);
     return brief?.coversMessageId === seen.id
       ? null
-      : briefAsk(brief?.text ?? null, this.briefInstructions(fork.exploration_id));
+      : briefAsk(brief?.text ?? null, this.briefRulesOf(fork.id));
   }
 
   // What to ask a fork's engine when the reader wants a fresh Brief: the fork's newest message is
@@ -1244,7 +1259,7 @@ export class ChatStore {
     if (fork.tip_message_id === null) return null;
     const brief = this.forkBrief(fork.id);
     return {
-      text: briefAsk(brief?.text ?? null, this.briefInstructions(fork.exploration_id)),
+      text: briefAsk(brief?.text ?? null, this.briefRulesOf(fork.id)),
       seenUpTo: fork.tip_message_id,
     };
   }
@@ -1981,6 +1996,8 @@ export class ChatStore {
     coding: boolean;
     model: ClaudeModel | null;
     network: ForkNetwork;
+    // The user's own rules for the new fork's Brief; none when left out.
+    briefInstructions?: string;
   }) {
     const parent = this.requireWritableFork(input.parentForkId);
     if (this.db.get<ForkRow>('SELECT * FROM forks WHERE id = ?', input.forkId)) {
@@ -2000,13 +2017,14 @@ export class ChatStore {
       });
       this.db.run(
         `UPDATE forks SET awareness = ?, coding = ?, model = ?, allowed_hosts = ?, registries = ?,
-           credentials = ? WHERE id = ?`,
+           credentials = ?, brief_instructions = ? WHERE id = ?`,
         input.awareness,
         input.coding ? 1 : 0,
         input.model,
         JSON.stringify(input.network.hosts),
         JSON.stringify(input.network.registries),
         JSON.stringify(input.network.credentials),
+        input.briefInstructions?.trim() ?? '',
         created.id,
       );
       const withSettings = this.requireForkRow(created.id);
@@ -2263,6 +2281,7 @@ export class ChatStore {
             ? { messageId: answered.id, excerpt: excerptOf(this.messageText(answered)) }
             : null,
           briefReminder: this.briefReminder(fork.id),
+          forkBriefRules: forkBriefRules(fork.brief_instructions) || null,
         };
       });
   }

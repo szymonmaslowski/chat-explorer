@@ -103,6 +103,8 @@ export interface PendingFork {
   repliesTo: { messageId: string; excerpt: string } | null;
   // Set when the fork's last reply ended with neither a Brief nor the unchanged marker.
   briefReminder: string | null;
+  // The user's own rules for this fork's Brief, which win over the chat's; null when it has none.
+  forkBriefRules: string | null;
 }
 
 export interface ForkMapEntry {

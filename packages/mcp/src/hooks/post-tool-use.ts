@@ -91,10 +91,17 @@ export function postToolUseOutput(
   forks: PendingFork[],
   remind = false,
   briefRules: string | null = null,
+  forkBriefRules: { forkId: string; text: string }[] = [],
 ) {
   const parts = [
     ...(explorationId && briefRules
       ? [`chat-explorer exploration ${explorationId}: ${briefRules}`]
+      : []),
+    ...(explorationId
+      ? forkBriefRules.map(
+          ({ forkId, text }) =>
+            `chat-explorer exploration ${explorationId}, fork ${forkId}: ${text}`,
+        )
       : []),
     ...(explorationId && forks.length > 0
       ? [

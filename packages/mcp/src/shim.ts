@@ -7,6 +7,7 @@ import { createDaemonClient, DaemonError } from '@chat-explorer/shared/http.js';
 import type { Config } from '@chat-explorer/shared/config.js';
 import { DaemonStartError } from '@chat-explorer/shared/health.js';
 import type { ArrangeBoardInput, ExplorationListItem } from '@chat-explorer/shared/types.js';
+import { briefInstructionsMaxLength } from '@chat-explorer/shared/brief.js';
 import { claudeModels } from '@chat-explorer/shared/models.js';
 import { registryNames } from '@chat-explorer/shared/network.js';
 import {
@@ -279,6 +280,11 @@ export function createShim(options: ShimOptions) {
     hosts: z.array(z.string()).optional().describe(requestToolFields.hosts),
     registries: z.array(z.enum(registryNames)).optional().describe(requestToolFields.registries),
     credentials: z.array(z.string()).optional().describe(requestToolFields.credentials),
+    briefInstructions: z
+      .string()
+      .max(briefInstructionsMaxLength)
+      .optional()
+      .describe(requestToolFields.briefInstructions),
   };
   const settingsArgs = z.object(settingsShape);
   type SettingsArgs = z.infer<typeof settingsArgs>;

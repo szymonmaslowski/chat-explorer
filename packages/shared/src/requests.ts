@@ -21,6 +21,8 @@ export interface ForkSettingsChanges {
   hosts?: string[] | undefined;
   registries?: RegistryName[] | undefined;
   credentials?: string[] | undefined;
+  // The user's own rules for the fork's Brief, whole; empty removes them.
+  briefInstructions?: string | undefined;
 }
 
 export type RequestAction =
@@ -42,6 +44,9 @@ export type RequestAction =
       hosts: string[];
       registries: RegistryName[];
       credentials: string[];
+      // Rules for the new fork's Brief, on top of the chat's. Left out of cards made before they
+      // existed, and when there are none.
+      briefInstructions?: string | undefined;
     }
   | { kind: 'message'; forkId: string; text: string }
   | { kind: 'fork_settings'; forkId: string; changes: ForkSettingsChanges }
