@@ -44,8 +44,9 @@ export class FeedbackHub {
   // The chat's Brief rules last handed to the attached session, so a change made while it works
   // reaches it once, at its next tool call.
   private readonly handedBriefRules = new Map<string, { shimId: string; instructions: string }>();
-  // Each fork's own Brief rules as handed to the attached session with the fork, likewise.
-  private readonly handedForkBriefRules = new Map<string, string>();
+  // By chat: each fork's own Brief rules as handed to the attached session with the fork, likewise.
+  // A deleted chat's go with it.
+  private readonly handedForkBriefRules = new Map<string, Map<string, string>>();
   private readonly statusTimer: NodeJS.Timeout;
 
   constructor(
@@ -69,6 +70,7 @@ export class FeedbackHub {
         this.lastStatus.delete(explorationId);
         this.handedNotes.delete(explorationId);
         this.handedBriefRules.delete(explorationId);
+        this.handedForkBriefRules.delete(explorationId);
         return;
       }
       this.refreshStatus(explorationId);
@@ -182,7 +184,7 @@ export class FeedbackHub {
     if (forks.length === 0 && notesNeedingTopic.length === 0) return null;
     for (const note of notesNeedingTopic) handed.noteIds.add(note.noteId);
     for (const fork of forks) this.handedTips.set(fork.forkId, fork.inReplyTo);
-    this.markForkBriefRulesHanded(forks);
+    this.markForkBriefRulesHanded(explorationId, forks);
     const instructions = this.store.briefInstructions(explorationId);
     this.handedBriefRules.set(explorationId, { shimId, instructions });
     return {
@@ -205,12 +207,12 @@ export class FeedbackHub {
     const forkBriefRules = working
       .filter((fork) => !arrived.includes(fork))
       .flatMap((fork) => {
-        const handed = this.handedForkBriefRules.get(fork.forkId);
+        const handed = this.forkBriefRulesHanded(explorationId).get(fork.forkId);
         const current = this.store.fork(fork.forkId).briefInstructions;
         if (handed === undefined || handed === current) return [];
         return [{ forkId: fork.forkId, text: forkBriefRulesChange(current) }];
       });
-    this.markForkBriefRulesHanded(working);
+    this.markForkBriefRulesHanded(explorationId, working);
     return {
       working,
       arrived,
@@ -219,10 +221,18 @@ export class FeedbackHub {
     };
   }
 
-  private markForkBriefRulesHanded(forks: { forkId: string }[]) {
-    for (const { forkId } of forks) {
-      this.handedForkBriefRules.set(forkId, this.store.fork(forkId).briefInstructions);
+  private forkBriefRulesHanded(explorationId: string) {
+    let handed = this.handedForkBriefRules.get(explorationId);
+    if (!handed) {
+      handed = new Map();
+      this.handedForkBriefRules.set(explorationId, handed);
     }
+    return handed;
+  }
+
+  private markForkBriefRulesHanded(explorationId: string, forks: { forkId: string }[]) {
+    const handed = this.forkBriefRulesHanded(explorationId);
+    for (const { forkId } of forks) handed.set(forkId, this.store.fork(forkId).briefInstructions);
   }
 
   private briefRulesUpdate(explorationId: string, shimId: string) {

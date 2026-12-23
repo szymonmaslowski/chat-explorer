@@ -228,6 +228,18 @@ describe("a fork's own Brief instructions while the terminal works", () => {
     ]);
   });
 
+  it('are forgotten with the chat when it is deleted', async () => {
+    const { store, hub, step, explorationId, mainForkId } = setup();
+    store.setForkBriefInstructions(mainForkId, forkRules);
+    store.submit(explorationId, mainForkId, 'Fix the build');
+    await hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 10 });
+    await step({ tool: 'Editing App.vue' });
+    const handed = hub['handedForkBriefRules'];
+    expect(handed.get(explorationId)?.get(mainForkId)).toBe(forkRules);
+    store.deleteExploration(explorationId);
+    expect(handed.has(explorationId)).toBe(false);
+  });
+
   it("go into the hook's output with the fork they belong to", () => {
     const output = postToolUseOutput('abc', [], false, null, [
       { forkId: 'fork_one', text: 'The user changed the rules.' },
