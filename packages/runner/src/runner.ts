@@ -586,7 +586,8 @@ class ForkWorker {
     const { briefAsk } = await client.finishTurn(this.lease, covered, {
       askedBrief: this.askingBrief,
     });
-    if (briefAsk && !this.askingBrief && !this.restartAfterTurn) {
+    // Asked again after a reply to the ask whose Brief was too long; the daemon asks that once.
+    if (briefAsk && !this.restartAfterTurn) {
       await this.askForBrief(briefAsk);
       return;
     }
@@ -610,10 +611,11 @@ class ForkWorker {
     await this.askForBrief(ask.text);
   }
 
-  // The turn stays open for one more input, which answers with the Brief alone.
+  // The turn stays open for one more input, which answers with the Brief alone. Asked again, it is
+  // still the same ask: messages held for its end keep waiting.
   private async askForBrief(ask: string) {
+    if (!this.askingBrief) this.askEnded = new Promise((resolve) => (this.endAsk = resolve));
     this.askingBrief = true;
-    this.askEnded = new Promise((resolve) => (this.endAsk = resolve));
     this.turnActive = false;
     this.lastEventAt = Date.now();
     await this.options.client.activity(this.lease, {
