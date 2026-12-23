@@ -316,6 +316,30 @@ describe('runner API', () => {
     });
   });
 
+  it('takes the main fork at once from a terminal session that detaches before answering', async () => {
+    const { store, hub, request } = createTestApp({ sessionLeases: true });
+    const { explorationId, mainForkId } = seedConversation(store);
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    store.submit(explorationId, mainForkId, 'Then the terminal went away');
+    await hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 10 });
+
+    await request('/api/internal/detach', { method: 'POST', json: { shimId: 'shim-a' } });
+    const claimed = await request('/api/runner/claim', {
+      method: 'POST',
+      json: { runnerId: 'runner-a' },
+      headers: { authorization: `Bearer ${testMachineToken}` },
+    });
+    const { lease } = await claimed.json();
+    expect(lease).toMatchObject({ forkId: mainForkId, cutOff: false });
+    const input = await request(`/api/runner/forks/${mainForkId}/input`, {
+      method: 'POST',
+      json: { leaseId: lease.leaseId },
+      headers: { authorization: `Bearer ${testMachineToken}` },
+    });
+    expect((await input.json()).messages).toMatchObject([{ text: 'Then the terminal went away' }]);
+    expect(store.snapshot(explorationId).forkRuns[0]).toMatchObject({ heldByTerminal: false });
+  });
+
   it('rejects a stale lease', async () => {
     const { runner, store, explorationId, mainForkId } = setup();
     store.submit(explorationId, mainForkId, 'Hello');

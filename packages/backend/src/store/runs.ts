@@ -813,6 +813,21 @@ export class RunStore {
       this.releaseFollowUp(row.fork_id);
   }
 
+  // The session detached: every fork it holds is free at once, answered or not, so the runner
+  // takes the main fork's waiting messages without waiting for the session's lease to run out,
+  // and without counting the session's going as a failed attempt.
+  releaseShimLeases(shimId: string) {
+    const held = this.db.all<ForkRunRow>(
+      'SELECT * FROM fork_runs WHERE runner_id = ? AND lease_id IS NOT NULL',
+      shimRunnerId(shimId),
+    );
+    for (const row of held) {
+      this.followUps.delete(row.fork_id);
+      this.update(row.fork_id, { ...noLease, cut_off: 0, status: 'idle', status_detail: null });
+      this.publishRun(row.fork_id);
+    }
+  }
+
   // Answered forks of sessions that died, whose leases ran out, that made no step for long, or
   // that the daemon lost track of in a restart.
   releaseStaleFollowUps() {

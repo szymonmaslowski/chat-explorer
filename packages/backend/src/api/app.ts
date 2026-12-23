@@ -890,8 +890,9 @@ export function createApp(options: AppOptions) {
 
   internal.post('/detach', async (context) => {
     const { shimId } = shimBody.parse(await context.req.json());
-    options.runs.releaseShimFollowUps(shimId);
-    for (const explorationId of store.detach(shimId)) hub.refreshStatus(explorationId);
+    const explorationIds = store.detach(shimId);
+    options.runs.releaseShimLeases(shimId);
+    for (const explorationId of explorationIds) hub.refreshStatus(explorationId);
     return context.json({ ok: true });
   });
 
