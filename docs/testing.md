@@ -22,6 +22,10 @@ Test through the public edge of the unit: store methods, HTTP routes, exported f
 - **Code that is about to be removed,** by a decided plan: a note or an open pull request. Don't add tests for it. Delete its tests in the change that removes it.
 - **Constants and plumbing:** a test that restates the implementation, getters, type-only code, pass-through wrappers.
 - **Third-party behaviour:** the database, the web framework or Node working as documented.
+- **Prompt and instruction wording.** Don't assert that a prompt, a skill file or a message template contains a sentence. The test copies the source, fails on any rewording (the fix is to paste the new wording into the test), and says nothing about whether the model obeys. A rule that shapes model behaviour has no deterministic check at this level: say so in the pull request and leave the test out.
+  - **Test the logic around the text instead:** which parts the prompt includes, in what order, and when (a section appears for a coding fork and not for another; a value from the database reaches the prompt). Pin a fixed string only when other code depends on it, such as a tag that the page parses.
+  - **To make such a rule hold,** enforce it in code, for example by stripping an unwanted header where a reply is stored, and test that: input in, stored text out.
+- **A test whose assertion is the implementation.** If the expected value is a copy of the line it covers (a literal, a constant, a regex copied from the source), the test can't fail for a reason that matters. Ask what behaviour would be broken when it fails. If you can't name it, don't write the test.
 - **A negative assertion as the only check.** `not.toContain(…)` is fine when it states a **privacy or isolation rule** (a separate fork can't use the fork-listing tool; a secret stays out of the history). Otherwise pair it with a positive check or leave it out.
 - **Look-alike tests.** If two tests differ only in their input, write one test with a table (`it.each`).
 
