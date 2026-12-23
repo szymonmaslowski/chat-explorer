@@ -18,8 +18,9 @@ export function briefRulesOf(store: ChatStore, forkId: string) {
   return briefRules(store.briefInstructions(store.forkExplorationId(forkId)));
 }
 
-// A message's own text can't close its block early, as a pasted prompt or a quoted reply might.
-const escapeClosingTag = (text: string) => text.replaceAll('</message>', '<\\/message>');
+// A message's own text can't close its block, or the block of all messages, early, as a pasted
+// prompt or a quoted reply might, in any case and spacing.
+const escapeClosingTag = (text: string) => text.replace(/<\/(messages?)\s*>/gi, '<\\/$1>');
 
 // What the writer is asked: a Brief of the fork as of the point, from the messages up to there.
 // It never gets the fork's current Brief, which may describe conversation after the point.

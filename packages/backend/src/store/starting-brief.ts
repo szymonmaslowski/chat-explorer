@@ -121,24 +121,28 @@ export class StartingBriefs {
     const writing = this.writing.get(pointId);
     if (!writing || writing.forkId !== forkId) return;
     this.writing.delete(pointId);
-    const text = reply === null ? null : writtenBriefText(reply);
-    if (text === null) {
-      for (const [failedPoint, failedAt] of this.failedWrites) {
-        if (this.now() - failedAt >= writeRetryMs) this.failedWrites.delete(failedPoint);
+    // The point's other children wait for this with no time limit of their own.
+    try {
+      const text = reply === null ? null : writtenBriefText(reply);
+      if (text === null) {
+        for (const [failedPoint, failedAt] of this.failedWrites) {
+          if (this.now() - failedAt >= writeRetryMs) this.failedWrites.delete(failedPoint);
+        }
+        this.failedWrites.set(pointId, this.now());
+        console.warn(`No Brief was written for fork ${forkId} as of ${pointId}.`);
+      } else {
+        this.failedWrites.delete(pointId);
+        this.remember(pointId, { text, coversMessageId: pointId }, 'written');
+        console.info(
+          `Wrote the Brief of fork ${forkId} as of ${pointId}: ${text.length} characters.`,
+        );
+        if (writing.briefSince === null) {
+          this.store.keepWrittenBrief(forkId, pointId, text, null);
+        }
       }
-      this.failedWrites.set(pointId, this.now());
-      console.warn(`No Brief was written for fork ${forkId} as of ${pointId}.`);
-    } else {
-      this.failedWrites.delete(pointId);
-      this.remember(pointId, { text, coversMessageId: pointId }, 'written');
-      console.info(
-        `Wrote the Brief of fork ${forkId} as of ${pointId}: ${text.length} characters.`,
-      );
-      if (writing.briefSince === null) {
-        this.store.keepWrittenBrief(forkId, pointId, text, null);
-      }
+    } finally {
+      writing.finish();
     }
-    writing.finish();
   }
 
   // Null when the fork has no Brief that is on its path at or before the point: phase 2's writer
