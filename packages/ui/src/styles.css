@@ -486,6 +486,8 @@ a.ref-chip:hover {
   /* Room for the buttons and a few characters of the id, even in a narrow spot such as a nested
      list: the chip then runs past its line before the buttons are cut off. */
   min-width: min(9rem, 100vw - 3rem);
+  /* Moved left, over the indent, when its minimum width would run past the screen. */
+  left: calc(-1 * var(--ref-shift, 0px));
 }
 
 /* The title gives way first, then the id: the buttons never do. */

@@ -920,4 +920,51 @@ test('an armed chip keeps its buttons in a narrow spot, is no link while armed, 
   await copy.tap();
   await expect(chip.getByRole('button', { name: 'Copied' })).toBeVisible();
   await expect(copy).not.toHaveClass(/failed/);
+  // The older way selects a hidden field, which takes the focus: the button gets it back.
+  await copy.focus();
+  await page.keyboard.press('Enter');
+  await expect(chip.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect(copy).toBeFocused();
+});
+
+test('an armed chip deep in nested lists stays on a 320 px screen, with its buttons', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Name the fork' } })
+  ).json();
+  const snapshot = (await (
+    await request.get(`/api/explorations/${explorationId}`)
+  ).json()) as Snapshot;
+  const forkId = snapshot.forks[0]!.id;
+  await attachFakeSession(request, explorationId);
+  await request.patch(`/api/internal/forks/${forkId}`, { data: { shimId, summary: chipTitle } });
+  await deliverAndAnswer(
+    request,
+    explorationId,
+    `- a\n  - b\n    - c\n      > - d\n      > - e ${forkId}`,
+  );
+  await detachFakeSession(request);
+
+  await page.goto(`/e/${explorationId}`);
+  const chip = page.locator('.message a.ref-chip');
+  await chip.locator('.ref-id').tap();
+  const actions = chip.locator('.ref-actions');
+  await expect(actions.getByRole('button')).toHaveCount(2);
+  // Both buttons are on the screen, whatever the indent, and the chip holds them.
+  const chipBox = (await chip.boundingBox())!;
+  for (const name of [/^Open/, /^Copy ID/]) {
+    const box = (await actions.getByRole('button', { name }).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(box.x + box.width).toBeLessThanOrEqual(chipBox.x + chipBox.width + 1);
+  }
+  expect(chipBox.x).toBeGreaterThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  // It goes back where it was when it is let go.
+  await page.keyboard.press('Escape');
+  await expect(chip).not.toHaveClass(/ref-armed/);
+  expect(await chip.evaluate((element) => element.style.getPropertyValue('--ref-shift'))).toBe('');
 });

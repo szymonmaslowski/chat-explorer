@@ -75,6 +75,17 @@ const copyIcon = icon(
 const checkIcon = icon('M4 12.5l5 5L20 6.5');
 const failedIcon = icon('M6 6l12 12M18 6L6 18');
 const shownForMs = 1500;
+const screenMargin = 8;
+
+// A chip deep in nested lists starts far to the right, and its minimum width could run past the
+// screen's edge with its buttons: it is moved left, over the indent, by as much as it overruns.
+function keepOnScreen(chip: HTMLAnchorElement) {
+  chip.style.setProperty('--ref-shift', '0px');
+  const box = chip.getBoundingClientRect();
+  const overrun = box.right - (document.documentElement.clientWidth - screenMargin);
+  const room = Math.max(0, box.left - screenMargin);
+  chip.style.setProperty('--ref-shift', `${Math.min(Math.max(0, overrun), room)}px`);
+}
 
 // The page may be on a plain-HTTP address of the local network, where there is no clipboard API;
 // the older way still copies there. Whether it did is told.
@@ -83,6 +94,8 @@ async function copyText(text: string) {
     await copyToClipboard({ plain: text });
     return true;
   } catch {}
+  // Selecting the field takes the focus: the button that asked for the copy gets it back.
+  const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const field = document.createElement('textarea');
   field.value = text;
   field.setAttribute('readonly', '');
@@ -95,6 +108,7 @@ async function copyText(text: string) {
     copied = document.execCommand('copy');
   } catch {}
   field.remove();
+  focused?.focus();
   return copied;
 }
 
@@ -163,6 +177,9 @@ export function armChip(event: MouseEvent, chip: HTMLAnchorElement, router: Rout
   chip.removeAttribute('href');
   chip.setAttribute('role', 'group');
   chip.classList.add('ref-armed');
+  keepOnScreen(chip);
+  const onResize = () => keepOnScreen(chip);
+  window.addEventListener('resize', onResize);
   const onClick = (click: Event) => {
     if (click === event) return;
     if (click.target instanceof Node && chip.contains(click.target)) return;
@@ -180,6 +197,8 @@ export function armChip(event: MouseEvent, chip: HTMLAnchorElement, router: Rout
     actions,
     href,
     stop: () => {
+      window.removeEventListener('resize', onResize);
+      chip.style.removeProperty('--ref-shift');
       clearTimeout(copiedTimer);
       document.removeEventListener('click', onClick);
       document.removeEventListener('keydown', onKey);
