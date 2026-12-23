@@ -188,6 +188,26 @@ describe('starting Claude Code in Docker', () => {
     expect(coding.join(' ')).not.toContain('/home/me/.chat-explorer/runner/config.json');
   });
 
+  it('tells a fork with a signing key to set only the author, so the signature stays verified', () => {
+    const signing = {
+      name: 'Commit signing',
+      type: 'signing' as const,
+      file: '/home/me/.chat-explorer/runner/secrets/signing-key',
+      username: 'x-access-token',
+      hosts: [],
+      knownHosts: [],
+      hidden: false,
+    };
+    const prompt = claudeDockerArguments(
+      { ...spec, forkId: 'fork_0000000003', coding: true, credentials: [signing] },
+      options,
+    ).at(-1);
+    expect(prompt).toContain(
+      'Commit with --author "Claude (fork_0000000003) <noreply@anthropic.com>", never change the committer',
+    );
+    expect(prompt).toContain('never pass --no-gpg-sign');
+  });
+
   it('leaves the CPUs uncapped unless capped, and offers coding processes first to the OOM killer', () => {
     const uncapped = claudeDockerArguments(
       { ...spec, coding: true },

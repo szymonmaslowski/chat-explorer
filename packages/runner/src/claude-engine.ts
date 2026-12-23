@@ -146,7 +146,7 @@ function credentialsPrompt(spec: EngineRunSpec) {
   }
   const listed = spec.credentials.map((credential) => {
     if (credential.type === 'signing') {
-      return '- a key that signs your commits and tags: git signs them by itself';
+      return `- a key that signs your commits and tags: git signs them by itself, with the user as the committer. Commit with --author "Claude (${spec.forkId}) <noreply@anthropic.com>", never change the committer (user.name, user.email, -c user.*), and never pass --no-gpg-sign: GitHub verifies the signature against the committer, and main accepts only verified commits`;
     }
     const hosts = credential.hosts
       .filter((rule) => !rule.hidden)
