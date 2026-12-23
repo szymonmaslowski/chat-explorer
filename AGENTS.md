@@ -6,6 +6,7 @@ This file is for coding agents: Claude Code (through `CLAUDE.md`), Codex, and an
 
 - **Commit everything you finish.**
   - Never leave uncommitted changes, even at the end of a turn.
+  - **Sign every commit, as GitHub verifies it.** `main` accepts only commits GitHub shows as Verified. Commit with `git commit --author "Claude (<fork id>) <noreply@anthropic.com>"`: that sets you as the author only. Never change the committer (`user.name`, `user.email`, `git -c user.*`, `GIT_COMMITTER_*`), since GitHub checks the signature against it, and never pass `--no-gpg-sign`. How the signing is set up: [docs/development-process.md](docs/development-process.md#signed-commits).
   - Use small commits, one per step.
   - Don't push unless you are asked to.
 - **Run the checks:**
