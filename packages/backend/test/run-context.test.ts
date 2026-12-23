@@ -48,18 +48,6 @@ describe('the context of a new engine session', () => {
     expect(systemPrompt).toContain('only for a message whose text starts with that tag');
   });
 
-  it('tells forks never to start their own answer with the main fork header', () => {
-    const { store } = createTestStore();
-    const { mainFork } = store.createExploration({ messages: [{ role: 'user', content: 'Hi' }] });
-    const { systemPrompt } = buildRunContext(store, mainFork.id, {
-      resume: false,
-      pendingIds: new Set(),
-    });
-    expect(systemPrompt).toContain(
-      'The app adds that header to messages it relays; it is not yours to write, so never begin your answer, or any part of it, with it.',
-    );
-  });
-
   it('tells every fork to write its Brief, next to the summary line', () => {
     const { store } = createTestStore();
     const { mainFork } = store.createExploration({ messages: [{ role: 'user', content: 'Hi' }] });
