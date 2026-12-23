@@ -348,7 +348,11 @@ const eventSubjects = (event: ExplorationEvent) => {
       return [event.request.id];
     // A fork's settings sent from here and not confirmed yet go on top of the daemon's notice.
     case 'fork.updated':
-      return [`coordination ${event.fork.id}`, `autonomous ${event.fork.id}`];
+      return [
+        `coordination ${event.fork.id}`,
+        `autonomous ${event.fork.id}`,
+        `brief-instructions ${event.fork.id}`,
+      ];
     case 'exploration.updated':
       return [`brief-instructions ${event.exploration.id}`];
     case 'fork.split':
@@ -738,6 +742,11 @@ export function applyChange(state: ExplorationState, change: Change) {
           ? { ...fork, coordination: change.coordination }
           : { ...fork, autonomous: change.areas },
       );
+      break;
+    }
+    case 'fork.brief-instructions': {
+      const fork = state.forks.get(change.forkId);
+      if (fork) put(state.forks, fork.id, { ...fork, briefInstructions: change.text });
       break;
     }
     case 'exploration.brief-instructions':

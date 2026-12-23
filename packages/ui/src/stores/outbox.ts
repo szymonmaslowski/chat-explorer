@@ -105,6 +105,8 @@ export type Change =
   | { type: 'fork.autonomous'; explorationId: string; forkId: string; areas: AutonomousArea[] }
   // The user's rules for the chat's Briefs, whole: the last one wins.
   | { type: 'exploration.brief-instructions'; explorationId: string; text: string }
+  // The user's rules for one fork's Brief, whole: the last one wins.
+  | { type: 'fork.brief-instructions'; explorationId: string; forkId: string; text: string }
   // The user's edits on a waiting card of Claude's requests, whole: the last one wins.
   | {
       type: 'request.draft';
@@ -230,6 +232,8 @@ export const subjectOf = (change: Change) => {
       return `autonomous ${change.forkId}`;
     case 'exploration.brief-instructions':
       return `brief-instructions ${change.explorationId}`;
+    case 'fork.brief-instructions':
+      return `brief-instructions ${change.forkId}`;
   }
 };
 
@@ -257,6 +261,9 @@ function merge(waiting: Change, next: Change): Change | null {
     waiting.type === 'exploration.brief-instructions' &&
     next.type === 'exploration.brief-instructions'
   ) {
+    return next;
+  }
+  if (waiting.type === 'fork.brief-instructions' && next.type === 'fork.brief-instructions') {
     return next;
   }
   if (waiting.type === 'note-group.reorder' && next.type === 'note-group.reorder') return next;
@@ -378,6 +385,8 @@ function send(change: Change) {
       return api.setForkAutonomous(change.forkId, change.areas, keepalive);
     case 'exploration.brief-instructions':
       return api.setBriefInstructions(change.explorationId, change.text, keepalive);
+    case 'fork.brief-instructions':
+      return api.setForkBriefInstructions(change.forkId, change.text, keepalive);
     case 'messages.read':
       return api.markRead(change.explorationId, change.messageIds, change.at, keepalive);
     case 'messages.unread':
