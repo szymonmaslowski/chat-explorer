@@ -102,6 +102,37 @@ for (const viewport of [
       await expect.poll(async () => Math.abs((await pageScrollTop(page)) - 700)).toBeLessThan(2);
     });
 
+    test('a new page forgets the places of the pages Forward can no longer reach', async ({
+      page,
+      request,
+    }) => {
+      const { explorationId } = await longChat(request, 3);
+      const storedEntries = () =>
+        page.evaluate(() =>
+          Object.keys(JSON.parse(sessionStorage.getItem('chat-explorer:scroll-tops') ?? '{}'))
+            .map(Number)
+            .sort((first, second) => first - second),
+        );
+      const position = () => page.evaluate(() => history.state.position as number);
+      await page.goto(`/e/${explorationId}`);
+      await expect(page.getByText('Answer 3.')).toBeAttached();
+      const forkEntry = await position();
+      await page.getByRole('link', { name: 'Chat', exact: true }).click();
+      await expect(page).toHaveURL(/\/map/);
+      await page.getByRole('link', { name: 'Notes', exact: true }).click();
+      await expect(page).toHaveURL(/\/notes/);
+      await page.goBack();
+      await page.goBack();
+      await expect(page.getByText('Answer 3.')).toBeAttached();
+      expect(await storedEntries()).toContain(forkEntry + 2);
+
+      // A new page in place of the board: the notes page after it can no longer come back.
+      await page.getByRole('link', { name: 'Chat', exact: true }).click();
+      await expect(page).toHaveURL(/\/map/);
+      expect(await position()).toBe(forkEntry + 1);
+      expect(Math.max(...(await storedEntries()))).toBeLessThanOrEqual(forkEntry);
+    });
+
     test('going back from a fork that is still settling keeps the board where it was', async ({
       page,
       request,

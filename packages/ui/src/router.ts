@@ -42,7 +42,10 @@ export const router = createRouter({
     { path: '/e/:explorationId/f/:forkId/settings', component: SettingsView, props: true },
   ],
   async scrollBehavior(to, from, savedPosition) {
+    const previousEntry = currentEntry;
     currentEntry = historyEntry();
+    // A new entry drops the ones it was ahead of: Forward can no longer reach them.
+    if (!savedPosition && currentEntry > previousEntry) forgetScrollTopsFrom(currentEntry);
     // While the page waits for content, the reader may already have gone elsewhere.
     const isStale = () => router.currentRoute.value.fullPath !== to.fullPath;
     // Back and forward: the router passes the window's place, and the page's own is kept here.
@@ -83,14 +86,20 @@ function readScrollTops(): Record<string, number> {
     return {};
   }
 }
-function saveScrollTop(entry: number) {
-  const tops = readScrollTops();
-  tops[entry] = pageScrollTop();
+function writeScrollTops(tops: Record<string, number>) {
   try {
     sessionStorage.setItem(scrollTopsKey, JSON.stringify(tops));
   } catch {
     // Storage full or blocked: Back then opens the page as a new visit would.
   }
+}
+function saveScrollTop(entry: number) {
+  writeScrollTops({ ...readScrollTops(), [entry]: pageScrollTop() });
+}
+function forgetScrollTopsFrom(entry: number) {
+  const tops = readScrollTops();
+  for (const key of Object.keys(tops)) if (Number(key) >= entry) delete tops[key];
+  writeScrollTops(tops);
 }
 function savedScrollTop(entry: number) {
   const top = readScrollTops()[entry];
