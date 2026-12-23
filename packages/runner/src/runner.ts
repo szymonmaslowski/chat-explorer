@@ -287,6 +287,8 @@ class ForkWorker {
       await client.writtenBrief(this.lease, pointId, text);
       context = await client.context(this.lease, resume);
     }
+    // Its history would be empty: the session would start knowing nothing of the conversation.
+    if (context.writeBrief) throw new Error('The daemon kept asking for a Brief to be written.');
     return context;
   }
 
