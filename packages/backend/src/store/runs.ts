@@ -380,6 +380,16 @@ export class RunStore {
     return this.restarts.has(leaseId);
   }
 
+  // A fork the runner still holds that an attached terminal session answers now, as when the
+  // session attached again after the runner took the main fork while it was away. The runner's
+  // container lets it go once no turn runs, so the next message reaches the session instead of
+  // the container left idling with the lease.
+  owedToTerminal(forkId: string, leaseId: string) {
+    const row = this.requireLease(forkId, leaseId);
+    if (isShimRunnerId(row.runner_id) || !this.isIdle(forkId)) return false;
+    return !this.answerable(forkId, row.exploration_id);
+  }
+
   // The runner stopped the turn: the messages it had count as handled, without an answer, and
   // the fork is free again.
   stopped(forkId: string, leaseId: string, upToMessageId: string | null) {

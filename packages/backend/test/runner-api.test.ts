@@ -253,6 +253,69 @@ describe('runner API', () => {
     expect((await waiting).body.messages).toMatchObject([{ text: 'Second, mid-turn' }]);
   });
 
+  it('gives the main fork back to a terminal session that attached while the runner held it', async () => {
+    const { runner, store, runs, explorationId, mainForkId } = setup();
+    store.submit(explorationId, mainForkId, 'While the terminal was away');
+    const { leaseId } = (await runner('claim', { runnerId: 'runner-a' })).body.lease;
+    const first = await runner(`forks/${mainForkId}/input`, { leaseId });
+    const attach = () =>
+      store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+
+    // A turn in progress finishes in the container, with what is sent meanwhile.
+    attach();
+    const midTurn = runner(`forks/${mainForkId}/input`, {
+      leaseId,
+      waitMs: 5_000,
+      after: first.body.messages[0].id,
+    });
+    store.submit(explorationId, mainForkId, 'Mid-turn');
+    const midTurnInput = (await midTurn).body;
+    expect(midTurnInput).toMatchObject({ messages: [{ text: 'Mid-turn' }], restart: false });
+
+    // Once the turn ends, the container lets the fork go, and the next message waits for the
+    // terminal.
+    const waiting = runner(`forks/${mainForkId}/input`, {
+      leaseId,
+      waitMs: 5_000,
+      after: midTurnInput.messages[0].id,
+    });
+    // The turn ends with the ask for the fork's Brief, which is still part of it.
+    const finish = (askedBrief: boolean) =>
+      runner(`forks/${mainForkId}/turn/finish`, {
+        leaseId,
+        upToMessageId: midTurnInput.messages[0].id,
+        askedBrief,
+      });
+    expect((await finish(false)).body.briefAsk).not.toBeNull();
+    await finish(true);
+    expect((await waiting).body).toMatchObject({ messages: [], restart: true });
+    store.submit(explorationId, mainForkId, 'For the terminal');
+    const next = await runner(`forks/${mainForkId}/input`, { leaseId });
+    expect(next.body).toMatchObject({ messages: [], restart: true });
+
+    await runner(`forks/${mainForkId}/release`, { leaseId });
+    expect(runs.claimable()).toEqual([]);
+    expect(runs.claimable('shim-a')).toEqual([{ forkId: mainForkId, explorationId }]);
+  });
+
+  it('keeps a fork the terminal session never answers with the runner after it attaches', async () => {
+    const { runner, store, explorationId, answer } = setup();
+    const side = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, side.id, 'For the runner');
+    const { leaseId } = (await runner('claim', { runnerId: 'runner-a' })).body.lease;
+    const first = await runner(`forks/${side.id}/input`, { leaseId });
+    await runner(`forks/${side.id}/turn/finish`, {
+      leaseId,
+      upToMessageId: first.body.messages[0].id,
+    });
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    store.submit(explorationId, side.id, 'Still for the runner');
+    expect((await runner(`forks/${side.id}/input`, { leaseId })).body).toMatchObject({
+      messages: [{ text: 'Still for the runner' }],
+      restart: false,
+    });
+  });
+
   it('rejects a stale lease', async () => {
     const { runner, store, explorationId, mainForkId } = setup();
     store.submit(explorationId, mainForkId, 'Hello');
