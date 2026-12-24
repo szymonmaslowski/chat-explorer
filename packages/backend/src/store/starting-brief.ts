@@ -1,3 +1,5 @@
+import type { BriefToWrite } from '@chat-explorer/shared/protocol.js';
+import { briefToWrite, writtenBriefText } from './brief-writer.js';
 import type { EventBus } from './event-bus.js';
 import type { RunStore } from './runs.js';
 import type { ChatStore } from './store.js';
@@ -7,8 +9,9 @@ import { waitUntil } from './wait-until.js';
 // - `covered`: the parent's Brief covers the point;
 // - `asked`: the parent's warm session was asked for its Brief first, and it now covers the point;
 // - `with-gap`: the parent's Brief ends before the point, so the messages after it go along;
-// - `remembered`: the Brief an earlier child of the same point started from.
-export type StartingBriefRule = 'covered' | 'asked' | 'with-gap' | 'remembered';
+// - `remembered`: the Brief an earlier child of the same point started from;
+// - `written`: a Brief the writer wrote as of the point.
+export type StartingBriefRule = 'covered' | 'asked' | 'with-gap' | 'remembered' | 'written';
 
 export interface StartingBrief {
   text: string;
@@ -18,13 +21,13 @@ export interface StartingBrief {
 
 // A warm ask is one cached request; the child's first answer waits for it, so not much longer.
 export const briefAskWaitMs = 60_000;
+// A completion in a short-lived container: its start, and one reply of a few hundred tokens.
+export const briefWriteWaitMs = 120_000;
+// After a write failed, a point's children go without a Brief for this long before it's tried again.
+const writeRetryMs = 10 * 60_000;
 // Each entry is one Brief of at most a few thousand characters.
 const maxRemembered = 500;
 
-// A fork's Brief as of a point on its path, for a child that starts its first session there. What
-// was found for a point is remembered, so the children of one point start alike even after the
-// parent's Brief has moved past it. Lost with a daemon restart, after which it's found again by the
-// same rules.
 // One search for a branch point, shared by the children that start there at the same time.
 interface Search {
   result: Promise<StartingBrief | null>;
@@ -36,8 +39,28 @@ interface Search {
   stop: AbortController;
 }
 
+// A Brief being written as of a point, by the runner of the child that asked first.
+interface Writing {
+  forkId: string;
+  // The fork's Brief when the writer started: its `updated_at`, or null when it had none, in which
+  // case the written one is kept for the fork too.
+  briefSince: number | null;
+  done: Promise<void>;
+  finish: () => void;
+}
+
+// A fork's Brief as of a point on its path, for a child that starts its first session there. What
+// was found for a point is remembered, so the children of one point start alike even after the
+// parent's Brief has moved past it. Lost with a daemon restart, after which it's found again by the
+// same rules.
 export class StartingBriefs {
-  private readonly remembered = new Map<string, Omit<StartingBrief, 'rule'>>();
+  private readonly remembered = new Map<
+    string,
+    Omit<StartingBrief, 'rule'> & { written: boolean }
+  >();
+  // By point.
+  private readonly writing = new Map<string, Writing>();
+  private readonly failedWrites = new Map<string, number>();
   // By point: a search still waiting for the parent's ask, which later requests share.
   private readonly searches = new Map<string, Search>();
 
@@ -46,7 +69,81 @@ export class StartingBriefs {
     private readonly runs: RunStore,
     private readonly bus: EventBus,
     private readonly askWaitMs = briefAskWaitMs,
+    private readonly writeWaitMs = briefWriteWaitMs,
+    private readonly now: () => number = Date.now,
   ) {}
+
+  // When no Brief was found for the point: the Brief to write, for the caller whose runner writes
+  // it, and then hands it to `written`. A caller that comes while another's runner writes waits for
+  // that, and gets null, as after a failed write; it then searches again. A point whose write
+  // failed lately gets null at once, so the child goes ahead without a Brief.
+  async toWrite(
+    forkId: string,
+    pointId: string,
+    options: { signal?: AbortSignal; onWait?: () => void } = {},
+  ): Promise<BriefToWrite | null> {
+    if (!this.store.readFork(forkId).messages.some((message) => message.id === pointId)) {
+      return null;
+    }
+    const failedAt = this.failedWrites.get(pointId);
+    if (failedAt !== undefined && this.now() - failedAt < writeRetryMs) return null;
+    const running = this.writing.get(pointId);
+    if (running) {
+      options.onWait?.();
+      const { signal } = options;
+      await (signal
+        ? Promise.race([
+            running.done,
+            new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true })),
+          ])
+        : running.done);
+      return null;
+    }
+    let finish = () => {};
+    const done = new Promise<void>((resolve) => (finish = resolve));
+    const writing: Writing = {
+      forkId,
+      briefSince: this.store.forkBrief(forkId)?.updatedAt ?? null,
+      done,
+      finish,
+    };
+    this.writing.set(pointId, writing);
+    // A runner that never sends the Brief back would hold the point's other children forever.
+    const expiry = setTimeout(() => this.written(forkId, pointId, null), this.writeWaitMs);
+    expiry.unref?.();
+    void done.then(() => clearTimeout(expiry));
+    return briefToWrite(this.store, forkId, pointId);
+  }
+
+  // The writer's reply for the point, or null when it failed. A usable Brief is remembered for the
+  // point's children, and kept for the fork too when it had no Brief and still has none.
+  written(forkId: string, pointId: string, reply: string | null) {
+    const writing = this.writing.get(pointId);
+    if (!writing || writing.forkId !== forkId) return;
+    this.writing.delete(pointId);
+    // The point's other children wait for this with no time limit of their own.
+    try {
+      const text = reply === null ? null : writtenBriefText(reply);
+      if (text === null) {
+        for (const [failedPoint, failedAt] of this.failedWrites) {
+          if (this.now() - failedAt >= writeRetryMs) this.failedWrites.delete(failedPoint);
+        }
+        this.failedWrites.set(pointId, this.now());
+        console.warn(`No Brief was written for fork ${forkId} as of ${pointId}.`);
+      } else {
+        this.failedWrites.delete(pointId);
+        this.remember(pointId, { text, coversMessageId: pointId }, 'written');
+        console.info(
+          `Wrote the Brief of fork ${forkId} as of ${pointId}: ${text.length} characters.`,
+        );
+        if (writing.briefSince === null) {
+          this.store.keepWrittenBrief(forkId, pointId, text, null);
+        }
+      }
+    } finally {
+      writing.finish();
+    }
+  }
 
   // Null when the fork has no Brief that is on its path at or before the point: phase 2's writer
   // will write one, and until then the child gets the parent's messages. Also null for a caller
@@ -111,7 +208,12 @@ export class StartingBriefs {
       );
     }
     const remembered = this.remembered.get(pointId);
-    return remembered ? { ...remembered, rule: 'remembered' as const } : null;
+    if (!remembered) return null;
+    return {
+      text: remembered.text,
+      coversMessageId: remembered.coversMessageId,
+      rule: remembered.written ? ('written' as const) : ('remembered' as const),
+    };
   }
 
   // The fork's Brief, when its cover is on the path at or before the point. A Brief with no cover,
@@ -167,7 +269,11 @@ export class StartingBriefs {
     rule: StartingBriefRule,
   ): StartingBrief {
     this.remembered.delete(pointId);
-    this.remembered.set(pointId, { text: brief.text, coversMessageId: brief.coversMessageId });
+    this.remembered.set(pointId, {
+      text: brief.text,
+      coversMessageId: brief.coversMessageId,
+      written: rule === 'written',
+    });
     if (this.remembered.size > maxRemembered) {
       this.remembered.delete(this.remembered.keys().next().value!);
     }

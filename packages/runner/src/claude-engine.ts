@@ -1,3 +1,4 @@
+import type { CompletionModel } from '@chat-explorer/shared/models.js';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -229,9 +230,13 @@ export const claudeDockerArguments = (spec: EngineRunSpec, options: ContainerOpt
 ];
 
 // The model for small jobs, cheap and quick.
-const completionModel = 'haiku';
+const completionModel: CompletionModel = 'haiku';
 
-export const claudeCompletionArguments = (prompt: string, image: string) => [
+export const claudeCompletionArguments = (
+  prompt: string,
+  image: string,
+  model: CompletionModel = completionModel,
+) => [
   'run',
   '--rm',
   '--cap-drop',
@@ -244,7 +249,7 @@ export const claudeCompletionArguments = (prompt: string, image: string) => [
   '-p',
   prompt,
   '--model',
-  completionModel,
+  model,
   '--tools',
   '',
   '--output-format',
@@ -267,7 +272,7 @@ export function claudeCodeEngine(options: ClaudeEngineOptions): Engine {
         await options.ensureGitHubTokens?.(spec.credentials.map((credential) => credential.name));
       }
     },
-    complete(prompt) {
+    complete(prompt, completion) {
       return new Promise((resolve, reject) => {
         writeModelToken(options.egressPath, options.oauthToken());
         const pass = openEgressPass(
@@ -276,10 +281,10 @@ export function claudeCodeEngine(options: ClaudeEngineOptions): Engine {
           `completion-${randomBytes(6).toString('hex')}`,
           noHosts,
         );
-        const child = runtime.start(claudeCompletionArguments(prompt, options.image()), {
-          ...process.env,
-          ...pass.environment,
-        });
+        const child = runtime.start(
+          claudeCompletionArguments(prompt, options.image(), completion?.model),
+          { ...process.env, ...pass.environment },
+        );
         child.stdin.end();
         let output = '';
         child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));

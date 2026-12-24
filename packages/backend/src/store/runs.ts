@@ -897,6 +897,11 @@ export class RunStore {
     }
   }
 
+  // For a call that changes nothing of the run, but only its lease holder may make.
+  checkLease(forkId: string, leaseId: string) {
+    this.requireLease(forkId, leaseId);
+  }
+
   private requireLease(forkId: string, leaseId: string) {
     const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
     if (!row || row.lease_id !== leaseId) {

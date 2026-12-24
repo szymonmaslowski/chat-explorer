@@ -68,6 +68,11 @@ export class RunnerClient {
     return this.fork<RunContext>(lease, 'context', { resume });
   }
 
+  // The Brief written as of `pointId` for the fork's new session; null when writing it failed.
+  writtenBrief(lease: Lease, pointId: string, text: string | null) {
+    return this.fork(lease, 'written-brief', { pointId, text });
+  }
+
   // New messages of the fork, after `after`, the newest one the engine already has.
   input(lease: Lease, options: { waitMs: number; after: string | null }, signal?: AbortSignal) {
     return this.fork<RunInput>(

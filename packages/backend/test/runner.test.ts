@@ -26,14 +26,16 @@ interface FakeRun {
 function fakeEngine(exitDelayMs = 0) {
   const runs: FakeRun[] = [];
   const prompts: string[] = [];
+  const completionModels: (string | undefined)[] = [];
   const calls: string[] = [];
   const engine: Engine = {
     ready: async () => {
       calls.push('ready');
     },
-    complete: async (prompt) => {
+    complete: async (prompt, options) => {
       calls.push('complete');
       prompts.push(prompt);
+      completionModels.push(options?.model);
       return '"Redis keys"';
     },
     start(spec) {
@@ -73,7 +75,7 @@ function fakeEngine(exitDelayMs = 0) {
       };
     },
   };
-  return { engine, runs, prompts, calls };
+  return { engine, runs, prompts, completionModels, calls };
 }
 
 const until = async (condition: () => boolean, timeoutMs = 3_000) => {
@@ -90,6 +92,8 @@ interface SetupExtras {
   credentials?: Credential[];
   maxParallel?: number;
   exitDelayMs?: number;
+  // Changes what the daemon answers the runner, as a daemon that misbehaves would.
+  answer?: (url: string, response: Response) => Promise<Response>;
 }
 
 // Docker with memory free for one coding container: it uses most of what's free once it runs.
@@ -105,7 +109,7 @@ function memoryForOne() {
 }
 
 function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
-  const { diskGuard, memoryGate, credentials = [], maxParallel = 2, exitDelayMs } = extras;
+  const { diskGuard, memoryGate, credentials = [], maxParallel = 2, exitDelayMs, answer } = extras;
   const context = createTestApp();
   const conversation = seedConversation(context.store);
   // A fork with a fresh Brief, so no reminder for one is added to the turns these tests read.
@@ -119,13 +123,21 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
     'http://127.0.0.1:4999',
     testMachineToken,
     'runner-test',
-    async (url, init) =>
-      context.app.request(url, {
+    async (url, init) => {
+      const response = await context.app.request(url, {
         ...init,
         headers: { ...Object.fromEntries(new Headers(init.headers)), host: '127.0.0.1:4999' },
-      }),
+      });
+      return answer ? answer(url, response) : response;
+    },
   );
-  const { engine, runs: engineRuns, prompts, calls: engineCalls } = fakeEngine(exitDelayMs);
+  const {
+    engine,
+    runs: engineRuns,
+    prompts,
+    completionModels,
+    calls: engineCalls,
+  } = fakeEngine(exitDelayMs);
   const errors: unknown[] = [];
   const replaced: string[] = [];
   const makeRunner = () =>
@@ -157,6 +169,7 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
     engineRuns,
     engineCalls,
     prompts,
+    completionModels,
     errors,
     replaced,
     messages,
@@ -200,6 +213,86 @@ describe('the runner', () => {
     runs.expectRunner('runner-newer');
     await until(() => engineRuns[0]!.stopped);
     expect(replaced.length).toBeGreaterThan(0);
+    await runner.stop();
+  });
+
+  it("has a Brief written for a child of an older message before the child's first session", async () => {
+    const {
+      runner,
+      engine,
+      engineRuns,
+      store,
+      explorationId,
+      mainForkId,
+      answer,
+      prompts,
+      completionModels,
+    } = setup();
+    const complete = engine.complete;
+    engine.complete = async (prompt, options) => {
+      await complete(prompt, options);
+      return '<brief>\nWritten by the writer.\n</brief>';
+    };
+    // The parent went on past the answer the child branches from, and its Brief with it.
+    store.submit(explorationId, mainForkId, 'A later question');
+    store.deliverQueued(explorationId);
+    store.addRunnerAnswer(mainForkId, 'A later answer\n\n<brief>\nLater.\n</brief>');
+    const child = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, child.id, 'Back to the first answer');
+    runner.start();
+    await until(() => engineRuns[0]?.sent.length === 1);
+    expect(completionModels).toEqual(['sonnet']);
+    expect(prompts[0]).toContain("Write the fork's Brief as of the last message below");
+    expect(prompts[0]).not.toContain('A later question');
+    expect(engineRuns[0]!.spec.forkId).toBe(child.id);
+    expect(engineRuns[0]!.sent[0]).toContain(
+      '<parent-brief>\nWritten by the writer.\n</parent-brief>',
+    );
+    expect(engineRuns[0]!.sent[0]).not.toContain('role="assistant">\nA later answer');
+    await runner.stop();
+  });
+
+  it('fails the attempt rather than start a session the daemon still wants a Brief for', async () => {
+    const { runner, engineRuns, database, store, explorationId, mainForkId } = setup({}, false, {
+      // A daemon that asks for a Brief to be written on every context call.
+      answer: async (url, response) => {
+        if (!url.endsWith('/context')) return response;
+        const context = await response.json();
+        return Response.json({
+          ...context,
+          history: null,
+          writeBrief: { pointId: 'message_x', prompt: 'Write it.', model: 'sonnet' },
+        });
+      },
+    });
+    store.submit(explorationId, mainForkId, 'What about Redis?');
+    runner.start();
+    const failedAttempts = () =>
+      database.get<{ failed_attempts: number }>(
+        'SELECT failed_attempts FROM fork_runs WHERE fork_id = ?',
+        mainForkId,
+      )?.failed_attempts ?? 0;
+    await until(() => failedAttempts() >= 1);
+    expect(engineRuns).toEqual([]);
+    await runner.stop();
+  });
+
+  it('starts a child without a Brief when writing one failed', async () => {
+    const { runner, engine, engineRuns, store, explorationId, mainForkId, answer, errors } =
+      setup();
+    engine.complete = async () => {
+      throw new Error('The model is unreachable.');
+    };
+    store.submit(explorationId, mainForkId, 'A later question');
+    store.deliverQueued(explorationId);
+    store.addRunnerAnswer(mainForkId, 'A later answer\n\n<brief>\nLater.\n</brief>');
+    const child = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, child.id, 'Back to the first answer');
+    runner.start();
+    await until(() => engineRuns[0]?.sent.length === 1);
+    expect(engineRuns[0]!.sent[0]).not.toContain('<parent-brief>');
+    expect(engineRuns[0]!.sent[0]).toContain('Answer one with some text to quote');
+    expect(errors).toEqual([new Error('The model is unreachable.')]);
     await runner.stop();
   });
 

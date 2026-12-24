@@ -1,6 +1,6 @@
 // What the backend and its clients (the runner, the plugin's MCP server and hooks) send each other
 // over HTTP, beyond the chat's own records in types.ts.
-import type { ClaudeModel } from './models.js';
+import type { ClaudeModel, CompletionModel } from './models.js';
 import type { ForkNetwork } from './network.js';
 import type { ForkKind, ForkRun, NoteAuthor, Role } from './types.js';
 
@@ -40,8 +40,20 @@ export interface RunContext {
   // The fork's allowed hosts. The runner uses them for a coding fork only.
   network: ForkNetwork;
   systemPrompt: string;
-  // Put before the first messages of a new session; null when the session is resumed.
+  // Put before the first messages of a new session; null when the session is resumed, or while a
+  // Brief has to be written first.
   history: string | null;
+  // Set instead of a history when the new session starts from a Brief nobody has written yet: the
+  // runner gets it written with a completion, sends it with `writtenBrief`, then asks for the
+  // context again.
+  writeBrief?: BriefToWrite | null;
+}
+
+export interface BriefToWrite {
+  // The message the Brief is written as of.
+  pointId: string;
+  prompt: string;
+  model: CompletionModel;
 }
 
 // What a running engine gets next: new messages, or a stop the reader asked for.

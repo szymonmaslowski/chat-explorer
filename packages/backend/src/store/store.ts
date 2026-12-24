@@ -79,6 +79,7 @@ import {
 import { defaultGroupName, noteForkMessage, reorderedIds } from '@chat-explorer/shared/notes.js';
 import {
   briefAsk,
+  briefMaxLength,
   briefUnchangedMarker,
   takeBrief,
   type BriefUpdate,
@@ -852,6 +853,34 @@ export class ChatStore {
       messageId,
     );
     return this.forkBrief(forkId);
+  }
+
+  // A Brief the writer wrote for the fork, rather than its agent. Kept only while the fork's Brief is
+  // as it was when the writer started: its `updatedAt` then, or null for none. A Brief the agent
+  // wrote meanwhile is newer, and wins.
+  keepWrittenBrief(
+    forkId: string,
+    coversMessageId: string,
+    text: string,
+    briefSince: number | null,
+  ) {
+    const fork = this.requireForkRow(forkId);
+    if (text.trim() === '' || text.length > briefMaxLength) {
+      throw new StoreError(
+        'invalid',
+        `A Brief has some text, at most ${briefMaxLength} characters.`,
+      );
+    }
+    const kept = this.db.transaction(() => {
+      if ((this.forkBrief(fork.id)?.updatedAt ?? null) !== briefSince) return null;
+      return this.keepBrief(fork.id, coversMessageId, { kind: 'new', text });
+    });
+    if (!kept) {
+      console.warn(`Dropped the written Brief of fork ${fork.id}: its Brief changed meanwhile.`);
+      return null;
+    }
+    this.publish([[fork.exploration_id, { type: 'brief.updated', brief: kept }]]);
+    return kept;
   }
 
   forkMap(explorationId: string): ForkMapEntry[] {

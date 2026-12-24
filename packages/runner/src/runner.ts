@@ -269,6 +269,29 @@ class ForkWorker {
     this.cutOffNotice = lease.cutOff;
   }
 
+  // A new session that starts from a Brief nobody has written yet gets it written first, by a
+  // completion, and then the context again. A Brief that fails to be written is sent as null, and
+  // the daemon then makes the context without it, so this asks at most twice.
+  private async contextWithBrief(resume: boolean) {
+    const { client, engine } = this.options;
+    let context = await client.context(this.lease, resume);
+    for (let attempt = 0; context.writeBrief && attempt < 2; attempt += 1) {
+      const { pointId, prompt, model } = context.writeBrief;
+      let text: string | null = null;
+      try {
+        await engine.ready?.();
+        text = await engine.complete(prompt, { model });
+      } catch (error) {
+        this.options.onError?.(error);
+      }
+      await client.writtenBrief(this.lease, pointId, text);
+      context = await client.context(this.lease, resume);
+    }
+    // Its history would be empty: the session would start knowing nothing of the conversation.
+    if (context.writeBrief) throw new Error('The daemon kept asking for a Brief to be written.');
+    return context;
+  }
+
   async run() {
     const { client, engine } = this.options;
     try {
@@ -279,7 +302,7 @@ class ForkWorker {
           .catch((error: unknown) => this.onReportError(error));
       }, this.timings.heartbeatMs);
       const resume = this.lease.sessionId !== null;
-      const context = await client.context(this.lease, resume);
+      const context = await this.contextWithBrief(resume);
       this.history = context.history;
       this.coding = context.coding;
       this.model = context.model;

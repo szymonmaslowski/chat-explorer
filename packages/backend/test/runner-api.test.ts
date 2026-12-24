@@ -92,6 +92,78 @@ describe('runner API', () => {
     expect(context.history).not.toContain('Child question');
   });
 
+  describe('the Brief written for a new session', () => {
+    // A child of the first answer, whose parent's Brief covers a later message, so its first
+    // context asks for a Brief written as of the first answer.
+    async function childNeedingBrief() {
+      const context = setup();
+      const { runner, store, explorationId, mainForkId, answer } = context;
+      store.submit(explorationId, mainForkId, 'A later question');
+      store.deliverQueued(explorationId);
+      store.addRunnerAnswer(mainForkId, 'A later answer\n\n<brief>\nLater.\n</brief>');
+      const child = store.forkAtAnswer(answer.id);
+      store.submit(explorationId, child.id, 'Back to the first answer');
+      const { body } = await runner('claim', { runnerId: 'runner-a', waitMs: 1_000 });
+      const leaseId: string = body.lease.leaseId;
+      const contextOf = async () =>
+        (await runner(`forks/${child.id}/context`, { leaseId, resume: false })).body;
+      const post = (json: object) => runner(`forks/${child.id}/written-brief`, json);
+      return { ...context, child, leaseId, contextOf, post };
+    }
+
+    it('is taken from the lease holder only', async () => {
+      const { leaseId, contextOf, post, answer } = await childNeedingBrief();
+      expect((await contextOf()).writeBrief).toMatchObject({ pointId: answer.id });
+      const refused = await post({
+        leaseId: 'lease_other',
+        pointId: answer.id,
+        text: '<brief>\nX\n</brief>',
+      });
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      // Still being written: the holder's own Brief is taken.
+      await post({ leaseId, pointId: answer.id, text: '<brief>\nFrom the holder.\n</brief>' });
+      expect((await contextOf()).history).toContain(
+        '<parent-brief>\nFrom the holder.\n</parent-brief>',
+      );
+    });
+
+    it("ignores a Brief for a point that isn't the child's branch point", async () => {
+      const { runner, store, explorationId, mainForkId, leaseId, contextOf, post } =
+        await childNeedingBrief();
+      await contextOf();
+      // Another child, of the later answer, once the parent's Brief has moved on past it too.
+      const later = store.readFork(mainForkId).messages.at(-1)!;
+      store.submit(explorationId, mainForkId, 'A third question');
+      store.deliverQueued(explorationId);
+      store.addRunnerAnswer(mainForkId, 'A third answer\n\n<brief>\nThird.\n</brief>');
+      const other = store.forkAtAnswer(later.id);
+      store.submit(explorationId, other.id, 'Back to the later answer');
+      const claimed = await runner('claim', { runnerId: 'runner-b', waitMs: 1_000 });
+      const otherLease: string = claimed.body.lease.leaseId;
+      const otherContext = async () =>
+        (await runner(`forks/${other.id}/context`, { leaseId: otherLease, resume: false })).body;
+      expect((await otherContext()).writeBrief).toMatchObject({ pointId: later.id });
+
+      // The first child posts for the other child's point: ignored, and that write goes on.
+      await post({ leaseId, pointId: later.id, text: '<brief>\nWrong child.\n</brief>' });
+      await runner(`forks/${other.id}/written-brief`, {
+        leaseId: otherLease,
+        pointId: later.id,
+        text: '<brief>\nRight child.\n</brief>',
+      });
+      const { history } = await otherContext();
+      expect(history).toContain('Right child.');
+      expect(history).not.toContain('Wrong child.');
+    });
+
+    it('stores nothing, and pauses nothing, for a point with no write in progress', async () => {
+      const { leaseId, contextOf, post, answer } = await childNeedingBrief();
+      const sent = await post({ leaseId, pointId: answer.id, text: '<brief>\nUnasked.\n</brief>' });
+      expect(sent.status).toBe(200);
+      expect((await contextOf()).writeBrief).toMatchObject({ pointId: answer.id });
+    });
+  });
+
   it('keeps the Brief of a final "[no reply]" with the answer posted earlier in the turn', async () => {
     const { runner, store, explorationId, mainForkId } = setup();
     store.submit(explorationId, mainForkId, 'Quick and long');
