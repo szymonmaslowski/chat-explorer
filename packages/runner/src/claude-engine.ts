@@ -140,9 +140,14 @@ function shownHosts(network: HostPolicy) {
   return list.length > 0 ? list.join(', ') : 'none';
 }
 
+// Without a signing key git has no identity, and a commit made with one of its own can't be
+// verified, so the fork asks for the key rather than inventing an identity.
+const noSigningKey = ` This fork has no signing key, so git has no identity and can't sign. Before your first commit, ask the user to tick "Commit signing" under Credentials in this fork's settings and restart its container. Don't set user.name, user.email or a committer yourself, and don't commit with --no-gpg-sign: main accepts only verified commits.`;
+
 function credentialsPrompt(spec: EngineRunSpec) {
+  const signs = spec.credentials.some((credential) => credential.type === 'signing');
   if (spec.credentials.length === 0) {
-    return `No credentials were given to this fork, so only public repositories can be cloned. SSH still goes through the proxy: git uses ${credentialsMount}/ssh_config by itself, and plain ssh needs -F ${credentialsMount}/ssh_config.`;
+    return `No credentials were given to this fork, so only public repositories can be cloned. SSH still goes through the proxy: git uses ${credentialsMount}/ssh_config by itself, and plain ssh needs -F ${credentialsMount}/ssh_config.${noSigningKey}`;
   }
   const listed = spec.credentials.map((credential) => {
     if (credential.type === 'signing') {
@@ -162,7 +167,7 @@ function credentialsPrompt(spec: EngineRunSpec) {
     : '';
   return `The user gave this fork these credentials:
 ${listed.join('\n')}
-git uses them by itself: tokens over HTTPS through a credential helper, SSH keys through ${credentialsMount}/ssh_config, with host keys checked against ${credentialsMount}/known_hosts. Plain ssh needs -F ${credentialsMount}/ssh_config.${githubApp} Never print, copy or send a credential anywhere, and never turn off host key checking.`;
+git uses them by itself: tokens over HTTPS through a credential helper, SSH keys through ${credentialsMount}/ssh_config, with host keys checked against ${credentialsMount}/known_hosts. Plain ssh needs -F ${credentialsMount}/ssh_config.${githubApp}${signs ? '' : noSigningKey} Never print, copy or send a credential anywhere, and never turn off host key checking.`;
 }
 
 const codingPrompt = (workspace: string, spec: EngineRunSpec) => `
