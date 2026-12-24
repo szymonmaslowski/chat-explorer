@@ -11,7 +11,7 @@ Every change reaches `main` through a pull request. A fork writes the change and
 
 ### Signed commits
 
-`main` accepts only commits with a signature GitHub verifies. That covers every commit a PR brings in, not only the merge commit GitHub makes: before merging, GitHub checks each commit from the PR's branch. One unsigned commit blocks the PR until it is re-signed.
+`main` accepts only commits with a signature GitHub verifies. That covers every commit a PR brings in, not only the merge commit GitHub makes: before merging, GitHub checks each commit from the PR's branch. One unverified commit blocks the PR until it is recreated: one with no signature, and also one signed with `noreply@anthropic.com` as its committer, which GitHub shows as `unknown_key`.
 
 GitHub verifies an SSH signature against the commit's **committer**: the key must be a signing key on the account whose verified email is the committer's. So:
 
@@ -21,7 +21,7 @@ GitHub verifies an SSH signature against the commit's **committer**: the key mus
 
 Where the key comes from:
 
-- **A coding fork:** the runner's signing credential ([runner-github-credential.md](runner-github-credential.md#2-make-a-signing-key-optional)). Every coding fork that pushes needs it ticked under Credentials. Without it, git doesn't sign, and the PR can't merge.
+- **A coding fork:** the runner's signing credential ([runner-github-credential.md](runner-github-credential.md#2-make-a-signing-key-optional)). Every coding fork that pushes needs it ticked under Credentials. Without it, git has no identity and doesn't sign. The fork then asks the owner for the key instead of setting `user.name` and `user.email` itself.
 - **The owner's terminal session:** the same key, from `~/.chat-explorer/runner/secrets/signing-key`, for this repository only:
 
   ```sh
@@ -32,7 +32,9 @@ Where the key comes from:
 
   With the owner's name and email as the committer, and `--author` as above.
 
-To check a pushed commit: `gh api repos/<owner>/<repo>/commits/<sha> --jq .commit.verification` shows `"verified": true`. To re-sign a branch's unsigned commits, recreate them on the same parent with the same trees and authors, then force-push with `--force-with-lease`.
+To check a pushed commit: `gh api repos/<owner>/<repo>/commits/<sha> --jq .commit.verification` shows `"verified": true`. Check each commit of a branch, not only whether it has a signature.
+
+To fix a branch's unverified commits, recreate each one on the same parent with the same tree and the same author (Claude), with the owner as committer and signed, then force-push with `--force-with-lease`. In a fork with the signing key, `git commit --amend --no-edit` does that for one commit, since the committer comes from the key's config.
 
 ## 2. Open the pull request
 
