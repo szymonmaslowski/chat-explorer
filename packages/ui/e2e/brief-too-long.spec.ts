@@ -1,10 +1,12 @@
 import { expect } from '@playwright/test';
 import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './helpers';
 
-test('folds a Brief over the limit below the answer, not as part of it', async ({
+test('folds a Brief over the limit below the answer, not as part of it, nor of its copy', async ({
   page,
+  context,
   request,
 }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const { explorationId } = await (
     await request.post('/api/explorations', { data: { message: 'Explain caching' } })
   ).json();
@@ -27,4 +29,11 @@ test('folds a Brief over the limit below the answer, not as part of it', async (
   await expect(folded.locator('.brief-too-long-text')).toBeHidden();
   await folded.locator('summary').click();
   await expect(folded.locator('.brief-too-long-text')).toContainText('Goal: explain caching.');
+
+  // Copying the answer copies the answer alone.
+  await answer.getByRole('button', { name: 'Copy the answer' }).click();
+  await expect(answer.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe('Caching keeps a copy nearby.');
 });
