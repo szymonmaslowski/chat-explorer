@@ -44,15 +44,20 @@ export const router = createRouter({
   async scrollBehavior(to, from, savedPosition) {
     const previousEntry = currentEntry;
     currentEntry = historyEntry();
+    // Back, Forward, or a reload: the router passes a saved place only for those, but after a
+    // reload it has none for an entry ahead, so the step is also known from the history.
+    const returning = steppedThroughHistory || savedPosition !== null;
+    steppedThroughHistory = false;
     // A new entry drops the ones it was ahead of: Forward can no longer reach them.
-    if (!savedPosition && currentEntry > previousEntry) forgetScrollTopsFrom(currentEntry);
+    if (!returning && currentEntry > previousEntry) forgetScrollTopsFrom(currentEntry);
     // While the page waits for content, the reader may already have gone elsewhere.
     const isStale = () => router.currentRoute.value.fullPath !== to.fullPath;
-    // Back and forward: the router passes the window's place, and the page's own is kept here.
-    if (savedPosition) {
+    // The page's own place is kept here; the router has only the window's.
+    const savedTop = returning ? (savedScrollTop(currentEntry) ?? savedPosition?.top) : undefined;
+    if (savedTop !== undefined) {
       await whenActiveExplorationLoaded();
       if (showsThread(to)) await whenWindowReady();
-      if (!isStale()) scrollPageTo({ top: savedScrollTop(currentEntry) ?? savedPosition.top });
+      if (!isStale()) scrollPageTo({ top: savedTop });
       return;
     }
     // Views scroll to `#m-`, `#c-` and `#n-` targets themselves once the content has rendered.
@@ -108,6 +113,10 @@ function savedScrollTop(entry: number) {
 const historyEntry = (): number =>
   typeof window.history.state?.position === 'number' ? window.history.state.position : -1;
 let currentEntry = historyEntry();
+// The router's history reports only Back and Forward, the steps the browser makes, and does so
+// before the navigation's scroll.
+let steppedThroughHistory = false;
+router.options.history.listen(() => (steppedThroughHistory = true));
 router.beforeEach(() => saveScrollTop(currentEntry));
 // A reload or a page outside the app runs no navigation guard.
 window.addEventListener('pagehide', () => saveScrollTop(currentEntry));

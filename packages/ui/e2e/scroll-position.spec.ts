@@ -133,6 +133,28 @@ for (const viewport of [
       expect(Math.max(...(await storedEntries()))).toBeLessThanOrEqual(forkEntry);
     });
 
+    test('going forward after a reload finds the place of the newest page', async ({
+      page,
+      request,
+    }) => {
+      const { explorationId } = await longChat(request, 20);
+      await page.goto(`/e/${explorationId}/map`);
+      await page.locator('.board-card .card-link').first().click();
+      await expect(page.getByText('Answer 20.')).toBeAttached();
+      await page.locator('.conversation').hover();
+      await page.mouse.wheel(0, -1);
+      await scrollPageTo(page, 700);
+      await expect.poll(() => pageScrollTop(page)).toBe(700);
+
+      // The fork is the newest page: after a reload, the router has no place for it.
+      await page.goBack();
+      await expect(page).toHaveURL(/\/map/);
+      await page.reload();
+      await page.goForward();
+      await expect(page.getByText('Answer 20.')).toBeAttached();
+      await expect.poll(async () => Math.abs((await pageScrollTop(page)) - 700)).toBeLessThan(2);
+    });
+
     test('going back from a fork that is still settling keeps the board where it was', async ({
       page,
       request,
