@@ -2,10 +2,10 @@
 import type { ForkBrief } from '@shared/brief';
 import { renderMarkdown } from '@shared/markdown';
 import type { Fork, MessageHead } from '@shared/types';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, ApiError } from '../api';
-import { formatDateTime } from '../lib/date-time';
+import { formatDateTime, formatTimeAgo } from '../lib/date-time';
 import { notOffline, offline } from '../lib/online';
 import { plural } from '../lib/plural';
 import { armChip, chipAt } from '../lib/reference-click';
@@ -84,6 +84,28 @@ const saveBriefInstructions = (text: string) =>
     text,
   });
 
+// When the text was written, apart from when a reply last confirmed it unchanged: how long ago, and
+// how many messages came after the one it was written with.
+const now = ref(Date.now());
+const clock = setInterval(() => (now.value = Date.now()), 60_000);
+onBeforeUnmount(() => clearInterval(clock));
+const written = computed(() => {
+  if (!props.brief) return null;
+  const id = props.brief.writtenMessageId;
+  const index = id ? props.path.findIndex((message) => message.id === id) : -1;
+  return {
+    at: formatDateTime(props.brief.writtenAt),
+    ago: formatTimeAgo(props.brief.writtenAt, now.value),
+    link: index === -1 ? null : { path: route.path, query: { view: 'thread' }, hash: `#m-${id}` },
+    since: index === -1 ? null : props.path.length - index - 1,
+  };
+});
+const confirmedLater = computed(() =>
+  props.brief && props.brief.updatedAt !== props.brief.writtenAt
+    ? formatDateTime(props.brief.updatedAt)
+    : null,
+);
+
 const asking = ref(false);
 const asked = ref(false);
 const askError = ref<string | null>(null);
@@ -117,6 +139,18 @@ async function askForBrief() {
     <!-- eslint-disable-next-line vue/no-v-html -->
     <div v-if="brief" class="brief-text" @click="onClick" v-html="html" />
     <p v-else class="muted">No brief yet.</p>
+    <div v-if="written" class="written">
+      <p>
+        Written
+        <RouterLink v-if="written.link" :to="written.link">{{ written.at }}</RouterLink>
+        <template v-else>{{ written.at }}</template>
+        · {{ written.ago }}
+        <template v-if="written.since !== null">
+          · {{ plural(written.since, 'message') }} since</template
+        >
+      </p>
+      <p v-if="confirmedLater" class="confirmed">Last confirmed unchanged {{ confirmedLater }}</p>
+    </div>
 
     <div v-if="outOfDate" class="out-of-date" role="status">
       <p v-if="brief && covered && coveredLink">
@@ -193,6 +227,21 @@ async function askForBrief() {
 .coding :deep(.media-icon) {
   width: 0.9rem;
   height: 0.9rem;
+}
+
+.written {
+  margin-top: 0.75rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.written p {
+  margin: 0;
+}
+
+.written .confirmed {
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
 }
 
 .out-of-date {

@@ -837,9 +837,9 @@ export class ChatStore {
     if (brief) this.publish([[explorationId, { type: 'brief.updated', brief }]]);
   }
 
-  // One Brief per fork: each new one replaces the last and covers the fork up to its reply. A reply
-  // that says the Brief still holds moves only that cover, and does nothing for a fork with no Brief,
-  // so the reminder still asks for one.
+  // One Brief per fork: each new one replaces the last and covers the fork up to its reply, which is
+  // also when and with what it was written. A reply that says the Brief still holds moves only that
+  // cover, and does nothing for a fork with no Brief, so the reminder still asks for one.
   private keepBrief(forkId: string, messageId: string, update: BriefUpdate) {
     if (update.kind === 'unchanged') {
       this.db.run(
@@ -850,15 +850,22 @@ export class ChatStore {
       );
       return this.forkBrief(forkId);
     }
+    const now = this.now();
     this.db.run(
-      `INSERT INTO fork_briefs (fork_id, text, updated_at, covers_message_id) VALUES (?, ?, ?, ?)
+      `INSERT INTO fork_briefs
+         (fork_id, text, updated_at, covers_message_id, written_at, written_message_id)
+       VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (fork_id) DO UPDATE SET
          text = excluded.text,
          updated_at = excluded.updated_at,
-         covers_message_id = excluded.covers_message_id`,
+         covers_message_id = excluded.covers_message_id,
+         written_at = excluded.written_at,
+         written_message_id = excluded.written_message_id`,
       forkId,
       update.text,
-      this.now(),
+      now,
+      messageId,
+      now,
       messageId,
     );
     return this.forkBrief(forkId);
