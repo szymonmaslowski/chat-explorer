@@ -306,3 +306,54 @@ test('shows the Brief as markdown, with chips that open what they name', async (
   await chip.click();
   await expect(page).toHaveURL(`/e/${explorationId}/f/${child}`);
 });
+
+test('says when the Brief was written, apart from when it was last confirmed', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Explain caching' } })
+  ).json();
+  const runner = fakeRunner(request);
+  const { lease } = await runner.call('claim', {
+    runnerId: 'e2e-runner',
+    explorationId,
+    waitMs: 5_000,
+  });
+  const fork = `forks/${lease.forkId}`;
+  const leaseId = lease.leaseId;
+  await runner.call(`${fork}/session`, { leaseId, sessionId: 'e2e-written-session' });
+  const turn = async (answer: string) => {
+    const { messages } = await runner.call(`${fork}/input`, { leaseId });
+    const seenUpTo = messages.at(-1).id;
+    await runner.call(`${fork}/turn/start`, { leaseId });
+    await runner.call(`${fork}/answer`, { leaseId, content: answer, seenUpTo });
+    await runner.call(`${fork}/turn/finish`, {
+      leaseId,
+      upToMessageId: seenUpTo,
+      askedBrief: true,
+    });
+  };
+  const ask = (text: string) =>
+    request.post(`/api/explorations/${explorationId}/submit`, {
+      data: { forkId: lease.forkId, globalMessage: text },
+    });
+  await turn('A copy kept nearby.\n\n<brief>\nExplains caching.\n</brief>');
+  await page.goto(`/e/${explorationId}?view=brief`);
+  const written = page.getByRole('region', { name: 'Brief' }).locator('.written');
+  await expect(written).toHaveText(/^\s*Written .+ · just now\s+· 0 messages since\s*$/);
+  await expect(written.locator('.confirmed')).toHaveCount(0);
+
+  // Two more turns that only confirm it: the written time and message stay.
+  await ask('And Redis?');
+  await turn('Redis is one.\n\n<brief-unchanged/>');
+  await ask('And a CDN?');
+  await turn('A CDN is another.\n\n<brief-unchanged/>');
+  await expect(written).toContainText('4 messages since');
+  await expect(written.locator('.confirmed')).toContainText('Last confirmed unchanged');
+
+  // The written time links to the answer that wrote it, in the thread.
+  await written.getByRole('link').click();
+  await expect(page).toHaveURL(/[?&]view=thread.*#m-/);
+  await expect(page.getByText('A copy kept nearby.')).toBeInViewport();
+});
