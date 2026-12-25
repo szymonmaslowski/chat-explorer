@@ -156,7 +156,14 @@ export class RequestStore {
     // fork's conversation keeps its own items, and this one waits on a card of its own.
     const promiser = this.waitingPromiser(fork.explorationId, targetOf(action));
     this.validate(fork.explorationId, forkId, action, promiser);
-    if (!promiser && this.isAutonomous(fork, action)) {
+    // A fork with no answer to start after, while no turn is running to write one, waits on a card:
+    // the Autonomous setting can't start it.
+    const asking = { fork_id: fork.id, after_message_id: fork.tipMessageId };
+    if (
+      !promiser &&
+      this.isAutonomous(fork, action) &&
+      !this.noAnswerToStartAfter(asking, action)
+    ) {
       return this.runAutonomously(fork, requestedBy, action);
     }
     const item: RequestItem = {
@@ -283,6 +290,23 @@ export class RequestStore {
     );
   }
 
+  // A new fork under the asking fork, at the answer of the turn that asked, when the asking fork
+  // has no answer at all and no turn is running to write one, as after a first turn that ended
+  // without answering: the only message to start after would be the user's unanswered question,
+  // which belongs to the asking fork. While the turn runs, the card waits for it instead.
+  private noAnswerToStartAfter(
+    row: Pick<ActionRequestRow, 'fork_id' | 'after_message_id'>,
+    action: RequestAction,
+  ) {
+    return (
+      action.kind === 'fork' &&
+      (action.parentForkId ?? row.fork_id) === row.fork_id &&
+      !action.baseMessageId &&
+      this.chats.turnAnswer(row.fork_id, row.after_message_id) === null &&
+      !this.turnRunning(row)
+    );
+  }
+
   // A new fork under the asking fork, at the answer of the turn that asked, while that turn is
   // still running: starting it now would miss its answer, or the rest of it.
   private waitsForTurn(row: ActionRequestRow, actions: RequestAction[]) {
@@ -298,7 +322,7 @@ export class RequestStore {
   // The turn that asked hasn't ended: the run still holds the asking fork, and hasn't marked the
   // question that turn answers as handled. An answer posted in parts doesn't end it: the turn's
   // finish does, which moves the run's input cursor, or a stop, a failure or a cut-off.
-  private turnRunning(row: ActionRequestRow) {
+  private turnRunning(row: Pick<ActionRequestRow, 'fork_id' | 'after_message_id'>) {
     const run = this.db.get<{ cursor: number | null }>(
       `SELECT (SELECT rowid FROM messages WHERE id = fork_runs.input_cursor) AS cursor
        FROM fork_runs
@@ -533,6 +557,12 @@ export class RequestStore {
     if (!planned.some((entry) => entry.selected)) {
       throw new StoreError('invalid', 'Tick at least one item to approve, or reject the request.');
     }
+    if (planned.some((entry) => entry.selected && this.noAnswerToStartAfter(row, entry.final))) {
+      throw new StoreError(
+        'invalid',
+        "Claude hasn't answered in this fork yet, so the new fork has no answer to start after. Approve it once the answer is there, or pick a message to start after.",
+      );
+    }
     // An item on a fork or group another waiting card creates has to wait for that card.
     for (const entry of planned) {
       if (!entry.selected) continue;
@@ -687,6 +717,13 @@ export class RequestStore {
       case 'fork': {
         this.checkCeilings(action);
         const parentForkId = action.parentForkId ?? row.fork_id;
+        // Reached by a card held for a turn that then ended without any answer.
+        if (this.noAnswerToStartAfter(row, action)) {
+          throw new StoreError(
+            'invalid',
+            "Claude's turn ended without an answer, so the fork wasn't started. Ask for it again.",
+          );
+        }
         const fork = chats.startFork({
           forkId: action.forkId,
           parentForkId,
