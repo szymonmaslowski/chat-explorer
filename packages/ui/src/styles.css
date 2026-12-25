@@ -476,32 +476,95 @@ a.ref-chip:hover {
   white-space: nowrap;
 }
 
-/* A chip that was clicked: the button that opens it is shown, and the chip stands out. */
+/* A chip that was touched shows two buttons at its right end, inside its border, as part of the
+   chip: open what it names, and copy its id. The chip stands out, and grows to the height of a
+   thumb. Its label gives the room: the title is cut sooner, and the chip is never wider than its
+   line, so neither is the page. */
 .ref-chip.ref-armed {
+  border-color: var(--accent);
+  align-items: center;
+  /* Room for the buttons and a few characters of the id, even in a narrow spot such as a nested
+     list: the chip then runs past its line before the buttons are cut off. */
+  min-width: min(9rem, 100vw - 3rem);
+  /* Moved left, over the indent, when its minimum width would run past the screen. */
+  left: calc(-1 * var(--ref-shift, 0px));
+}
+
+/* The title gives way first, then the id: the buttons never do. */
+.ref-chip.ref-armed .ref-title {
+  flex-shrink: 1000;
+}
+
+.ref-chip.ref-armed .ref-id {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ref-chip .ref-actions {
+  display: none;
+}
+
+.ref-chip.ref-armed .ref-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin: -1px 0 -1px 0.2em;
+  padding-left: 0.25rem;
+  border-left: 1px solid var(--border);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* A link with words is a box of its own while it is armed, so its border encloses the buttons and
+   every line of its words. */
+.ref-chip.ref-worded.ref-armed {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  padding-bottom: 0.2rem;
+  border-radius: 1.4rem;
+  vertical-align: middle;
+}
+
+/* The button is a thumb tall and wide; what shows of it is the round mark inside. */
+.ref-action {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ref-action::before {
+  content: '';
+  position: absolute;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.ref-action.failed {
+  color: var(--danger);
+}
+
+.ref-action:active::before {
+  background: var(--accent-soft);
   border-color: var(--accent);
 }
 
-/* The button of an armed chip floats right under it, over the page, so it adds nothing to the
-   box that holds the chip. */
-.ref-go {
-  position: absolute;
-  z-index: 6;
-  display: inline-grid;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  padding: 0;
-  box-shadow: var(--shadow);
-}
-
-@media (pointer: coarse) {
-  .ref-go {
-    width: 2.75rem;
-    height: 2.75rem;
-  }
-}
-
-.ref-go svg {
+.ref-action svg {
+  position: relative;
   width: 1rem;
   height: 1rem;
   fill: none;

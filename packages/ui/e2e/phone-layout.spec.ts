@@ -1,7 +1,15 @@
 import { deflateSync } from 'node:zlib';
-import { expect, type Locator } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { Snapshot } from '@shared/types';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, shimId, test } from './helpers';
+import { fakeRunner, newChat } from './coordinator-helpers';
+import {
+  answeredChat,
+  attachFakeSession,
+  deliverAndAnswer,
+  detachFakeSession,
+  shimId,
+  test,
+} from './helpers';
 
 test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
 
@@ -672,3 +680,291 @@ for (const width of [360, 390]) {
     await expect(page.getByText('Paragraph 60.')).toBeInViewport();
   });
 }
+
+// A fork with a title far too long for a phone, so a chip for it is always cut.
+const chipTitle = 'Phone: a fork whose title is much too long to fit in a chip beside two buttons';
+
+// A touch on a chip shows two thumb-sized buttons, open and copy ID, at the chip's right end inside
+// its border. The title gives them the room, and neither the chip nor the page gets wider than the
+// screen.
+async function expectButtonsInsideChip(page: Page, chip: Locator, forkId: string, plain = true) {
+  const title = chip.locator('.ref-title');
+  const titleBefore = plain ? (await title.boundingBox())!.width : 0;
+  await chip.locator('.ref-id').tap();
+  const actions = chip.locator('.ref-actions');
+  await expect(actions).toBeVisible();
+  const buttons = actions.getByRole('button');
+  await expect(buttons).toHaveCount(2);
+  await expect(buttons.nth(0)).toHaveAccessibleName(new RegExp(`^Open ${forkId}`));
+  await expect(buttons.nth(1)).toHaveAccessibleName(`Copy ID ${forkId}`);
+
+  // Inside the chip's box, in its right end.
+  const [chipBox, actionsBox] = [(await chip.boundingBox())!, (await actions.boundingBox())!];
+  expect(actionsBox.x).toBeGreaterThanOrEqual(chipBox.x);
+  expect(actionsBox.x + actionsBox.width).toBeLessThanOrEqual(chipBox.x + chipBox.width + 1);
+  if (plain) {
+    expect(chipBox.x + chipBox.width - (actionsBox.x + actionsBox.width)).toBeLessThan(12);
+    // The title was cut sooner, to leave them room.
+    expect((await title.boundingBox())!.width).toBeLessThan(titleBefore - 40);
+    expect(await title.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  }
+  // The round marks stay whole inside a rounded border: the box leaves room below them.
+  if (!plain) {
+    expect(chipBox.y + chipBox.height - (actionsBox.y + actionsBox.height)).toBeGreaterThanOrEqual(
+      3,
+    );
+  }
+  // A thumb tall and wide, side by side, open first.
+  const [openBox, copyBox] = [
+    (await buttons.nth(0).boundingBox())!,
+    (await buttons.nth(1).boundingBox())!,
+  ];
+  for (const box of [openBox, copyBox]) {
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(40);
+  }
+  expect(copyBox.x).toBeGreaterThanOrEqual(openBox.x + openBox.width - 1);
+  // The page keeps the screen's width.
+  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(360);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  return buttons;
+}
+
+test('an armed chip holds its open and copy buttons inside its border, in answers and messages', async ({
+  page,
+  context,
+  request,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Name the fork' } })
+  ).json();
+  const snapshot = (await (
+    await request.get(`/api/explorations/${explorationId}`)
+  ).json()) as Snapshot;
+  const forkId = snapshot.forks[0]!.id;
+  await attachFakeSession(request, explorationId);
+  await request.patch(`/api/internal/forks/${forkId}`, { data: { shimId, summary: chipTitle } });
+  const feedback = await (
+    await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
+      data: { shimId, waitMs: 1_000 },
+    })
+  ).json();
+  const [{ forkId: answeringForkId, userMessages }] = feedback.forks;
+  const firstMessageId: string = userMessages[0].id;
+  await request.post(`/api/internal/forks/${answeringForkId}/messages`, {
+    data: {
+      shimId,
+      inReplyTo: firstMessageId,
+      content: `Started ${forkId} for you, and it goes on.\n\n- an item that names ${forkId}\n\n[the plan](/e/${explorationId}/f/${forkId}#m-${firstMessageId}) is above.`,
+    },
+  });
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId: answeringForkId, globalMessage: `See ${forkId} please.` },
+  });
+  await deliverAndAnswer(request, explorationId, 'Seen.');
+  await detachFakeSession(request);
+
+  await page.goto(`/e/${explorationId}`);
+  // The user's messages open folded.
+  await page
+    .locator('.message.user')
+    .last()
+    .getByRole('button', { name: 'Show the message' })
+    .click();
+  const chips = page.locator('.message a.ref-chip');
+  // The answer's paragraph and list item, the link with words, and the user's own message.
+  await expect(chips).toHaveCount(4);
+
+  const buttons = await expectButtonsInsideChip(page, chips.nth(0), forkId);
+  // A second touch on the chip lets go of them.
+  await chips.nth(0).locator('.ref-id').tap();
+  await expect(chips.nth(0).locator('.ref-actions')).toHaveCount(0);
+
+  // The copy button copies the id, and shows it was done.
+  await chips.nth(0).locator('.ref-id').tap();
+  await buttons.nth(1).tap();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(forkId);
+  await expect(buttons.nth(1)).toHaveAccessibleName('Copied');
+  await expect(chips.nth(0).locator('.ref-actions')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(chips.nth(0).locator('.ref-actions')).toHaveCount(0);
+
+  await expectButtonsInsideChip(page, chips.nth(1), forkId);
+  await expectButtonsInsideChip(page, chips.nth(3), forkId);
+  // The link with words wraps in its paragraph; its buttons end its last line, inside its border.
+  await expectButtonsInsideChip(page, chips.nth(2), forkId, false);
+  // The open button goes there.
+  await chips.nth(2).getByRole('button', { name: /^Open/ }).tap();
+  await expect(page).toHaveURL(`/e/${explorationId}#m-${firstMessageId}`);
+});
+
+test('an armed chip holds its buttons inside its border on a request card and in the Brief', async ({
+  page,
+  request,
+}) => {
+  // A request card: "Branches from" names the fork that asks, whose title is long.
+  const { explorationId, mainForkId } = await newChat(request, 'Plan the work');
+  await attachFakeSession(request, explorationId);
+  await request.patch(`/api/internal/forks/${mainForkId}`, {
+    data: { shimId, summary: chipTitle },
+  });
+  await detachFakeSession(request);
+  await request.patch(`/api/forks/${mainForkId}/coordination`, { data: { coordination: true } });
+  const runner = fakeRunner(request);
+  const { lease } = await runner.call('claim', {
+    runnerId: 'e2e-runner',
+    explorationId,
+    waitMs: 5_000,
+  });
+  await runner.call(`forks/${mainForkId}/input`, { leaseId: lease.leaseId });
+  await runner.tool(lease.toolsToken, 'request_fork', { title: 'Research', brief: 'Look it up.' });
+
+  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  const card = page.locator('.request-card.waiting');
+  const branchChip = card.locator('.branch-point a.ref-chip');
+  await expect(branchChip).toHaveCount(1);
+  await expectButtonsInsideChip(page, branchChip, mainForkId);
+  const [cardBox, chipBox] = [(await card.boundingBox())!, (await branchChip.boundingBox())!];
+  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
+
+  // The Brief names a side fork with a long title.
+  const briefChat = await answeredChat(request);
+  const snapshot = (await (await request.get(`/api/explorations/${briefChat}`)).json()) as Snapshot;
+  const answer = snapshot.messages.find((message) => message.role === 'assistant')!;
+  const child = (await (await request.post(`/api/messages/${answer.id}/fork`, { data: {} })).json())
+    .id as string;
+  await request.post(`/api/explorations/${briefChat}/submit`, {
+    data: { forkId: answer.forkId, globalMessage: 'Sum it up' },
+  });
+  await attachFakeSession(request, briefChat);
+  await request.patch(`/api/internal/forks/${child}`, { data: { shimId, summary: chipTitle } });
+  await deliverAndAnswer(
+    request,
+    briefChat,
+    `Done.\n\n<brief>\nThe side question lives in ${child}.\n</brief>`,
+  );
+  await detachFakeSession(request);
+  await page.goto(`/e/${briefChat}?view=brief`);
+  const briefChip = page.getByRole('region', { name: 'Brief' }).locator('a.ref-chip');
+  await expect(briefChip).toHaveCount(1);
+  await expectButtonsInsideChip(page, briefChip, child);
+});
+
+test('an armed chip keeps its buttons in a narrow spot, is no link while armed, and tells a failed copy', async ({
+  page,
+  context,
+  request,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Name the fork' } })
+  ).json();
+  const snapshot = (await (
+    await request.get(`/api/explorations/${explorationId}`)
+  ).json()) as Snapshot;
+  const forkId = snapshot.forks[0]!.id;
+  await attachFakeSession(request, explorationId);
+  await request.patch(`/api/internal/forks/${forkId}`, { data: { shimId, summary: chipTitle } });
+  // A list in a list in a list, then a quoted list: the chip's line is narrow.
+  await deliverAndAnswer(
+    request,
+    explorationId,
+    `- a\n  - b\n    - c\n      > - d\n      > - e ${forkId}`,
+  );
+  await detachFakeSession(request);
+
+  await page.goto(`/e/${explorationId}`);
+  const chip = page.locator('.message a.ref-chip');
+  await expect(chip).toHaveCount(1);
+  const [lineBox] = [
+    await chip.evaluate((element) => element.parentElement!.getBoundingClientRect().width),
+  ];
+  expect(lineBox).toBeLessThan(200);
+
+  await chip.locator('.ref-id').tap();
+  const actions = chip.locator('.ref-actions');
+  await expect(actions.getByRole('button')).toHaveCount(2);
+  // Both buttons are whole, inside the chip, and the chip and the page stay on the screen.
+  const chipBox = (await chip.boundingBox())!;
+  for (const name of [/^Open/, /^Copy ID/]) {
+    const box = (await actions.getByRole('button', { name }).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(chipBox.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(chipBox.x + chipBox.width + 1);
+    expect(box.width).toBeGreaterThanOrEqual(40);
+  }
+  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(360);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  // While armed, the chip is a labelled group, not a link around buttons.
+  await expect(chip).not.toHaveAttribute('href');
+  await expect(chip).toHaveAttribute('role', 'group');
+  await page.keyboard.press('Escape');
+  await expect(chip).toHaveAttribute('href', /^\/e\//);
+  await expect(chip).not.toHaveAttribute('role');
+
+  // A copy that fails says so, and one the older way still works.
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error('denied'));
+    document.execCommand = () => false;
+  });
+  await chip.locator('.ref-id').tap();
+  const copy = chip.locator('.ref-copy');
+  await copy.tap();
+  await expect(chip.getByRole('button', { name: `Could not copy ${forkId}` })).toBeVisible();
+  await expect(copy).toHaveClass(/failed/);
+  await expect(chip.getByRole('button', { name: `Copy ID ${forkId}` })).toBeVisible();
+  await page.evaluate(() => {
+    document.execCommand = () => true;
+  });
+  await copy.tap();
+  await expect(chip.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect(copy).not.toHaveClass(/failed/);
+  // The older way selects a hidden field, which takes the focus: the button gets it back.
+  await copy.focus();
+  await page.keyboard.press('Enter');
+  await expect(chip.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect(copy).toBeFocused();
+});
+
+test('an armed chip deep in nested lists stays on a 320 px screen, with its buttons', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Name the fork' } })
+  ).json();
+  const snapshot = (await (
+    await request.get(`/api/explorations/${explorationId}`)
+  ).json()) as Snapshot;
+  const forkId = snapshot.forks[0]!.id;
+  await attachFakeSession(request, explorationId);
+  await request.patch(`/api/internal/forks/${forkId}`, { data: { shimId, summary: chipTitle } });
+  await deliverAndAnswer(
+    request,
+    explorationId,
+    `- a\n  - b\n    - c\n      > - d\n      > - e ${forkId}`,
+  );
+  await detachFakeSession(request);
+
+  await page.goto(`/e/${explorationId}`);
+  const chip = page.locator('.message a.ref-chip');
+  await chip.locator('.ref-id').tap();
+  const actions = chip.locator('.ref-actions');
+  await expect(actions.getByRole('button')).toHaveCount(2);
+  // Both buttons are on the screen, whatever the indent, and the chip holds them.
+  const chipBox = (await chip.boundingBox())!;
+  for (const name of [/^Open/, /^Copy ID/]) {
+    const box = (await actions.getByRole('button', { name }).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(box.x + box.width).toBeLessThanOrEqual(chipBox.x + chipBox.width + 1);
+  }
+  expect(chipBox.x).toBeGreaterThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  // It goes back where it was when it is let go.
+  await page.keyboard.press('Escape');
+  await expect(chip).not.toHaveClass(/ref-armed/);
+  expect(await chip.evaluate((element) => element.style.getPropertyValue('--ref-shift'))).toBe('');
+});

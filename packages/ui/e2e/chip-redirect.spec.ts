@@ -97,7 +97,7 @@ test.describe('with a mouse or the keyboard', () => {
 test.describe('on a touch screen', () => {
   test.use({ hasTouch: true });
 
-  test('a touch on a chip goes nowhere, and shows the section’s buttons and comments, and a button under the chip', async ({
+  test('a touch on a chip goes nowhere, and shows the section’s buttons and comments, and buttons inside the chip', async ({
     page,
     request,
   }) => {
@@ -117,25 +117,28 @@ test.describe('on a touch screen', () => {
     await expect(buttons.getByRole('button', { name: 'Copy this block' })).toBeVisible();
     await expect(buttons.getByRole('button', { name: 'Comment', exact: true })).toBeVisible();
     await expect(page.locator('.comment-card', { hasText: 'About this fork.' })).toBeVisible();
-    // The chip's own button is not one of them: it floats right under the chip.
+    // The chip's own buttons are not among them: they are inside the chip, at its right end.
     await expect(buttons.getByRole('button', { name: /^Open/ })).toHaveCount(0);
     const open = page.getByRole('button', { name: new RegExp(`^Open ${forkId}`) });
     await expect(open).toBeVisible();
     await expect(chip).toHaveClass(/ref-armed/);
-    // Right under the chip, once the page has settled: the comments that open move the chip, and
-    // the button follows a frame later.
+    const actions = chip.locator('.ref-actions');
+    await expect(actions.getByRole('button')).toHaveCount(2);
     await expect
       .poll(async () => {
-        const [chipBox, openBox] = [(await chip.boundingBox())!, (await open.boundingBox())!];
-        const below = openBox.y - (chipBox.y + chipBox.height);
-        return below >= 0 && below < 24 && openBox.x >= chipBox.x - 1;
+        const [chipBox, actionsBox] = [(await chip.boundingBox())!, (await actions.boundingBox())!];
+        return (
+          actionsBox.x >= chipBox.x &&
+          actionsBox.x + actionsBox.width <= chipBox.x + chipBox.width + 1 &&
+          actionsBox.y >= chipBox.y - 1 &&
+          actionsBox.y + actionsBox.height <= chipBox.y + chipBox.height + 1
+        );
       })
       .toBe(true);
 
     // Only that button goes there.
     await open.tap();
     await expect(page).toHaveURL(`/e/${explorationId}`);
-    await expect(buttons).toHaveCount(0);
     await expect(open).toHaveCount(0);
   });
 
@@ -178,7 +181,7 @@ test.describe('on a touch screen', () => {
     await expect(page).toHaveURL(`/e/${explorationId}#m-${firstMessageId}`);
   });
 
-  test('in a note, a touch on a chip opens the note and shows the buttons of its block, and the chip’s button under the chip', async ({
+  test('in a note, a touch on a chip opens the note and shows the buttons of its block, and the chip’s buttons inside the chip', async ({
     page,
     request,
   }) => {
@@ -196,14 +199,19 @@ test.describe('on a touch screen', () => {
     await expect
       .poll(async () => {
         const [chipBox, openBox] = [(await chip.boundingBox())!, (await open.boundingBox())!];
-        return openBox.y >= chipBox.y + chipBox.height;
+        return (
+          openBox.x >= chipBox.x &&
+          openBox.x + openBox.width <= chipBox.x + chipBox.width + 1 &&
+          openBox.y >= chipBox.y - 1 &&
+          openBox.y + openBox.height <= chipBox.y + chipBox.height + 1
+        );
       })
       .toBe(true);
     await open.tap();
     await expect(page).toHaveURL(`/e/${explorationId}`);
   });
 
-  test('in a comment, a touch on a chip shows only its button, floating, and no section buttons', async ({
+  test('in a comment, a touch on a chip shows only its own buttons, and no section buttons', async ({
     page,
     request,
   }) => {
@@ -219,21 +227,13 @@ test.describe('on a touch screen', () => {
     await expect(page.locator('.selection-actions')).toHaveCount(0);
     await expect(card).toBeVisible();
     const url = page.url();
-    const before = (await card.boundingBox())!;
     await chip.locator('.ref-id').tap();
     expect(page.url()).toBe(url);
-    const go = page.locator('.ref-go');
+    const go = chip.getByRole('button', { name: new RegExp(`^Open ${forkId}`) });
     await expect(go).toBeVisible();
-    await expect(go).toHaveAccessibleName(new RegExp(`^Open ${forkId}`));
-    // A comment has no sections: no bar of block buttons, and the card is as large as before.
+    // A comment has no sections: no bar of block buttons shows, only the chip's own buttons.
     await expect(page.locator('.selection-actions')).toHaveCount(0);
-    expect((await card.boundingBox())!.height).toBe(before.height);
-    await expect
-      .poll(async () => {
-        const [chipBox, goBox] = [(await chip.boundingBox())!, (await go.boundingBox())!];
-        return goBox.y >= chipBox.y + chipBox.height;
-      })
-      .toBe(true);
+    await expect(chip.locator('.ref-actions').getByRole('button')).toHaveCount(2);
     await page.keyboard.press('Escape');
     await expect(go).toHaveCount(0);
   });
