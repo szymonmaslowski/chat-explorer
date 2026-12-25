@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { briefForm, briefMaxLength, briefRules } from '@chat-explorer/shared/brief.js';
 import {
-  briefRulesOf,
   briefToWrite,
   writerMaxMessages,
   writerMessageLength,
@@ -190,11 +189,14 @@ describe("the writer's prompt, against what the messages say", () => {
     );
   });
 
-  it("reads the user's rules in one place, already formatted", () => {
-    const { store, explorationId, parentId } = parentOf(1);
-    expect(briefRulesOf(store, parentId)).toBe('');
+  it("follows the user's rules, the chat's and the fork's own, as the fork's agent does", () => {
+    const { store, explorationId, parentId, answers } = parentOf(1);
+    const prompt = () => briefToWrite(store, parentId, answers[0]!.id).prompt;
+    expect(prompt()).not.toContain('brief-rules>');
     store.setBriefInstructions(explorationId, 'Name the owner.');
-    expect(briefRulesOf(store, parentId)).toBe(briefRules('Name the owner.'));
+    store.setForkBriefInstructions(parentId, 'List the open PRs.');
+    expect(prompt()).toContain(briefRules('Name the owner.', 'List the open PRs.'));
+    expect(prompt()).toContain('<fork-brief-rules>\nList the open PRs.\n</fork-brief-rules>');
   });
 });
 
