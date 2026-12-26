@@ -95,7 +95,9 @@ test(
     await playFrom(page, answer.locator('.content p').nth(3));
     await expect(player.locator('.time')).not.toHaveText('Preparing…');
     const duration = Number((await player.getByRole('slider').getAttribute('max')) ?? 0);
-    await player.getByRole('slider').fill(Math.max(0, duration - 1).toFixed(1));
+    // As the slider writes it, on its 0.1 s steps: "9", not "9.0".
+    const nearTheEnd = String(Math.max(0, Math.round((duration - 1) * 10) / 10));
+    await player.getByRole('slider').fill(nearTheEnd);
     await expect(player.locator('.block-count')).toHaveText('5/5', { timeout: 10_000 });
     await expect(answer.locator('.content p').last()).toHaveClass('speaking');
     await expect(player).toHaveCount(0, { timeout: 20_000 });
@@ -158,8 +160,8 @@ test('announces code instead of reading it', { tag: '@speech' }, async ({ page }
       block: { kind: 'code', language: 'ts', lines: 1 },
     },
   });
-  expect(speech.headers()['content-type']).toBe('audio/mp4');
-  expect((await speech.body()).subarray(4, 8).toString('ascii')).toBe('ftyp');
+  expect(speech.headers()['content-type']).toBe('audio/wav');
+  expect((await speech.body()).subarray(8, 12).toString('ascii')).toBe('WAVE');
 });
 
 test(
