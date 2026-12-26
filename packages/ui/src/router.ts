@@ -117,6 +117,10 @@ let currentEntry = historyEntry();
 // before the navigation's scroll.
 let steppedThroughHistory = false;
 router.options.history.listen(() => (steppedThroughHistory = true));
+// A step that fails, such as one a newer navigation cancels, never reaches the scroll.
+router.afterEach((_to, _from, failure) => {
+  if (failure) steppedThroughHistory = false;
+});
 router.beforeEach(() => saveScrollTop(currentEntry));
 // A reload or a page outside the app runs no navigation guard.
 window.addEventListener('pagehide', () => saveScrollTop(currentEntry));
