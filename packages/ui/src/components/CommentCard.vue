@@ -7,6 +7,7 @@ import { useExpandedArea } from '../composables/useExpandedArea';
 import { useRouter } from 'vue-router';
 import { forkableFrom, isSentMessageComment } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
+import { scrollPageBy } from '../lib/page-scroll';
 import { insertAtCursor } from '../lib/insert-text';
 import { sortedGroups } from '../lib/notes';
 import { armChip, chipAt } from '../lib/reference-click';
@@ -108,7 +109,7 @@ watch(bodyExpanded, async (isExpanded) => {
   await new Promise(requestAnimationFrame);
   const headerBottom = stickyHeader()?.getBoundingClientRect().bottom ?? 0;
   const overlap = headerBottom + 8 - (card.value?.getBoundingClientRect().top ?? 0);
-  if (overlap > 0) window.scrollBy({ top: -overlap });
+  if (overlap > 0) scrollPageBy({ top: -overlap });
 });
 const isDraft = computed(() => props.comment.status === 'draft');
 const router = useRouter();

@@ -1,3 +1,5 @@
+import { observePageContent, scrollPageTo } from './page-scroll';
+
 const settleMs = 1_500;
 const readerScrollEvents = ['wheel', 'touchstart', 'keydown', 'mousedown'] as const;
 
@@ -8,7 +10,7 @@ let releaseCurrent = () => {};
 // a newer target replaces the older one.
 export function holdScroll(target: () => number) {
   releaseCurrent();
-  const observer = new ResizeObserver(() => window.scrollTo({ top: target() }));
+  const observer = new ResizeObserver(() => scrollPageTo({ top: target() }));
   const release = () => {
     observer.disconnect();
     clearTimeout(timer);
@@ -17,7 +19,7 @@ export function holdScroll(target: () => number) {
   };
   const timer = setTimeout(release, settleMs);
   for (const type of readerScrollEvents) window.addEventListener(type, release, { passive: true });
-  observer.observe(document.body);
+  observePageContent(observer);
   releaseCurrent = release;
 }
 

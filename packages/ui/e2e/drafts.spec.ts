@@ -7,6 +7,7 @@ import {
   detachFakeSession,
   selectAnswer,
   test,
+  scrollPageTo,
 } from './helpers';
 
 const saved = (page: Page, path: string) =>
@@ -178,7 +179,7 @@ test('links to a comment being edited from the reply bar', async ({ page, reques
   await card.hover();
   await card.getByRole('button', { name: 'Edit' }).click();
 
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await scrollPageTo(page, 'end');
   await expect(card.locator('textarea')).toHaveValue('Still thinking');
   await expect(card).not.toBeInViewport();
 
@@ -252,11 +253,11 @@ for (const width of [1280, 400]) {
     await card.evaluate((element) => {
       const spacer = document.createElement('div');
       spacer.style.height = '3000px';
-      element.closest('.main-column')?.append(spacer);
+      element.closest('[data-scroll-area]')?.append(spacer);
     });
     // Read the end of the long text, with the card's top far above the header.
     await card.getByRole('button', { name: 'Shrink' }).evaluate((button) => {
-      window.scrollBy(0, button.getBoundingClientRect().top - 200);
+      button.closest('[data-scroll-area]')!.scrollBy(0, button.getBoundingClientRect().top - 200);
     });
     expect((await card.boundingBox())!.y).toBeLessThan(0);
 

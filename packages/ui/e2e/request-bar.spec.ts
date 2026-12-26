@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { fakeRunner, newChat } from './coordinator-helpers';
-import { test } from './helpers';
+import { test, scrollPageTo } from './helpers';
 
 // A message taller than the screen, with Claude's cards waiting after it: one per turn, since
 // requests of one turn share a card.
@@ -38,7 +38,7 @@ async function open(page: Page, explorationId: string, mainForkId: string) {
   await expect(page.getByText('Paragraph 60.')).toBeAttached();
 }
 
-const scrollToTop = (page: Page) => page.evaluate(() => window.scrollTo(0, 0));
+const scrollToTop = (page: Page) => scrollPageTo(page, 0);
 
 test('shows the waiting bar only while the cards are out of view', async ({ page, request }) => {
   const { explorationId, mainForkId } = await longChatWithCard(request);
@@ -72,12 +72,14 @@ test('shows the waiting bar until every waiting card is in view', async ({ page,
   await page.evaluate(() => {
     const second = document.querySelectorAll<HTMLElement>('.request-card.waiting')[1]!;
     const replyTop = document.querySelector('[data-dock] .reply-bar')!.getBoundingClientRect().top;
-    window.scrollBy(0, second.getBoundingClientRect().top - replyTop - 5);
+    second
+      .closest('[data-scroll-area]')!
+      .scrollBy(0, second.getBoundingClientRect().top - replyTop - 5);
   });
   await expect(cards.first()).toBeInViewport();
   await expect(bar).toContainText('2 requests waiting');
 
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await scrollPageTo(page, 'end');
   await expect(bar).toHaveCount(0);
   const second = cards.nth(1);
   await second.getByRole('button', { name: 'Reject' }).click();

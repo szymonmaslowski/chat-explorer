@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Fork } from '@shared/types';
 import { stratify, tree } from 'd3-hierarchy';
-import { computed, ref, useTemplateRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
 import { api, ApiError } from '../api';
 import AttentionDot from '../components/AttentionDot.vue';
 import BoardCard from '../components/BoardCard.vue';
@@ -25,7 +25,6 @@ import { awaitsAnswer, strongestAttention } from '../lib/read-state';
 import { openExploration } from '../stores/exploration';
 import { explorationIndex } from '../stores/exploration-index';
 import { offline } from '../lib/online';
-import { useStickyHeaderHeight } from '../composables/useStickyHeaderHeight';
 
 const props = defineProps<{ explorationId: string; currentForkId?: string; side?: boolean }>();
 
@@ -64,8 +63,19 @@ function chooseWorkingOnly(shown: boolean) {
 }
 const workingForks = computed(() => workingForkIds(state.value.forkRuns));
 
-// Not `[data-sticky-header]`: beside a fork, the fork's own header is the one that answers to it.
-useStickyHeaderHeight(useTemplateRef<HTMLElement>('page'), '.top');
+// The board's column names stick just under the map's own header, which grows when its title
+// wraps. The map's own: beside a fork, the fork's header is on the page too.
+const page = useTemplateRef<HTMLElement>('page');
+let headerObserver: ResizeObserver | null = null;
+onMounted(() => {
+  const header = page.value?.querySelector<HTMLElement>(':scope > .top');
+  if (!header) return;
+  headerObserver = new ResizeObserver(() =>
+    page.value?.style.setProperty('--map-header-height', `${header.offsetHeight}px`),
+  );
+  headerObserver.observe(header);
+});
+onBeforeUnmount(() => headerObserver?.disconnect());
 
 const view = ref<MapView>(readMapView(props.explorationId));
 function chooseView(chosen: MapView) {
@@ -294,11 +304,11 @@ const layout = computed(() => {
   flex-direction: column;
   min-height: 100dvh;
   padding: 0 1rem;
-  --board-names-top: calc(var(--banner-height, 0px) + var(--sticky-header-height, 0px));
+  --board-names-top: calc(var(--banner-height, 0px) + var(--map-header-height, 0px));
 }
 
 .map-page.in-column {
-  --board-names-top: var(--sticky-header-height, 0px);
+  --board-names-top: var(--map-header-height, 0px);
 }
 
 .top {

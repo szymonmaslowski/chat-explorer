@@ -30,14 +30,14 @@ const props = defineProps<{
 }>();
 
 const { chatsColumn, mapColumn } = useLayout();
-// A page shown in a column of its own needs no link, nor Notes next to the map's own. Chat is
-// the chat's map.
+// A page shown in a column of its own needs no link, nor Notes next to the map's own: the fork's
+// page and the settings, which open in its place, have the map beside them. Chat is the chat's map.
 const links = computed(() => {
   const chat = `/e/${props.state.explorationId}`;
   const mapUrl = props.fork ? `${chat}/map?from=${props.fork.id}` : `${chat}/map`;
   return [
     mapColumn.value ? null : { label: 'Chat', to: props.page === 'map' ? null : mapUrl },
-    props.page === 'fork' && mapColumn.value
+    (props.page === 'fork' || props.page === 'settings') && mapColumn.value
       ? null
       : { label: 'Notes', to: props.page === 'notes' ? null : `${chat}/notes` },
   ].filter((link) => link !== null);

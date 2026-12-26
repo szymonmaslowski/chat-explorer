@@ -8,6 +8,8 @@ import {
   openSeededExploration,
   seededDraftQuote,
   test,
+  scrollPageTo,
+  pageScrollTop,
 } from './helpers';
 
 const paragraphBox = async (page: Page, paragraph: string) => {
@@ -72,7 +74,7 @@ test('offers a comment when the drag ends outside the conversation', async ({ pa
 
 test('queues a submit, scrolls to it and cancels it back into drafts', async ({ page }) => {
   await openSeededExploration(page);
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await scrollPageTo(page, 0);
   await page.getByPlaceholder('Reply to Claude').fill('Can you compare costs?');
   await page.getByRole('button', { name: 'Submit' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
@@ -128,7 +130,7 @@ test('opens a fork from the map at its end', async ({ page }) => {
   await page.locator('.fork-box', { hasText: 'Caching options and invalidation' }).click();
   await expect(page.locator('.fork-title')).toHaveText('Caching options and invalidation');
   await expect(page.getByPlaceholder('Reply to Claude')).toBeInViewport();
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  expect(await pageScrollTop(page)).toBeGreaterThan(0);
 });
 
 test('links the fork of a sent fork comment under its message, with no card', async ({ page }) => {
@@ -241,7 +243,7 @@ test('scrolls to the bottom of the fork from its header', async ({ page, request
 
   await page.goto(`/e/${explorationId}`);
   await expect(page.getByText('Paragraph 60.')).toBeAttached();
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await scrollPageTo(page, 0);
   await page.getByRole('button', { name: 'Scroll to the bottom' }).click();
   await expect(page.getByText('Paragraph 60.')).toBeInViewport();
 });

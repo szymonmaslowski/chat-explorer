@@ -1,6 +1,7 @@
 import { withPrefix } from '@shared/ids';
 import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router';
 import { holdScroll, releaseScrollHold } from './lib/hold-scroll';
+import { pageScrollHeight, pageScrollTop, scrollPageTo } from './lib/page-scroll';
 import { scrollTopAtStartOf } from './lib/reading-line';
 import { whenWindowReady } from './composables/useMessageWindow';
 import { whenActiveExplorationLoaded } from './stores/exploration';
@@ -41,29 +42,88 @@ export const router = createRouter({
     { path: '/e/:explorationId/f/:forkId/settings', component: SettingsView, props: true },
   ],
   async scrollBehavior(to, from, savedPosition) {
+    const previousEntry = currentEntry;
+    currentEntry = historyEntry();
+    // Back, Forward, or a reload: the router passes a saved place only for those, but after a
+    // reload it has none for an entry ahead, so the step is also known from the history.
+    const returning = steppedThroughHistory || savedPosition !== null;
+    steppedThroughHistory = false;
+    // A new entry drops the ones it was ahead of: Forward can no longer reach them.
+    if (!returning && currentEntry > previousEntry) forgetScrollTopsFrom(currentEntry);
     // While the page waits for content, the reader may already have gone elsewhere.
     const isStale = () => router.currentRoute.value.fullPath !== to.fullPath;
-    if (savedPosition) {
+    // The page's own place is kept here; the router has only the window's.
+    const savedTop = returning ? (savedScrollTop(currentEntry) ?? savedPosition?.top) : undefined;
+    if (savedTop !== undefined) {
       await whenActiveExplorationLoaded();
       if (showsThread(to)) await whenWindowReady();
-      return isStale() ? false : savedPosition;
+      if (!isStale()) scrollPageTo({ top: savedTop });
+      return;
     }
     // Views scroll to `#m-`, `#c-` and `#n-` targets themselves once the content has rendered.
-    if (to.hash) return false;
+    if (to.hash) return;
     const toThread = showsThread(to);
-    if (to.path === from.path && !(toThread && !showsThread(from))) return false;
-    if (!toThread) return { top: 0 };
+    if (to.path === from.path && toThread === showsThread(from)) return;
+    if (!toThread) {
+      scrollPageTo({ top: 0 });
+      return;
+    }
     await whenActiveExplorationLoaded();
     await whenWindowReady();
-    if (isStale()) return false;
+    if (isStale()) return;
     const firstUnread = document.querySelector<HTMLElement>('.message[data-unread]');
-    const target = firstUnread
-      ? () => scrollTopAtStartOf(firstUnread)
-      : () => document.documentElement.scrollHeight;
+    const target = firstUnread ? () => scrollTopAtStartOf(firstUnread) : pageScrollHeight;
     holdScroll(target);
-    return { top: target() };
+    scrollPageTo({ top: target() });
   },
 });
+
+// The router restores only the window's place, and a fork's page scrolls its own area, so the
+// place each history entry's page was left at is kept here, read from whatever scrolls it. It is
+// kept for the tab's session, as the browser keeps the window's: Back after a reload, or after a
+// page outside the app, finds it too.
+const scrollTopsKey = 'chat-explorer:scroll-tops';
+function readScrollTops(): Record<string, number> {
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(scrollTopsKey) ?? '{}');
+    return typeof stored === 'object' && stored !== null ? (stored as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+function writeScrollTops(tops: Record<string, number>) {
+  try {
+    sessionStorage.setItem(scrollTopsKey, JSON.stringify(tops));
+  } catch {
+    // Storage full or blocked: Back then opens the page as a new visit would.
+  }
+}
+function saveScrollTop(entry: number) {
+  writeScrollTops({ ...readScrollTops(), [entry]: pageScrollTop() });
+}
+function forgetScrollTopsFrom(entry: number) {
+  const tops = readScrollTops();
+  for (const key of Object.keys(tops)) if (Number(key) >= entry) delete tops[key];
+  writeScrollTops(tops);
+}
+function savedScrollTop(entry: number) {
+  const top = readScrollTops()[entry];
+  return typeof top === 'number' ? top : undefined;
+}
+const historyEntry = (): number =>
+  typeof window.history.state?.position === 'number' ? window.history.state.position : -1;
+let currentEntry = historyEntry();
+// The router's history reports only Back and Forward, the steps the browser makes, and does so
+// before the navigation's scroll.
+let steppedThroughHistory = false;
+router.options.history.listen(() => (steppedThroughHistory = true));
+// A step that fails, such as one a newer navigation cancels, never reaches the scroll.
+router.afterEach((_to, _from, failure) => {
+  if (failure) steppedThroughHistory = false;
+});
+router.beforeEach(() => saveScrollTop(currentEntry));
+// A reload or a page outside the app runs no navigation guard.
+window.addEventListener('pagehide', () => saveScrollTop(currentEntry));
 
 // Only a new page ends a hold: a view clears its own `#c-` hash while its hold is still settling.
 router.beforeEach((to, from) => {

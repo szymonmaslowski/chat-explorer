@@ -1,6 +1,15 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 import type { Snapshot } from '@shared/types';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, longChat, test } from './helpers';
+import {
+  attachFakeSession,
+  deliverAndAnswer,
+  detachFakeSession,
+  longChat,
+  pageDistanceFromEnd,
+  pageScrollTop,
+  scrollPageTo,
+  test,
+} from './helpers';
 
 // A long main fork, and enough forks off it that the board is taller than the screen.
 async function longChatWithForks(request: APIRequestContext, forkCount: number) {
@@ -51,19 +60,99 @@ for (const viewport of [
 
       await card.locator('.card-link').click();
       await expect(page.getByText('Answer 20.')).toBeVisible();
+      // The wheel over the messages, which scroll on their own between the header and the reply box.
+      await page.locator('[data-scroll-area]').hover();
       await page.mouse.wheel(0, 100_000);
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2,
-          ),
-        )
-        .toBe(true);
+      await expect.poll(() => pageDistanceFromEnd(page)).toBeLessThan(2);
 
       await page.goBack();
       await expect(card).toBeVisible();
       await page.waitForTimeout(500);
       expect(await page.evaluate(() => window.scrollY)).toBe(boardScroll);
+    });
+
+    test('going back to a fork after a full page load finds the place it was left at', async ({
+      page,
+      request,
+    }) => {
+      const { explorationId } = await longChat(request, 20);
+      await page.goto(`/e/${explorationId}`);
+      await expect(page.getByText('Answer 20.')).toBeAttached();
+      await page.locator('.conversation').hover();
+      await page.mouse.wheel(0, -1);
+      await scrollPageTo(page, 700);
+      await expect.poll(async () => Math.abs((await pageScrollTop(page)) - 700)).toBeLessThan(2);
+
+      // A reload in between, on the next page.
+      await page.getByRole('link', { name: 'Chat', exact: true }).click();
+      await expect(page).toHaveURL(/\/map/);
+      await page.reload();
+      await page.goBack();
+      await expect(page.getByText('Answer 20.')).toBeAttached();
+      await expect.poll(async () => Math.abs((await pageScrollTop(page)) - 700)).toBeLessThan(2);
+
+      // A page outside the app in between.
+      await page.getByRole('link', { name: 'Chat', exact: true }).click();
+      await expect(page).toHaveURL(/\/map/);
+      await page.goto('about:blank');
+      await page.goBack();
+      await expect(page).toHaveURL(/\/map/);
+      await page.goBack();
+      await expect(page.getByText('Answer 20.')).toBeAttached();
+      await expect.poll(async () => Math.abs((await pageScrollTop(page)) - 700)).toBeLessThan(2);
+    });
+
+    test('a new page forgets the places of the pages Forward can no longer reach', async ({
+      page,
+      request,
+    }) => {
+      const { explorationId } = await longChat(request, 3);
+      const storedEntries = () =>
+        page.evaluate(() =>
+          Object.keys(JSON.parse(sessionStorage.getItem('chat-explorer:scroll-tops') ?? '{}'))
+            .map(Number)
+            .sort((first, second) => first - second),
+        );
+      const position = () => page.evaluate(() => history.state.position as number);
+      await page.goto(`/e/${explorationId}`);
+      await expect(page.getByText('Answer 3.')).toBeAttached();
+      const forkEntry = await position();
+      await page.getByRole('link', { name: 'Chat', exact: true }).click();
+      await expect(page).toHaveURL(/\/map/);
+      await page.getByRole('link', { name: 'Notes', exact: true }).click();
+      await expect(page).toHaveURL(/\/notes/);
+      await page.goBack();
+      await page.goBack();
+      await expect(page.getByText('Answer 3.')).toBeAttached();
+      expect(await storedEntries()).toContain(forkEntry + 2);
+
+      // A new page in place of the board: the notes page after it can no longer come back.
+      await page.getByRole('link', { name: 'Chat', exact: true }).click();
+      await expect(page).toHaveURL(/\/map/);
+      expect(await position()).toBe(forkEntry + 1);
+      expect(Math.max(...(await storedEntries()))).toBeLessThanOrEqual(forkEntry);
+    });
+
+    test('going forward after a reload finds the place of the newest page', async ({
+      page,
+      request,
+    }) => {
+      const { explorationId } = await longChat(request, 20);
+      await page.goto(`/e/${explorationId}/map`);
+      await page.locator('.board-card .card-link').first().click();
+      await expect(page.getByText('Answer 20.')).toBeAttached();
+      await page.locator('.conversation').hover();
+      await page.mouse.wheel(0, -1);
+      await scrollPageTo(page, 700);
+      await expect.poll(() => pageScrollTop(page)).toBe(700);
+
+      // The fork is the newest page: after a reload, the router has no place for it.
+      await page.goBack();
+      await expect(page).toHaveURL(/\/map/);
+      await page.reload();
+      await page.goForward();
+      await expect(page.getByText('Answer 20.')).toBeAttached();
+      await expect.poll(async () => Math.abs((await pageScrollTop(page)) - 700)).toBeLessThan(2);
     });
 
     test('going back from a fork that is still settling keeps the board where it was', async ({
@@ -116,9 +205,9 @@ for (const viewport of [
         const distances: number[] = [];
         Object.assign(window, { distancesFromEnd: distances });
         const sample = () => {
-          if (!document.querySelector('.submit-review')) {
-            const { scrollHeight } = document.documentElement;
-            distances.push(scrollHeight - window.innerHeight - window.scrollY);
+          const scroller = document.querySelector('[data-scroll-area]');
+          if (scroller && !document.querySelector('.submit-review')) {
+            distances.push(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop);
           }
           requestAnimationFrame(sample);
         };

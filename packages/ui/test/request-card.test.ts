@@ -466,7 +466,9 @@ describe('request bar', () => {
     const first = request();
     const second = request({ id: 'req_2', createdAt: 2 });
     document.body.innerHTML = `<section id="r-${first.id}"></section><section id="r-req_2"></section>`;
-    window.scrollTo = (() => {}) as typeof window.scrollTo;
+    // jsdom does not scroll: the page's scroller is an element, the document's own without a
+    // scroll area.
+    Element.prototype.scrollTo = (() => {}) as typeof Element.prototype.scrollTo;
     vi.stubGlobal(
       'ResizeObserver',
       class {

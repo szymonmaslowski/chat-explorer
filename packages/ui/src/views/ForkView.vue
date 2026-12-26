@@ -34,7 +34,6 @@ import { useLayout } from '../composables/useLayout';
 import { useMediaQuery } from '../composables/useMediaQuery';
 import { useMessageWindow } from '../composables/useMessageWindow';
 import { useReadTracking } from '../composables/useReadTracking';
-import { useStickyHeaderHeight } from '../composables/useStickyHeaderHeight';
 import {
   answeredPartLookup,
   sentMessageComment,
@@ -46,6 +45,14 @@ import {
 import { scrollToAndFlash } from '../lib/flash';
 import { forkPageView } from '../lib/fork-page-view';
 import { holdScroll } from '../lib/hold-scroll';
+import {
+  onPageScroll,
+  pageScrollHeight,
+  pageScroller,
+  pageScrollTop,
+  scrollAreaAttribute,
+  scrollPageTo,
+} from '../lib/page-scroll';
 import { keepSameList, keepSameMap, noItems } from '../lib/stable';
 import { awaitsAnswer, isUnread, waitsForOfflineRunner } from '../lib/read-state';
 import {
@@ -82,6 +89,11 @@ const fork = computed(() =>
   props.forkId ? (state.value.forks.get(props.forkId) ?? null) : mainFork(state.value.forks),
 );
 const archived = computed(() => (fork.value?.archivedAt ?? null) !== null);
+// The Thread's reply box sits under the scroll area, so it shows only when the area holds the
+// Thread.
+const threadShown = computed(
+  () => state.value.status === 'ready' && Boolean(fork.value) && view.value === 'thread',
+);
 const parentFork = computed(() =>
   fork.value?.parentForkId ? (state.value.forks.get(fork.value.parentForkId) ?? null) : null,
 );
@@ -346,15 +358,15 @@ const reviewing = ref(false);
 const replyBar = ref<InstanceType<typeof ReplyBar> | null>(null);
 let scrollBeforeReview = 0;
 function startReview() {
-  scrollBeforeReview = window.scrollY;
+  scrollBeforeReview = pageScrollTop();
   reviewing.value = true;
-  window.scrollTo(0, 0);
+  scrollPageTo({ top: 0 });
 }
 async function endReview(restoreScroll: boolean) {
   reviewing.value = false;
   if (!restoreScroll) return;
   await nextTick();
-  window.scrollTo(0, scrollBeforeReview);
+  scrollPageTo({ top: scrollBeforeReview });
 }
 function jumpFromReview(comment: Comment) {
   void endReview(false);
@@ -421,17 +433,35 @@ const commentCountOf = (submissionId: string) =>
   lookups.value.commentsBySubmission.value.get(submissionId)?.length ?? 0;
 
 let nearBottom = true;
+let atEnd = false;
 const trackScroll = () => {
-  const { scrollHeight } = document.documentElement;
-  nearBottom = window.scrollY + window.innerHeight >= scrollHeight - nearBottomPx;
+  const scroller = pageScroller();
+  const distanceFromEnd = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+  nearBottom = distanceFromEnd <= nearBottomPx;
+  atEnd = distanceFromEnd <= 2;
 };
-onMounted(() => window.addEventListener('scroll', trackScroll, { passive: true }));
-useStickyHeaderHeight(useTemplateRef<HTMLElement>('page'));
-onBeforeUnmount(() => window.removeEventListener('scroll', trackScroll));
+let stopTrackingScroll = () => {};
+onMounted(() => (stopTrackingScroll = onPageScroll(trackScroll)));
+onBeforeUnmount(() => stopTrackingScroll());
+
+// The reply box growing, as the text wraps onto more lines, takes its height from the scroll
+// area: a reader at the end of the fork stays there, rather than losing its last lines under it.
+const dock = useTemplateRef<HTMLElement>('dock');
+let dockHeight = 0;
+const dockResize = new ResizeObserver(() => {
+  const height = dock.value?.offsetHeight ?? 0;
+  if (dockHeight > 0 && height !== dockHeight && atEnd) scrollPageTo({ top: pageScrollHeight() });
+  dockHeight = height;
+});
+watch(dock, (element, previous) => {
+  if (previous) dockResize.unobserve(previous);
+  dockHeight = 0;
+  if (element) dockResize.observe(element);
+});
+onBeforeUnmount(() => dockResize.disconnect());
 onBeforeUnmount(stopSpeech);
 
-const scrollToBottom = () =>
-  window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+const scrollToBottom = () => scrollPageTo({ top: pageScrollHeight(), behavior: 'smooth' });
 
 async function onSubmitted() {
   const fromReview = reviewing.value;
@@ -440,9 +470,8 @@ async function onSubmitted() {
   if (!fromReview) return scrollToBottom();
   // The conversation comes back where the review was scrolled, near its top: a smooth scroll from
   // there would ride through the whole fork, and fall short as the new message and cards render.
-  const end = () => document.documentElement.scrollHeight;
-  window.scrollTo({ top: end() });
-  holdScroll(end);
+  scrollPageTo({ top: pageScrollHeight() });
+  holdScroll(pageScrollHeight);
 }
 
 // Follow new messages only when the reader is already at the end of the fork.
@@ -495,7 +524,7 @@ watch(
 </script>
 
 <template>
-  <div ref="page" class="page fork-view">
+  <div class="page fork-view fixed-frame">
     <ExplorationHeader
       :state="state"
       page="fork"
@@ -572,85 +601,137 @@ watch(
       <SpeechPlayer />
     </ExplorationHeader>
 
-    <p v-if="state.status === 'loading'" class="muted">Loading…</p>
-    <p v-else-if="state.status === 'missing'" class="muted">This chat does not exist.</p>
-    <p v-else-if="state.status === 'deleted'" class="muted">This chat was deleted.</p>
-    <p v-else-if="state.status === 'error'" class="muted">Could not load this chat.</p>
-    <p v-else-if="!fork" class="muted">This fork does not exist.</p>
+    <div class="scroll-area" :[scrollAreaAttribute]="''">
+      <p v-if="state.status === 'loading'" class="muted">Loading…</p>
+      <p v-else-if="state.status === 'missing'" class="muted">This chat does not exist.</p>
+      <p v-else-if="state.status === 'deleted'" class="muted">This chat was deleted.</p>
+      <p v-else-if="state.status === 'error'" class="muted">Could not load this chat.</p>
+      <p v-else-if="!fork" class="muted">This fork does not exist.</p>
 
-    <ForkBriefView
-      v-else-if="view === 'brief'"
-      :fork="fork"
-      :brief="state.briefs.get(fork.id) ?? null"
-      :path="path"
-      :working="forkRun?.status === 'working'"
-    />
-
-    <template v-else>
-      <p v-if="path.length === 0" class="muted">
-        No messages yet.<template v-if="!archived"> Write the first one below.</template>
-      </p>
-
-      <SubmitReview
-        v-if="reviewing"
-        :fork-id="fork.id"
-        :drafts="reviewDrafts"
-        :can-confirm="replyBar?.canSubmit ?? false"
-        @confirm="replyBar?.send()"
-        @cancel="endReview(true)"
-        @jump="jumpFromReview"
+      <ForkBriefView
+        v-else-if="view === 'brief'"
+        :fork="fork"
+        :brief="state.briefs.get(fork.id) ?? null"
+        :path="path"
+        :working="forkRun?.status === 'working'"
       />
 
-      <div v-show="!reviewing" class="conversation">
-        <div v-if="hasOlder" ref="olderSentinel" class="older" role="status">
-          <span class="spinner" aria-hidden="true" />
-          Loading earlier messages…
-        </div>
-        <p v-if="path.length > 0 && !windowReady" class="muted">Loading…</p>
-        <template v-for="message in shownMessages" :key="message.id">
-          <div v-if="parentFork && pathIndex.get(message.id) === ownStart" class="fork-point">
-            Forked from
-            <RouterLink
-              :to="
-                parentFork.parentForkId
-                  ? `/e/${explorationId}/f/${parentFork.id}`
-                  : `/e/${explorationId}`
-              "
-            >
-              {{ forkTitle(parentFork) }}
-            </RouterLink>
+      <template v-else>
+        <p v-if="path.length === 0" class="muted">
+          No messages yet.<template v-if="!archived"> Write the first one below.</template>
+        </p>
+
+        <SubmitReview
+          v-if="reviewing"
+          :fork-id="fork.id"
+          :drafts="reviewDrafts"
+          :can-confirm="replyBar?.canSubmit ?? false"
+          @confirm="replyBar?.send()"
+          @cancel="endReview(true)"
+          @jump="jumpFromReview"
+        />
+
+        <div v-show="!reviewing" class="conversation">
+          <div v-if="hasOlder" ref="olderSentinel" class="older" role="status">
+            <span class="spinner" aria-hidden="true" />
+            Loading earlier messages…
           </div>
-          <ConversationMessage
-            :message="message"
-            :quoted-comments="lookups.quotedCommentsByMessage.value.get(message.id) ?? noItems"
-            :files="lookups.filesByMessage.value.get(message.id) ?? noItems"
-            :comment-files="lookups.commentFilesByMessage.value.get(message.id) ?? noItems"
-            :shared="ownStart !== -1 && pathIndex.get(message.id)! < ownStart"
-            :is-new="newIds.has(message.id)"
-            :answered-part="answeredPart"
-            :forkable="!archived && forkableFrom(message.id, state)"
-            :splittable="splittable(message, pathIndex.get(message.id)!)"
-            :answer-index="answerIndexes.get(message.id) ?? null"
-            :next-answer-id="nextAnswerIds.get(message.id) ?? null"
-            @mark-unread="markUnread(message.id)"
-            @mark-read="markReadUpTo(message.id)"
-            @fork="forkAtAnswer(message)"
-            @split="splitAt(message)"
-            @rendered="renderedCount++"
+          <p v-if="path.length > 0 && !windowReady" class="muted">Loading…</p>
+          <template v-for="message in shownMessages" :key="message.id">
+            <div v-if="parentFork && pathIndex.get(message.id) === ownStart" class="fork-point">
+              Forked from
+              <RouterLink
+                :to="
+                  parentFork.parentForkId
+                    ? `/e/${explorationId}/f/${parentFork.id}`
+                    : `/e/${explorationId}`
+                "
+              >
+                {{ forkTitle(parentFork) }}
+              </RouterLink>
+            </div>
+            <ConversationMessage
+              :message="message"
+              :quoted-comments="lookups.quotedCommentsByMessage.value.get(message.id) ?? noItems"
+              :files="lookups.filesByMessage.value.get(message.id) ?? noItems"
+              :comment-files="lookups.commentFilesByMessage.value.get(message.id) ?? noItems"
+              :shared="ownStart !== -1 && pathIndex.get(message.id)! < ownStart"
+              :is-new="newIds.has(message.id)"
+              :answered-part="answeredPart"
+              :forkable="!archived && forkableFrom(message.id, state)"
+              :splittable="splittable(message, pathIndex.get(message.id)!)"
+              :answer-index="answerIndexes.get(message.id) ?? null"
+              :next-answer-id="nextAnswerIds.get(message.id) ?? null"
+              @mark-unread="markUnread(message.id)"
+              @mark-read="markReadUpTo(message.id)"
+              @fork="forkAtAnswer(message)"
+              @split="splitAt(message)"
+              @rendered="renderedCount++"
+            />
+            <p v-if="splitError?.messageId === message.id" class="split-error" role="alert">
+              {{ splitError.text }}
+            </p>
+            <ActivityGroup
+              v-for="group in activityGroups.get(message.id) ?? []"
+              :key="`${message.id}-${group.summary.attempt}`"
+              :summary="group.summary"
+              :activities="group.activities"
+              :working="isWorking(group)"
+              @load="loadSteps(group)"
+            />
+            <RequestList
+              :requests="requestsAt.get(message.id) ?? noItems"
+              :kept-open="seenWaiting"
+              :exploration-id="explorationId"
+              :forks="state.forks"
+              :note-groups="state.noteGroups"
+              :notes="state.notes"
+              :messages="state.messages"
+              :bodies="state.bodies"
+              :credential-names="credentialNames"
+              @decided="onDecided"
+            />
+            <div :id="`comments-${message.id}`" class="message-comments" />
+            <template v-for="child in forksAt(message.id)" :key="child.id">
+              <RouterLink
+                v-if="child.archivedAt === null && child.id !== fork.id"
+                :to="`/e/${explorationId}/f/${child.id}`"
+                class="reply-fork"
+              >
+                ↳ Fork: {{ forkTitle(child) }}
+                <AttentionDot
+                  v-if="attention.get(child.id)"
+                  :attention="attention.get(child.id)!"
+                />
+              </RouterLink>
+              <!-- The steps Claude took after the fork was made there. -->
+              <ActivityGroup
+                v-for="group in activityGroups.get(child.id) ?? []"
+                :key="`${child.id}-${group.summary.attempt}`"
+                :summary="group.summary"
+                :activities="group.activities"
+                :working="isWorking(group)"
+                @load="loadSteps(group)"
+              />
+            </template>
+          </template>
+          <CommentLayer
+            :key="fork.id"
+            ref="commentLayer"
+            :exploration-id="explorationId"
+            :fork-id="fork.id"
+            :comments="shownComments"
+            :bookmarks="viewBookmarks"
+            :layout-key="`${shownIds} ${renderedCount}`"
+            :read-only="archived"
+            :drafts-only="draftsOnly"
+            @show-text="draftsOnly = false"
           />
-          <p v-if="splitError?.messageId === message.id" class="split-error" role="alert">
-            {{ splitError.text }}
-          </p>
-          <ActivityGroup
-            v-for="group in activityGroups.get(message.id) ?? []"
-            :key="`${message.id}-${group.summary.attempt}`"
-            :summary="group.summary"
-            :activities="group.activities"
-            :working="isWorking(group)"
-            @load="loadSteps(group)"
-          />
+        </div>
+
+        <template v-if="!reviewing">
           <RequestList
-            :requests="requestsAt.get(message.id) ?? noItems"
+            :requests="requestsAt.get(endOfFork) ?? noItems"
             :kept-open="seenWaiting"
             :exploration-id="explorationId"
             :forks="state.forks"
@@ -661,122 +742,61 @@ watch(
             :credential-names="credentialNames"
             @decided="onDecided"
           />
-          <div :id="`comments-${message.id}`" class="message-comments" />
-          <template v-for="child in forksAt(message.id)" :key="child.id">
-            <RouterLink
-              v-if="child.archivedAt === null && child.id !== fork.id"
-              :to="`/e/${explorationId}/f/${child.id}`"
-              class="reply-fork"
-            >
-              ↳ Fork: {{ forkTitle(child) }}
-              <AttentionDot v-if="attention.get(child.id)" :attention="attention.get(child.id)!" />
-            </RouterLink>
-            <!-- The steps Claude took after the fork was made there. -->
-            <ActivityGroup
-              v-for="group in activityGroups.get(child.id) ?? []"
-              :key="`${child.id}-${group.summary.attempt}`"
-              :summary="group.summary"
-              :activities="group.activities"
-              :working="isWorking(group)"
-              @load="loadSteps(group)"
-            />
-          </template>
+          <ForkRunStatus
+            :fork-id="fork.id"
+            :run="forkRun"
+            :awaiting-answer="awaitingAnswer"
+            :waits-for-runner="waitsForRunner"
+            :coding="fork.coding"
+            :terminal-attached="state.terminalAttached"
+          />
+          <p v-if="terminalPaused" class="terminal-paused" role="status">
+            Messages wait: tell Claude in its terminal to continue.
+          </p>
+          <CodingRoomHint v-if="!archived" :fork="fork" :run="forkRun" />
+
+          <QueuedSubmissionCard
+            v-for="submission in queuedSubmissions"
+            :key="submission.id"
+            :submission="submission"
+            :comment-count="commentCountOf(submission.id)"
+            :files="filesOfSubmission(submission.id)"
+          />
         </template>
-        <CommentLayer
-          :key="fork.id"
-          ref="commentLayer"
-          :exploration-id="explorationId"
-          :fork-id="fork.id"
-          :comments="shownComments"
-          :bookmarks="viewBookmarks"
-          :layout-key="`${shownIds} ${renderedCount}`"
-          :read-only="archived"
-          :drafts-only="draftsOnly"
-          @show-text="draftsOnly = false"
-        />
-      </div>
-
-      <template v-if="!reviewing">
-        <RequestList
-          :requests="requestsAt.get(endOfFork) ?? noItems"
-          :kept-open="seenWaiting"
-          :exploration-id="explorationId"
-          :forks="state.forks"
-          :note-groups="state.noteGroups"
-          :notes="state.notes"
-          :messages="state.messages"
-          :bodies="state.bodies"
-          :credential-names="credentialNames"
-          @decided="onDecided"
-        />
-        <ForkRunStatus
-          :fork-id="fork.id"
-          :run="forkRun"
-          :awaiting-answer="awaitingAnswer"
-          :waits-for-runner="waitsForRunner"
-          :coding="fork.coding"
-          :terminal-attached="state.terminalAttached"
-        />
-        <p v-if="terminalPaused" class="terminal-paused" role="status">
-          Messages wait: tell Claude in its terminal to continue.
-        </p>
-        <CodingRoomHint v-if="!archived" :fork="fork" :run="forkRun" />
-
-        <QueuedSubmissionCard
-          v-for="submission in queuedSubmissions"
-          :key="submission.id"
-          :submission="submission"
-          :comment-count="commentCountOf(submission.id)"
-          :files="filesOfSubmission(submission.id)"
-        />
       </template>
+    </div>
 
-      <div
-        v-show="!dockHidden && !reviewing"
-        class="dock"
-        :data-dock="dockHidden || reviewing ? undefined : ''"
-      >
-        <RequestBar v-if="!draftsOnly && !waitingCardsInView" :requests="waitingHere" />
-        <ReplyBar
-          v-if="!archived"
-          ref="replyBar"
-          :exploration-id="explorationId"
-          :fork-id="fork.id"
-          :drafts="drafts"
-          :saved-draft="state.replyDrafts.get(fork.id) ?? null"
-          :hint="state.exploration?.title ?? ''"
-          :last-message-id="path.at(-1)?.id ?? null"
-          :sent-texts="sentTexts"
-          @submitted="onSubmitted"
-          @review="startReview"
-          :drafts-only="draftsOnly"
-          @show-drafts="commentLayer?.showDrafts()"
-          @hide-drafts="commentLayer?.hideDrafts()"
-          @show-only-drafts="draftsOnly = true"
-          @show-text="draftsOnly = false"
-        />
-      </div>
-    </template>
+    <div
+      v-if="fork && threadShown"
+      v-show="!dockHidden && !reviewing"
+      ref="dock"
+      class="dock"
+      :data-dock="dockHidden || reviewing ? undefined : ''"
+    >
+      <RequestBar v-if="!draftsOnly && !waitingCardsInView" :requests="waitingHere" />
+      <ReplyBar
+        v-if="!archived"
+        ref="replyBar"
+        :exploration-id="explorationId"
+        :fork-id="fork.id"
+        :drafts="drafts"
+        :saved-draft="state.replyDrafts.get(fork.id) ?? null"
+        :hint="state.exploration?.title ?? ''"
+        :last-message-id="path.at(-1)?.id ?? null"
+        :sent-texts="sentTexts"
+        @submitted="onSubmitted"
+        @review="startReview"
+        :drafts-only="draftsOnly"
+        @show-drafts="commentLayer?.showDrafts()"
+        @hide-drafts="commentLayer?.hideDrafts()"
+        @show-only-drafts="draftsOnly = true"
+        @show-text="draftsOnly = false"
+      />
+    </div>
   </div>
 </template>
 
-<style>
-/* The page keeps the reader's place itself when older messages go in above, so the browser's own
-   scroll anchoring would move it twice. */
-:root:has(.fork-view) {
-  overflow-anchor: none;
-}
-</style>
-
 <style scoped>
-/* At least the screen's height, so the reply box stays at its bottom in a short chat: otherwise it
-   follows the text, and moves when a tap on Submit closes the buttons of a picked block. */
-.fork-view {
-  display: flex;
-  flex-direction: column;
-  min-height: 100dvh;
-}
-
 .split-error {
   color: var(--danger);
 }
@@ -809,8 +829,7 @@ watch(
 }
 
 .top {
-  position: sticky;
-  top: var(--banner-height, 0px);
+  position: relative;
   /* Above an expanded card or editor (7), so menus that open from the header show over it, and
      above the dock (8), which a short screen can bring up under the header's menus. */
   z-index: 9;
@@ -860,9 +879,7 @@ watch(
 }
 
 .dock {
-  margin-top: auto;
-  position: sticky;
-  bottom: 0;
+  position: relative;
   /* Above an expanded card or editor (7), so its menus show over it. */
   z-index: 8;
   background: var(--background);

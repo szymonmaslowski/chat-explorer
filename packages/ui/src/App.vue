@@ -104,8 +104,10 @@ const currentForkId = computed(() => {
   flex: 0 1 50%;
 }
 
-/* Beside the map the conversation fills its half of the screen. */
-.main-column.beside :deep(.fork-view) {
+/* Beside the map the conversation fills its half of the screen, and so do the settings that open
+   in its place, so the header stays the same. */
+.main-column.beside :deep(.fork-view),
+.main-column.beside :deep(.settings-view) {
   max-width: none;
 }
 

@@ -6,6 +6,7 @@ import {
   detachFakeSession,
   selectAnswer,
   test,
+  scrollPageTo,
 } from './helpers';
 
 test('bookmarks a selection, lists it in the header and removes it', async ({ page, request }) => {
@@ -118,7 +119,7 @@ test.describe('on a phone', () => {
 
     await page.goto(`/e/${explorationId}`);
     await expect(page.getByText('The bookmarked words are here.')).toBeAttached();
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await scrollPageTo(page, 'end');
     await page
       .locator('.exploration-header .title-group')
       .getByRole('button', { name: 'Bookmarks (1)' })

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch, type R
 import { withBody } from '../lib/conversation';
 import { isUnread } from '../lib/read-state';
 import { keepSameList } from '../lib/stable';
+import { onPageScroll, scrollArea, scrollPageBy } from '../lib/page-scroll';
 import { loadBodies, type ExplorationState } from '../stores/exploration';
 
 const firstCount = 40;
@@ -36,7 +37,7 @@ export function whenWindowReady() {
 
 let lastScrollAt = 0;
 const noteScroll = () => (lastScrollAt = Date.now());
-window.addEventListener('scroll', noteScroll, { passive: true });
+onPageScroll(noteScroll);
 
 // Waits until the page has not scrolled for a moment, counted from now: a smooth scroll that is
 // about to start, such as to a linked message, would be cut short by the correction.
@@ -118,7 +119,7 @@ export function useMessageWindow(input: {
     const before = anchor?.getBoundingClientRect().top ?? 0;
     start.value = first;
     await nextTick();
-    if (anchor?.isConnected) window.scrollBy(0, anchor.getBoundingClientRect().top - before);
+    if (anchor?.isConnected) scrollPageBy({ top: anchor.getBoundingClientRect().top - before });
   }
 
   async function loadOlder() {
@@ -159,7 +160,7 @@ export function useMessageWindow(input: {
           observer?.observe(sentinel.value);
         });
       },
-      { rootMargin: `${screensAhead * window.innerHeight}px 0px 0px 0px` },
+      { root: scrollArea(), rootMargin: `${screensAhead * window.innerHeight}px 0px 0px 0px` },
     );
     observer.observe(element);
   });
