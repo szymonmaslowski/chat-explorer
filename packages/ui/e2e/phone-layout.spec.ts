@@ -691,9 +691,12 @@ const chipTitle = 'Phone: a fork whose title is much too long to fit in a chip b
 async function expectButtonsInsideChip(page: Page, chip: Locator, forkId: string, plain = true) {
   const title = chip.locator('.ref-title');
   const titleBefore = plain ? (await title.boundingBox())!.width : 0;
+  // The line that holds the chip: it keeps its height when the chip is armed.
+  const line = chip.locator('xpath=ancestor::*[self::p or self::li][1]');
+  const [lineBefore, chipBefore] = [(await line.boundingBox())!, (await chip.boundingBox())!];
   await chip.locator('.ref-id').tap();
   const actions = chip.locator('.ref-actions');
-  await expect(actions).toBeVisible();
+  await expect(actions.getByRole('button').first()).toBeVisible();
   const buttons = actions.getByRole('button');
   await expect(buttons).toHaveCount(2);
   await expect(buttons.nth(0)).toHaveAccessibleName(new RegExp(`^Open ${forkId}`));
@@ -709,11 +712,23 @@ async function expectButtonsInsideChip(page: Page, chip: Locator, forkId: string
     expect((await title.boundingBox())!.width).toBeLessThan(titleBefore - 40);
     expect(await title.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   }
-  // The round marks stay whole inside a rounded border: the box leaves room below them.
-  if (!plain) {
-    expect(chipBox.y + chipBox.height - (actionsBox.y + actionsBox.height)).toBeGreaterThanOrEqual(
-      3,
-    );
+  // The line keeps its height: the buttons stand out of the chip, above and below it, centred on
+  // it, and the text in the chip is centred too.
+  expect(Math.abs((await line.boundingBox())!.height - lineBefore.height)).toBeLessThan(1);
+  const [openOutline, copyOutline] = [
+    (await buttons.nth(0).boundingBox())!,
+    (await buttons.nth(1).boundingBox())!,
+  ];
+  if (plain) {
+    expect(Math.abs(chipBox.height - chipBefore.height)).toBeLessThan(1);
+    const chipMiddle = chipBox.y + chipBox.height / 2;
+    for (const box of [openOutline, copyOutline]) {
+      expect(box.y).toBeLessThan(chipBox.y - 3);
+      expect(box.y + box.height).toBeGreaterThan(chipBox.y + chipBox.height + 3);
+      expect(Math.abs(box.y + box.height / 2 - chipMiddle)).toBeLessThan(2);
+    }
+    const idBox = (await chip.locator('.ref-id').boundingBox())!;
+    expect(Math.abs(idBox.y + idBox.height / 2 - chipMiddle)).toBeLessThan(2.5);
   }
   // A thumb tall and wide, side by side, open first.
   const [openBox, copyBox] = [
@@ -787,7 +802,7 @@ test('an armed chip holds its open and copy buttons inside its border, in answer
   await buttons.nth(1).tap();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(forkId);
   await expect(buttons.nth(1)).toHaveAccessibleName('Copied');
-  await expect(chips.nth(0).locator('.ref-actions')).toBeVisible();
+  await expect(chips.nth(0).locator('.ref-actions').getByRole('button').first()).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(chips.nth(0).locator('.ref-actions')).toHaveCount(0);
 

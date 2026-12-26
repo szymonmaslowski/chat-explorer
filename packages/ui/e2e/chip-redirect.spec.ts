@@ -199,11 +199,12 @@ test.describe('on a touch screen', () => {
     await expect
       .poll(async () => {
         const [chipBox, openBox] = [(await chip.boundingBox())!, (await open.boundingBox())!];
+        const middle = openBox.y + openBox.height / 2;
         return (
           openBox.x >= chipBox.x &&
           openBox.x + openBox.width <= chipBox.x + chipBox.width + 1 &&
-          openBox.y >= chipBox.y - 1 &&
-          openBox.y + openBox.height <= chipBox.y + chipBox.height + 1
+          middle >= chipBox.y &&
+          middle <= chipBox.y + chipBox.height
         );
       })
       .toBe(true);
