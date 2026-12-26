@@ -18,6 +18,7 @@ import { prefixLegacyNames } from './legacy-names.js';
 import type { Settings } from './settings.js';
 import { chatterboxEngine } from './speech/chatterbox.js';
 import { inspectSpeech, sayEngine } from './speech/macos.js';
+import { silentEngine } from './speech/silent.js';
 import { Speaker } from './speech/speaker.js';
 import { SpeechCache } from './speech/speech-cache.js';
 import { EventBus } from './store/event-bus.js';
@@ -72,7 +73,12 @@ export function startBackend(options: {
   setInterval(() => requests.runDeferred(), deferredSweepMs).unref();
   const chatterbox = chatterboxEngine(config.speechPath);
   const speaker = new Speaker({
-    engines: settings.speech.engine === 'say' ? [sayEngine()] : [chatterbox, sayEngine()],
+    engines:
+      settings.speech.engine === 'silent'
+        ? [silentEngine()]
+        : settings.speech.engine === 'say'
+          ? [sayEngine()]
+          : [chatterbox, sayEngine()],
     inspect: inspectSpeech,
     cache: new SpeechCache(config.speechCachePath, settings.speech.cacheMegabytes * 1024 * 1024),
   });

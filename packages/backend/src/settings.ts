@@ -34,7 +34,7 @@ const settingsSchema = z
       .prefault({}),
     speech: z
       .object({
-        // Chatterbox when installed, otherwise the Mac's own voices.
+        // Chatterbox when installed, otherwise the Mac's own voices. Silent is for tests.
         engine: z.enum(speechEngineNames).default('chatterbox'),
         cacheMegabytes: z.number().positive().default(1024),
       })
