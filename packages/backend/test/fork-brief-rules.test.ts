@@ -77,6 +77,23 @@ describe("a fork's own Brief instructions", () => {
     expect(briefAsk).toContain(`<fork-brief-rules>\n${forkRules}\n</fork-brief-rules>`);
   });
 
+  it('go with the ask once more, after a reply to it whose Brief was over the limit', () => {
+    const { store, runs } = createTestStore();
+    const { explorationId, mainForkId } = seedConversation(store);
+    store.setForkBriefInstructions(mainForkId, forkRules);
+    store.submit(explorationId, mainForkId, 'Next');
+    const lease = runs.claim(mainForkId, 'runner-a')!;
+    const handed = runs.pendingInput(mainForkId, lease.leaseId).at(-1)!.id;
+    runs.answer(mainForkId, lease.leaseId, 'An answer with no Brief.');
+    runs.finishTurn(mainForkId, lease.leaseId, handed);
+    runs.finalAnswer(mainForkId, lease.leaseId, withBrief('', 'x'.repeat(3_001)), handed, {
+      briefOnly: true,
+    });
+    const { briefAsk } = runs.finishTurn(mainForkId, lease.leaseId, handed, { askedBrief: true });
+    expect(briefAsk).toMatch(/^Your Brief was 3,001 characters/);
+    expect(briefAsk).toContain(`<fork-brief-rules>\n${forkRules}\n</fork-brief-rules>`);
+  });
+
   it('reach a running engine once when they change, and their removal too', () => {
     const { store, runs } = createTestStore();
     const { explorationId, mainForkId, answer } = seedConversation(store);

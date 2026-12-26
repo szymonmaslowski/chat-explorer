@@ -81,8 +81,10 @@ import {
   briefAsk,
   briefMaxLength,
   briefRules,
+  briefTooLongNote,
   briefUnchangedMarker,
   forkBriefRules,
+  tooLongBrief,
   takeBrief,
   type BriefUpdate,
   type ForkBrief,
@@ -796,6 +798,10 @@ export class ChatStore {
       (row) => row.fork_id === fork.id && row.role === 'assistant',
     );
     if (!newestAnswer || this.forkBrief(fork.id)?.coversMessageId === newestAnswer.id) return null;
+    const tooLong = tooLongBrief(this.messageText(newestAnswer));
+    if (tooLong) {
+      return `Your last reply's Brief was ${tooLong.text.length.toLocaleString('en-GB')} characters, over the ${briefMaxLength.toLocaleString('en-GB')} limit, so it wasn't kept: end this reply with a shorter <brief> block.`;
+    }
     // The user's rules come elsewhere: in the engine's standing instructions, and once per batch to
     // the terminal.
     return `Your last reply had no Brief: end this one with a <brief> block, or ${briefUnchangedMarker} if nothing changed.`;
@@ -1247,9 +1253,21 @@ export class ChatStore {
     const seen = this.newestSeen(fork, seenUpTo);
     if (!seen) return null;
     const brief = this.forkBrief(fork.id);
-    return brief?.coversMessageId === seen.id
-      ? null
-      : briefAsk(brief?.text ?? null, this.briefRulesOf(fork.id));
+    if (brief?.coversMessageId === seen.id) return null;
+    const ask = briefAsk(brief?.text ?? null, this.briefRulesOf(fork.id));
+    // An answer whose Brief was over the limit: the agent is told why it is asked again.
+    const tooLong =
+      seen.fork_id === fork.id && seen.role === 'assistant'
+        ? tooLongBrief(this.messageText(seen))
+        : null;
+    return tooLong ? `${briefTooLongNote(tooLong.text.length)}\n\n${ask}` : ask;
+  }
+
+  // The ask once more, after a reply to it whose Brief was over the limit.
+  briefAskTooLong(forkId: string, length: number) {
+    const fork = this.requireForkRow(forkId);
+    const ask = briefAsk(this.forkBrief(fork.id)?.text ?? null, this.briefRulesOf(fork.id));
+    return `${briefTooLongNote(length)}\n\n${ask}`;
   }
 
   // What to ask a fork's engine when the reader wants a fresh Brief: the fork's newest message is

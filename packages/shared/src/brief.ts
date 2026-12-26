@@ -35,15 +35,35 @@ export function takeBrief(content: string): { content: string; update: BriefUpda
   if (unchanged) {
     return { content: content.slice(0, unchanged.index).trimEnd(), update: { kind: 'unchanged' } };
   }
+  const block = blockAtEnd(content);
+  if (!block || block.text === '' || block.text.length > briefMaxLength) {
+    return { content, update: null };
+  }
+  return { content: block.rest, update: { kind: 'new', text: block.text } };
+}
+
+// A Brief block that ends the reply but is over the limit, so it was not kept: the text before it,
+// and the block's own text, for the agent to be told and the page to fold away. Null otherwise.
+export function tooLongBrief(content: string) {
+  const block = blockAtEnd(content);
+  return block && block.text.length > briefMaxLength ? block : null;
+}
+
+function blockAtEnd(content: string) {
   const closing = closingAtEnd.exec(content);
-  if (!closing) return { content, update: null };
+  if (!closing) return null;
   const lineStart = content.lastIndexOf(`\n${openTag}`, closing.index);
   const start = lineStart === -1 ? (content.startsWith(openTag) ? 0 : -1) : lineStart + 1;
-  if (start === -1) return { content, update: null };
-  const text = content.slice(start + openTag.length, closing.index).trim();
-  const rest = content.slice(0, start).trimEnd();
-  if (text === '' || text.length > briefMaxLength) return { content, update: null };
-  return { content: rest, update: { kind: 'new', text } };
+  if (start === -1) return null;
+  return {
+    rest: content.slice(0, start).trimEnd(),
+    text: content.slice(start + openTag.length, closing.index).trim(),
+  };
+}
+
+// Why a Brief was not kept, for the agent to write a shorter one.
+export function briefTooLongNote(length: number) {
+  return `Your Brief was ${length.toLocaleString('en-GB')} characters, over the ${briefMaxLength.toLocaleString('en-GB')} limit: write a shorter one.`;
 }
 
 // The user's rules, as the agent reads them wherever it is asked for a Brief: the chat's, then the

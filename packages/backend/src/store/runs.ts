@@ -19,7 +19,7 @@ import type { EventBus } from './event-bus.js';
 import { newId } from './ids.js';
 import type { ChatStore } from './store.js';
 import { type Lease, type PendingMessage, type RunUsage } from '@chat-explorer/shared/protocol.js';
-import { briefRulesChange } from '@chat-explorer/shared/brief.js';
+import { briefRulesChange, tooLongBrief } from '@chat-explorer/shared/brief.js';
 
 export const leaseMs = 60_000;
 
@@ -75,6 +75,10 @@ export class RunStore {
   // By lease: the Brief rules the engine's standing instructions hold, the chat's and the fork's,
   // which it got when it started. A change reaches a running engine once, in front of its next message.
   private readonly briefRulesSeen = new Map<string, string>();
+  // By lease: the ask once more, when the reply to the ask had a Brief over the limit. It is asked
+  // at most once a turn (briefAskRetried), so a Brief that stays too long can't loop.
+  private readonly briefAskRetry = new Map<string, string>();
+  private readonly briefAskRetried = new Set<string>();
   // Forks the reader asked for a fresh Brief, waiting for the runner to ask the fork's engine. Lost
   // with a daemon restart; the reader can ask again.
   private readonly briefAsks = new Set<string>();
@@ -397,6 +401,8 @@ export class RunStore {
     this.briefAsksTaken.delete(forkId);
     this.askingBrief.delete(leaseId);
     this.briefRulesSeen.delete(leaseId);
+    this.briefAskRetry.delete(leaseId);
+    this.briefAskRetried.delete(leaseId);
     // A fork stopped before its engine had its messages, such as while it waited for memory or for
     // a credential, never handed them over. They count as handled all the same, or the fork would
     // be claimed again for them.
@@ -456,10 +462,15 @@ export class RunStore {
       this.briefAsks.delete(forkId);
       this.briefAsksTaken.delete(forkId);
     }
-    const briefAsk =
-      options.more || options.askedBrief
-        ? null
-        : this.chats.briefAskAfterTurn(forkId, upToMessageId);
+    let briefAsk: string | null = null;
+    if (options.askedBrief) {
+      briefAsk = this.briefAskRetry.get(leaseId) ?? null;
+      this.briefAskRetry.delete(leaseId);
+      if (briefAsk) this.briefAskRetried.add(leaseId);
+    } else if (!options.more) {
+      this.briefAskRetried.delete(leaseId);
+      briefAsk = this.chats.briefAskAfterTurn(forkId, upToMessageId);
+    }
     this.update(forkId, {
       input_cursor: upToMessageId,
       failed_attempts: 0,
@@ -503,6 +514,10 @@ export class RunStore {
     options: { briefOnly?: boolean } = {},
   ) {
     this.requireLease(forkId, leaseId);
+    const tooLong = options.briefOnly ? tooLongBrief(content) : null;
+    if (tooLong && !this.briefAskRetried.has(leaseId)) {
+      this.briefAskRetry.set(leaseId, this.chats.briefAskTooLong(forkId, tooLong.text.length));
+    }
     if (this.chats.keepBriefOfNoReply(forkId, content, seenUpTo, options)) return null;
     return this.answer(forkId, leaseId, content);
   }
@@ -645,6 +660,8 @@ export class RunStore {
     this.briefAsksTaken.delete(forkId);
     this.askingBrief.delete(leaseId);
     this.briefRulesSeen.delete(leaseId);
+    this.briefAskRetry.delete(leaseId);
+    this.briefAskRetried.delete(leaseId);
     this.update(forkId, { ...noLease, status: 'idle', status_detail: null });
     this.publishRun(forkId);
   }
@@ -655,6 +672,8 @@ export class RunStore {
     this.briefAsksTaken.delete(forkId);
     this.askingBrief.delete(leaseId);
     this.briefRulesSeen.delete(leaseId);
+    this.briefAskRetry.delete(leaseId);
+    this.briefAskRetried.delete(leaseId);
     const failedAttempts = row.failed_attempts + 1;
     this.interrupt(row);
     this.update(forkId, {
