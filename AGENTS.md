@@ -14,7 +14,7 @@ This file is for coding agents: Claude Code (through `CLAUDE.md`), Codex, and an
   - `pnpm test`: the import and offline-write checks, unit tests, and the runner's container checks
   - the e2e suite: `pnpm --filter ui test:e2e`
   - CI runs the same checks on every pull request. Run them first anyway.
-- **Report the test counts,** and name every failing test. Off macOS, the read-aloud e2e tests (tagged `@speech`) are left out because there is no macOS speech. In a coding fork's container, `CHAT_EXPLORER_DOCKER_TESTS=0` skips the container checks: forks can't run them, and the main fork runs them on the PR's head before the owner approves.
+- **Report the test counts,** and name every failing test. Name the skipped tests too: a skipped test's title says what it needs. In a coding fork's container, `CHAT_EXPLORER_DOCKER_TESTS=0` skips the container checks: forks can't run them, and the main fork runs them on the PR's head before the owner approves.
 - **Follow [docs/testing.md](docs/testing.md)** for what a test should check, how to name and size it, and which kind to write.
 - **Make each new test fail without its change.** Check that by reverting the change and running the test, and say that you did.
 - **Format the files you change** with `npx prettier --write`. `pnpm format:check` may flag files you didn't touch. Leave those alone.
