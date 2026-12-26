@@ -15,8 +15,8 @@ Every change reaches `main` through a pull request. A fork writes the change and
 
 GitHub verifies an SSH signature against the commit's **committer**: the key must be a signing key on the account whose verified email is the committer's. So:
 
-- **The committer is the owner,** as the signing key's `committer` in the runner config sets it. Never change it.
-- **The author shows who did the work:** `git commit --author "Claude (<fork id>) <noreply@anthropic.com>"`. A commit with `noreply@anthropic.com` as its committer shows as unverified (`unknown_key`), even when signed.
+- **The owner is the author and the committer** of every commit, as the signing key's `committer` in the runner config sets them. Commit with plain `git commit`, and never set another author or committer (`--author`, `user.name`, `user.email`, `git -c user.*`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`). A commit with `noreply@anthropic.com` as its committer shows as unverified (`unknown_key`), even when signed.
+- **The fork is credited with a trailer** at the end of the message: `Co-Authored-By: Claude (<fork id>) <noreply@anthropic.com>`.
 - **Never pass `--no-gpg-sign`.**
 
 Where the key comes from:
@@ -30,11 +30,11 @@ Where the key comes from:
   git config commit.gpgsign true
   ```
 
-  With the owner's name and email as the committer, and `--author` as above.
+  With the owner's name and email as author and committer, and the trailer as above.
 
 To check a pushed commit: `gh api repos/<owner>/<repo>/commits/<sha> --jq .commit.verification` shows `"verified": true`. Check each commit of a branch, not only whether it has a signature.
 
-To fix a branch's unverified commits, recreate each one on the same parent with the same tree and the same author (Claude), with the owner as committer and signed, then force-push with `--force-with-lease`. In a fork with the signing key, `git commit --amend --no-edit` does that for one commit, since the committer comes from the key's config.
+To fix a branch's unverified commits, recreate each one on the same parent with the same tree, with the owner as author and committer, signed, and the `Co-Authored-By: Claude (<fork id>) <noreply@anthropic.com>` trailer added to its message. Then force-push with `--force-with-lease`. In a fork with the signing key, `git commit --amend --reset-author` does that for one commit, since both come from the key's config: add the trailer when the editor opens, or pass the message with `-m`.
 
 ## 2. Open the pull request
 
