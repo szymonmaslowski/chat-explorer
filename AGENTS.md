@@ -31,6 +31,7 @@ This file is for coding agents: Claude Code (through `CLAUDE.md`), Codex, and an
   - Never approve a PR or merge one by hand: turn on auto-merge, and the PR merges once the owner approves it. Never change `.github/workflows` from a fork.
   - Always turn on auto-merge, even when the owner should check something first: their approval is that check. Say what to check in the PR, and confirm auto-merge is on in your report. See [docs/development-process.md](docs/development-process.md#2-open-the-pull-request).
   - Pushing needs the GitHub credential: see [docs/runner-github-credential.md](docs/runner-github-credential.md).
+  - **GitHub's rules for `main` are files in `.github/settings/`, and those files are the whole list.** `main` needs a PR, one approval from the owner (a new push dismisses it), resolved threads and the `checks` job, and allows only merge commits, no force pushes and no deletion. Only the owner can bypass it, and only for PRs. Only the owner applies the files: they run `pnpm github:settings` for a dry run, then `pnpm github:settings --apply`. A fork may change `repository.json` and the files under `rulesets/` in a PR, but never calls the GitHub API to change settings or runs `--apply`. See [docs/development-process.md](docs/development-process.md#4a-repository-settings-as-code).
 
 - **Every delete button asks to confirm.** Use `ConfirmButton`.
 - **Database changes are migrations** in `packages/backend/src/db/schema.ts`. Add them; never edit an old one. The deploy backs up the database before the daemon runs a new migration.
