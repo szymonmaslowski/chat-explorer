@@ -2,6 +2,7 @@
 import type { Fork } from '@shared/types';
 import { computed } from 'vue';
 import AttentionDot from './AttentionDot.vue';
+import BookmarkBadge from './BookmarkBadge.vue';
 import MediaIcon from './MediaIcon.vue';
 
 // What a glance at the fork's name should tell: its bookmarks, an answer not read yet, and that it
@@ -29,10 +30,7 @@ const archived = computed(() => props.fork.archivedAt !== null);
       :title="bookmarksLabel"
       @click="$emit('toggleBookmarks')"
     >
-      <svg viewBox="0 0 20 24" aria-hidden="true">
-        <path d="M3 1h14a1 1 0 0 1 1 1v21l-8-5-8 5V2a1 1 0 0 1 1-1z" />
-        <text x="10" y="11">{{ bookmarkCount > 99 ? '99+' : bookmarkCount }}</text>
-      </svg>
+      <BookmarkBadge :count="bookmarkCount" />
     </button>
     <AttentionDot v-if="unread" attention="unread" />
     <span v-if="archived" class="archived" role="img" aria-label="Archived" title="Archived">
@@ -72,24 +70,6 @@ const archived = computed(() => props.fork.archivedAt !== null);
   .bookmarks::before {
     inset: -0.75rem -0.55rem;
   }
-}
-
-.bookmarks svg {
-  display: block;
-  width: 1.25rem;
-  height: 1.5rem;
-}
-
-.bookmarks path {
-  fill: var(--caution);
-}
-
-.bookmarks text {
-  fill: var(--on-caution);
-  font-size: 11px;
-  font-weight: 700;
-  text-anchor: middle;
-  dominant-baseline: middle;
 }
 
 .archived {
