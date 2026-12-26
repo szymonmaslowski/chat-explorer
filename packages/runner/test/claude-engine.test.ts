@@ -194,7 +194,7 @@ describe('starting Claude Code in Docker', () => {
     expect(coding.join(' ')).not.toContain('/home/me/.chat-explorer/runner/config.json');
   });
 
-  it('tells a fork with a signing key to set only the author, so the signature stays verified', () => {
+  it('tells a fork with a signing key to commit as the user and credit itself in a trailer', () => {
     const signing = {
       name: 'Commit signing',
       type: 'signing' as const,
@@ -208,9 +208,12 @@ describe('starting Claude Code in Docker', () => {
       { ...spec, forkId: 'fork_0000000003', coding: true, credentials: [signing] },
       options,
     ).at(-1);
+    expect(prompt).toContain('with the user as author and committer');
     expect(prompt).toContain(
-      'Commit with --author "Claude (fork_0000000003) <noreply@anthropic.com>", never change the committer',
+      'end each message with the trailer "Co-Authored-By: Claude (fork_0000000003) <noreply@anthropic.com>"',
     );
+    expect(prompt).toContain('Never set an author or committer (--author');
+    expect(prompt).not.toContain('Commit with --author');
     expect(prompt).toContain('never pass --no-gpg-sign');
   });
 
