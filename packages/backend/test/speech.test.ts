@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { speechText } from '../src/speech/announcements.js';
+import { silentEngine } from '../src/speech/silent.js';
 import { chooseVoice, limitToSpeechLanguages } from '../src/speech/voices.js';
 import { createFakeEngine, createTestApp, createTestSpeaker, seedConversation } from './helpers.js';
 
@@ -297,5 +298,22 @@ describe('speech API', () => {
       json: { messageId: answer.id, block: { kind: 'text', text: '  ' } },
     });
     expect(empty.status).toBe(400);
+  });
+});
+
+describe('the silent speech engine', () => {
+  const secondsOf = (audio: Uint8Array) => {
+    const view = new DataView(audio.buffer);
+    return view.getUint32(40, true) / view.getUint32(28, true);
+  };
+
+  it('renders silence in a WAV file, about as long as reading the text, within bounds', async () => {
+    const engine = silentEngine();
+    const render = (text: string) => engine.synthesize(text, 'en', AbortSignal.timeout(1_000));
+    const sentence = await render('A sentence of about forty-five characters.');
+    expect(Buffer.from(sentence.subarray(8, 12)).toString('ascii')).toBe('WAVE');
+    expect(secondsOf(sentence)).toBe(3);
+    expect(secondsOf(await render('Hi.'))).toBe(2);
+    expect(secondsOf(await render('word '.repeat(200)))).toBe(10);
   });
 });

@@ -50,6 +50,11 @@ describe('settings', () => {
     expect(loadSettings(loadConfig()).publicUrl).toBe('https://mac.tailnet.ts.net');
   });
 
+  it('takes the silent speech engine, which the end-to-end tests use', () => {
+    writeSettings('{ "speech": { "engine": "silent" } }');
+    expect(loadSettings(loadConfig()).speech.engine).toBe('silent');
+  });
+
   it('names the problem in an invalid file', () => {
     writeSettings('{ "defaultModel": "gpt", "idelMinutes": 5 }');
     expect(() => loadSettings(loadConfig())).toThrow(SettingsError);
