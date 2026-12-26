@@ -1,4 +1,4 @@
-import { briefForm, briefRules, takeBrief } from '@chat-explorer/shared/brief.js';
+import { briefForm, takeBrief } from '@chat-explorer/shared/brief.js';
 import type { CompletionModel } from '@chat-explorer/shared/models.js';
 import type { BriefToWrite } from '@chat-explorer/shared/protocol.js';
 import type { ChatStore } from './store.js';
@@ -11,12 +11,6 @@ export const writerMessageLength = 6_000;
 export const writerTotalLength = 30_000;
 export const writerMaxMessages = 20;
 const writerMinMessages = 2;
-
-// The user's rules for the Brief of a fork, as the writer reads them; empty when there are none.
-// The one place they're read, so rules of a fork's own can join the chat's here.
-export function briefRulesOf(store: ChatStore, forkId: string) {
-  return briefRules(store.briefInstructions(store.forkExplorationId(forkId)));
-}
 
 // A message's own text can't close its block, or the block of all messages, early, as a pasted
 // prompt or a quoted reply might, in any case and spacing.
@@ -40,7 +34,8 @@ export function briefToWrite(store: ChatStore, forkId: string, pointId: string):
   while (newest.length > writerMinMessages && total > writerTotalLength) {
     total -= newest.shift()!.text.length;
   }
-  const rules = briefRulesOf(store, forkId);
+  // The fork's own rules, on top of the chat's, as its agent reads them.
+  const rules = store.briefRulesOf(forkId);
   const prompt = [
     `Below are the newest messages of one fork of a conversation in Chat Explorer, a chat app where conversations branch into forks, up to the message a new fork starts from. Write the fork's Brief as of the last message below, for an agent that continues from there without reading the messages: ${briefForm}.`,
     ...(rules ? [rules] : []),

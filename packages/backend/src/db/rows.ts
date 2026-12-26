@@ -78,6 +78,7 @@ export interface ForkRow {
   needs_summary: number;
   board_column_id: string | null;
   board_position: number;
+  brief_instructions: string;
 }
 
 export interface MessageRow {
@@ -280,6 +281,7 @@ export const toFork = (row: ForkRow): Fork => ({
   needsSummary: row.needs_summary === 1,
   boardColumnId: row.board_column_id,
   boardPosition: row.board_position,
+  briefInstructions: row.brief_instructions,
 });
 
 export const toMessage = (row: MessageRow): Message => ({

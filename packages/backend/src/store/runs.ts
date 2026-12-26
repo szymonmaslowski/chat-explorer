@@ -72,8 +72,8 @@ export class RunStore {
   // Leases whose engine is being asked for the fork's Brief: its reply is the Brief alone, so the
   // answer tool posts nothing meanwhile.
   private readonly askingBrief = new Set<string>();
-  // By lease: the chat's Brief rules the engine's standing instructions hold, which it got when it
-  // started. A change reaches a running engine once, in front of its next message.
+  // By lease: the Brief rules the engine's standing instructions hold, the chat's and the fork's,
+  // which it got when it started. A change reaches a running engine once, in front of its next message.
   private readonly briefRulesSeen = new Map<string, string>();
   // Forks the reader asked for a fresh Brief, waiting for the runner to ask the fork's engine. Lost
   // with a daemon restart; the reader can ask again.
@@ -548,14 +548,15 @@ export class RunStore {
   }
 
   markBriefRulesSeen(forkId: string, leaseId: string) {
-    const row = this.requireLease(forkId, leaseId);
-    this.briefRulesSeen.set(leaseId, this.chats.briefInstructions(row.exploration_id));
+    this.requireLease(forkId, leaseId);
+    this.briefRulesSeen.set(leaseId, this.chats.briefRulesOf(forkId));
   }
 
-  // The chat's Brief rules, when they changed since the engine last had them; null otherwise.
+  // The fork's Brief rules, the chat's and its own, when they changed since the engine last had
+  // them; null otherwise.
   briefRulesUpdate(forkId: string, leaseId: string) {
-    const row = this.requireLease(forkId, leaseId);
-    const current = this.chats.briefInstructions(row.exploration_id);
+    this.requireLease(forkId, leaseId);
+    const current = this.chats.briefRulesOf(forkId);
     const seen = this.briefRulesSeen.get(leaseId);
     if (seen === undefined || seen === current) return null;
     this.briefRulesSeen.set(leaseId, current);

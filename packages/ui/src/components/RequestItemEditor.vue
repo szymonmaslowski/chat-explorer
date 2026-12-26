@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { briefInstructionsMaxLength } from '@shared/brief';
 import { claudeModels, type ClaudeModel } from '@shared/models';
 import { packageRegistries, registryNames, type RegistryName } from '@shared/network';
 import type { ForkSettingsChanges, RequestAction } from '@shared/requests';
@@ -119,6 +120,15 @@ const credentialChoices = (chosen: string[]) => [...new Set([...props.credential
           @input="update({ brief: ($event.target as HTMLTextAreaElement).value })"
         />
       </label>
+      <label class="field">
+        <span>Brief instructions for the new fork, on top of the chat's (optional)</span>
+        <textarea
+          :value="action.briefInstructions ?? ''"
+          rows="2"
+          :maxlength="briefInstructionsMaxLength"
+          @input="update({ briefInstructions: ($event.target as HTMLTextAreaElement).value })"
+        />
+      </label>
       <div class="row">
         <label class="check">
           <input
@@ -233,6 +243,17 @@ const credentialChoices = (chosen: string[]) => [...new Set([...props.credential
         <input
           :value="settings.title"
           @input="updateSettings({ title: ($event.target as HTMLInputElement).value })"
+        />
+      </label>
+      <label v-if="settings.briefInstructions !== undefined" class="field">
+        <span>Brief instructions for this fork, on top of the chat's; empty removes them</span>
+        <textarea
+          :value="settings.briefInstructions"
+          rows="3"
+          :maxlength="briefInstructionsMaxLength"
+          @input="
+            updateSettings({ briefInstructions: ($event.target as HTMLTextAreaElement).value })
+          "
         />
       </label>
       <div class="row">

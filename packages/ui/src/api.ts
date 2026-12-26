@@ -172,6 +172,12 @@ export const api = {
     }),
   setForkAutonomous: (forkId: string, areas: AutonomousArea[], keepalive = false) =>
     call<Fork>(`/api/forks/${forkId}/autonomous`, { method: 'PATCH', json: { areas }, keepalive }),
+  setForkBriefInstructions: (forkId: string, briefInstructions: string, keepalive = false) =>
+    call<Fork>(`/api/forks/${forkId}/brief-instructions`, {
+      method: 'PATCH',
+      json: { briefInstructions },
+      keepalive,
+    }),
   setForkModel: (forkId: string, model: ClaudeModel | null) =>
     call<Fork>(`/api/forks/${forkId}/model`, { method: 'PATCH', json: { model } }),
   setForkNetwork: (forkId: string, network: ForkNetwork) =>

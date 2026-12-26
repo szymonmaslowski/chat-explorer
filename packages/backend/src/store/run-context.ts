@@ -1,6 +1,6 @@
 import { supervisorMessagePrefix, type ChatStore } from './store.js';
 import { noReply, type RunContext } from '@chat-explorer/shared/protocol.js';
-import { briefForm, briefRules } from '@chat-explorer/shared/brief.js';
+import { briefForm } from '@chat-explorer/shared/brief.js';
 import type { RequestStore } from './requests.js';
 import type { StartingBrief } from './starting-brief.js';
 
@@ -197,7 +197,7 @@ export function buildRunContext(
   const prompt = [
     systemPrompt,
     parentForkId === null && coordination ? coordinationPrompt : '',
-    briefRules(store.briefInstructions(explorationId)),
+    store.briefRulesOf(forkId),
   ]
     .filter(Boolean)
     .join('\n\n');

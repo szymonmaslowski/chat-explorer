@@ -10,10 +10,13 @@ import { notOffline, offline } from '../lib/online';
 import { plural } from '../lib/plural';
 import { armChip, chipAt } from '../lib/reference-click';
 import { referenceLookup } from '../lib/reference-lookup';
+import { outbox } from '../stores/outbox';
+import BriefInstructionsField from './BriefInstructionsField.vue';
 import MediaIcon from './MediaIcon.vue';
 
 // The fork's Brief, read-only. When the fork has moved on past it, a line says which message it
-// covers and how far behind it is, with a way to ask the fork for a fresh one.
+// covers and how far behind it is, with a way to ask the fork for a fresh one. Below it, the user's
+// own rules for this fork's Brief.
 const props = defineProps<{
   fork: Fork;
   brief: ForkBrief | null;
@@ -72,6 +75,15 @@ const coveredLabel = computed(() => {
   return `${who} of ${formatDateTime(message.createdAt)}`;
 });
 
+// On top of the chat's rules, which they win over where they differ. A new fork starts with none.
+const saveBriefInstructions = (text: string) =>
+  outbox.add({
+    type: 'fork.brief-instructions',
+    explorationId: props.fork.explorationId,
+    forkId: props.fork.id,
+    text,
+  });
+
 const asking = ref(false);
 const asked = ref(false);
 const askError = ref<string | null>(null);
@@ -129,6 +141,25 @@ async function askForBrief() {
       </p>
       <p v-if="askError" class="error" role="alert">{{ askError }}</p>
     </div>
+
+    <details
+      v-if="fork.archivedAt === null"
+      class="fork-rules"
+      :open="fork.briefInstructions !== ''"
+    >
+      <summary>Brief instructions for this fork</summary>
+      <BriefInstructionsField
+        :saved="fork.briefInstructions"
+        :subject="`brief-instructions ${fork.id}`"
+        label="Rules for this fork's Brief"
+        placeholder="Optional: how this fork should write its Brief"
+        @save="saveBriefInstructions"
+      >
+        On top of the chat's Brief instructions, set in
+        <RouterLink :to="`/e/${fork.explorationId}/f/${fork.id}/settings`">Chat settings</RouterLink
+        >; these win where they differ. A fork started from this one doesn't get them.
+      </BriefInstructionsField>
+    </details>
   </section>
 </template>
 
@@ -186,5 +217,21 @@ async function askForBrief() {
 
 .error {
   color: var(--danger);
+}
+
+.fork-rules {
+  margin-top: 1.25rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+
+.fork-rules summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.fork-rules[open] summary {
+  margin-bottom: 0.5rem;
 }
 </style>

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { briefInstructionsMaxLength } from '@chat-explorer/shared/brief.js';
 import { claudeModels } from '@chat-explorer/shared/models.js';
 import { registryNames } from '@chat-explorer/shared/network.js';
 import { autonomousAreas, type RequestAction } from '@chat-explorer/shared/requests.js';
@@ -10,6 +11,7 @@ export const modelSchema = z.enum(claudeModels).nullable();
 export const hostsSchema = z.array(z.string());
 export const registriesSchema = z.array(z.enum(registryNames));
 export const credentialsSchema = z.array(z.string());
+export const briefInstructionsSchema = z.string().max(briefInstructionsMaxLength);
 
 export const boardInputSchema = z.object({
   action: z.enum(['add_column', 'rename_column', 'delete_column', 'move_column', 'move_fork']),
@@ -34,6 +36,7 @@ export const forkSettingsChangesSchema = z.object({
   hosts: hostsSchema.optional(),
   registries: registriesSchema.optional(),
   credentials: credentialsSchema.optional(),
+  briefInstructions: briefInstructionsSchema.optional(),
 });
 
 export const requestActionSchema: z.ZodType<RequestAction> = z.discriminatedUnion('kind', [
@@ -50,6 +53,7 @@ export const requestActionSchema: z.ZodType<RequestAction> = z.discriminatedUnio
     hosts: hostsSchema,
     registries: registriesSchema,
     credentials: credentialsSchema,
+    briefInstructions: briefInstructionsSchema.optional(),
   }),
   z.object({ kind: z.literal('message'), forkId: z.string(), text: z.string() }),
   z.object({

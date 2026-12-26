@@ -392,6 +392,13 @@ export function createApp(options: AppOptions) {
     return context.json(store.setForkModel(context.req.param('id'), model));
   });
 
+  app.patch('/api/forks/:id/brief-instructions', async (context) => {
+    const { briefInstructions } = z
+      .object({ briefInstructions: z.string().max(briefInstructionsMaxLength) })
+      .parse(await context.req.json());
+    return context.json(store.setForkBriefInstructions(context.req.param('id'), briefInstructions));
+  });
+
   app.patch('/api/forks/:id/network', async (context) => {
     const forkId = context.req.param('id');
     const { credentials, ...rest } = forkNetworkBody.parse(await context.req.json());
@@ -1039,7 +1046,10 @@ export function createApp(options: AppOptions) {
     if (!exploration || !attachment?.live || attachment.sessionId !== sessionId) {
       return context.json({ explorationId: null, forks: [] });
     }
-    const { working, arrived, briefRules } = hub.duringWork(exploration.id, attachment.shimId);
+    const { working, arrived, briefRules, forkBriefRules } = hub.duringWork(
+      exploration.id,
+      attachment.shimId,
+    );
     const followUps = options.runs.shimFollowUps(exploration.id, attachment.shimId);
     const steps = [
       ...texts.map((text) => ({ kind: 'text' as const, text })),
@@ -1056,7 +1066,13 @@ export function createApp(options: AppOptions) {
     }
     const shown = working.length > 0 || followUps.length > 0;
     const remind = shown && progressLines.count(attachment.shimId, texts.length > 0, tool !== null);
-    return context.json({ explorationId: exploration.id, forks: arrived, remind, briefRules });
+    return context.json({
+      explorationId: exploration.id,
+      forks: arrived,
+      remind,
+      briefRules,
+      forkBriefRules,
+    });
   });
 
   internal.get('/sessions/:sessionId/exploration', (context) =>

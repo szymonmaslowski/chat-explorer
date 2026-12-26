@@ -580,4 +580,8 @@ export const migrations = [
   -- starts after that turn's answer. Its items run when the turn ends.
   ALTER TABLE action_requests ADD COLUMN deferred INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- The user's own rules for how one fork writes its Brief, on top of the chat's; empty when none.
+  ALTER TABLE forks ADD COLUMN brief_instructions TEXT NOT NULL DEFAULT '';
+  `,
 ];

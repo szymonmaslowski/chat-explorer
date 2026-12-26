@@ -10,6 +10,7 @@ import {
   hostsSchema,
   modelSchema,
   registriesSchema,
+  briefInstructionsSchema,
 } from './request-schemas.js';
 
 // The arguments of each request tool, as a fork's Claude and the terminal send them, and the
@@ -22,6 +23,7 @@ const settingsShape = {
   hosts: hostsSchema.optional().describe(fields.hosts),
   registries: registriesSchema.optional().describe(fields.registries),
   credentials: credentialsSchema.optional().describe(fields.credentials),
+  briefInstructions: briefInstructionsSchema.optional().describe(fields.briefInstructions),
 };
 
 export const requestToolShapes = {
@@ -91,6 +93,7 @@ export const coordinationActions = {
     hosts: args.hosts ?? [],
     registries: args.registries ?? [],
     credentials: args.credentials ?? [],
+    ...(args.briefInstructions?.trim() ? { briefInstructions: args.briefInstructions.trim() } : {}),
   }),
   request_message: (args: RequestToolArgs['request_message']): RequestAction => ({
     kind: 'message',
@@ -109,6 +112,7 @@ export const coordinationActions = {
         hosts: args.hosts,
         registries: args.registries,
         credentials: args.credentials,
+        briefInstructions: args.briefInstructions,
       }).filter(([, value]) => value !== undefined),
     ),
   }),

@@ -1,4 +1,8 @@
-import { briefRules, briefRulesChange } from '@chat-explorer/shared/brief.js';
+import {
+  briefRules,
+  chatBriefRulesChange,
+  forkBriefRulesChange,
+} from '@chat-explorer/shared/brief.js';
 import type { SessionStatus } from '@chat-explorer/shared/types.js';
 import { StoreError } from './errors.js';
 import type { EventBus } from './event-bus.js';
@@ -40,6 +44,9 @@ export class FeedbackHub {
   // The chat's Brief rules last handed to the attached session, so a change made while it works
   // reaches it once, at its next tool call.
   private readonly handedBriefRules = new Map<string, { shimId: string; instructions: string }>();
+  // By chat: each fork's own Brief rules as handed to the attached session with the fork, likewise.
+  // A deleted chat's go with it.
+  private readonly handedForkBriefRules = new Map<string, Map<string, string>>();
   private readonly statusTimer: NodeJS.Timeout;
 
   constructor(
@@ -63,6 +70,7 @@ export class FeedbackHub {
         this.lastStatus.delete(explorationId);
         this.handedNotes.delete(explorationId);
         this.handedBriefRules.delete(explorationId);
+        this.handedForkBriefRules.delete(explorationId);
         return;
       }
       this.refreshStatus(explorationId);
@@ -176,6 +184,7 @@ export class FeedbackHub {
     if (forks.length === 0 && notesNeedingTopic.length === 0) return null;
     for (const note of notesNeedingTopic) handed.noteIds.add(note.noteId);
     for (const fork of forks) this.handedTips.set(fork.forkId, fork.inReplyTo);
+    this.markForkBriefRulesHanded(explorationId, forks);
     const instructions = this.store.briefInstructions(explorationId);
     this.handedBriefRules.set(explorationId, { shimId, instructions });
     return {
@@ -189,12 +198,41 @@ export class FeedbackHub {
   }
 
   // While the attached session works: the forks it answers, those of them with messages it has not
-  // been handed yet, and the chat's Brief rules when they changed since it was last handed them.
+  // been handed yet, and the Brief rules that changed since it was last handed them: the chat's,
+  // and the own rules of the forks it answers. A fork that arrives brings its own rules with it.
   duringWork(explorationId: string, shimId: string) {
     const working = this.heldPendingForks(explorationId, shimId);
     const arrived = working.filter((fork) => this.handedTips.get(fork.forkId) !== fork.inReplyTo);
     for (const fork of arrived) this.handedTips.set(fork.forkId, fork.inReplyTo);
-    return { working, arrived, briefRules: this.briefRulesUpdate(explorationId, shimId) };
+    const forkBriefRules = working
+      .filter((fork) => !arrived.includes(fork))
+      .flatMap((fork) => {
+        const handed = this.forkBriefRulesHanded(explorationId).get(fork.forkId);
+        const current = this.store.fork(fork.forkId).briefInstructions;
+        if (handed === undefined || handed === current) return [];
+        return [{ forkId: fork.forkId, text: forkBriefRulesChange(current) }];
+      });
+    this.markForkBriefRulesHanded(explorationId, working);
+    return {
+      working,
+      arrived,
+      briefRules: this.briefRulesUpdate(explorationId, shimId),
+      forkBriefRules,
+    };
+  }
+
+  private forkBriefRulesHanded(explorationId: string) {
+    let handed = this.handedForkBriefRules.get(explorationId);
+    if (!handed) {
+      handed = new Map();
+      this.handedForkBriefRules.set(explorationId, handed);
+    }
+    return handed;
+  }
+
+  private markForkBriefRulesHanded(explorationId: string, forks: { forkId: string }[]) {
+    const handed = this.forkBriefRulesHanded(explorationId);
+    for (const { forkId } of forks) handed.set(forkId, this.store.fork(forkId).briefInstructions);
   }
 
   private briefRulesUpdate(explorationId: string, shimId: string) {
@@ -202,7 +240,7 @@ export class FeedbackHub {
     const current = this.store.briefInstructions(explorationId);
     if (handed?.shimId !== shimId || handed.instructions === current) return null;
     handed.instructions = current;
-    return briefRulesChange(current);
+    return chatBriefRulesChange(current);
   }
 
   private heldPendingForks(explorationId: string, shimId: string) {
