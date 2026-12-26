@@ -1266,10 +1266,7 @@ export class ChatStore {
   // The ask once more, after a reply to it whose Brief was over the limit.
   briefAskTooLong(forkId: string, length: number) {
     const fork = this.requireForkRow(forkId);
-    const ask = briefAsk(
-      this.forkBrief(fork.id)?.text ?? null,
-      this.briefInstructions(fork.exploration_id),
-    );
+    const ask = briefAsk(this.forkBrief(fork.id)?.text ?? null, this.briefRulesOf(fork.id));
     return `${briefTooLongNote(length)}\n\n${ask}`;
   }
 
