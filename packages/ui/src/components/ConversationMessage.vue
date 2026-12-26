@@ -4,6 +4,7 @@ import type { Comment, Message, MessageFile } from '@shared/types';
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { withoutTagLines } from '@shared/answer-tags';
+import { briefMaxLength, tooLongBrief } from '@shared/brief';
 import { renderComment, renderMarkdown } from '@shared/markdown';
 import { useCopied } from '../composables/useCopied';
 import { fileIdOfImage, useImageViewer } from '../composables/useImageViewer';
@@ -53,9 +54,18 @@ const imageSize = (fileId: string) => {
   return file?.width && file.height ? { width: file.width, height: file.height } : null;
 };
 const references = computed(() => referenceLookup(props.message.explorationId));
+// A Brief block over the limit, which the daemon left in the answer so nothing is lost: it shows
+// folded below the answer, not as part of it.
+const tooLong = computed(() =>
+  props.message.role === 'assistant' ? tooLongBrief(props.message.content) : null,
+);
+const shownContent = computed(() => tooLong.value?.rest ?? props.message.content);
+const tooLongHtml = computed(() =>
+  tooLong.value ? renderMarkdown(tooLong.value.text, undefined, undefined, references.value) : '',
+);
 const html = computed(() =>
-  props.message.content
-    ? renderMarkdown(props.message.content, props.answeredPart, imageSize, references.value, true)
+  shownContent.value
+    ? renderMarkdown(shownContent.value, props.answeredPart, imageSize, references.value, true)
     : '',
 );
 const commentHtmls = computed(
@@ -104,7 +114,7 @@ void checkSpeechAvailable();
 const { copied, copy } = useCopied();
 // The cards of what an answer part answers are left out: they only make sense beside the chat.
 const copyMessage = () => {
-  const content = withoutTagLines(props.message.content);
+  const content = withoutTagLines(shownContent.value);
   return copy({ plain: content, html: renderMarkdown(content) });
 };
 
@@ -390,6 +400,14 @@ onMounted(findBlocks);
         @click="onContentClick"
         v-html="html"
       />
+      <details v-if="tooLong" class="brief-too-long">
+        <summary>
+          Brief too long, not saved ({{ tooLong.text.length.toLocaleString('en-GB') }} of
+          {{ briefMaxLength.toLocaleString('en-GB') }} characters)
+        </summary>
+        <!-- eslint-disable-next-line vue/no-v-html -->
+        <div class="brief-too-long-text" v-html="tooLongHtml" />
+      </details>
     </template>
     <footer v-if="jumpable" class="message-end">
       <button
@@ -650,5 +668,24 @@ onMounted(findBlocks);
 
 .content :deep(p:last-child) {
   margin-bottom: 0;
+}
+
+.brief-too-long {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.brief-too-long summary {
+  cursor: pointer;
+}
+
+.brief-too-long-text {
+  margin-top: 0.5rem;
+  overflow-wrap: anywhere;
+  color: var(--text);
 }
 </style>

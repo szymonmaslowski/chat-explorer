@@ -517,6 +517,40 @@ describe('the runner', () => {
     await runner.stop();
   });
 
+  it('says why a Brief over the limit is asked for again, once more at most, holding messages meanwhile', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId, messages } = setup();
+    const block = (length: number) => `<brief>\n${'x'.repeat(length)}\n</brief>`;
+    const reply = (answer: string) =>
+      engineRuns[0]!.emit({ type: 'turn-finished', answer, failed: false, contextWindow: null });
+    const answers = () => messages().filter((message) => message.role === 'assistant').length;
+    const answersBefore = answers();
+    const briefBefore = store.forkBrief(mainForkId);
+    runner.start();
+    store.submit(explorationId, mainForkId, 'First');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    reply(`The answer.\n\n${block(3_340)}`);
+    await until(() => engineRuns[0]!.sent.length === 2);
+    expect(engineRuns[0]!.sent[1]).toMatch(
+      /^Your Brief was 3,340 characters, over the 3,000 limit: write a shorter one\.\n\nReply with only/,
+    );
+    store.submit(explorationId, mainForkId, 'Sent during the ask');
+    // The reply to the ask is too long as well: asked once more, saying so.
+    reply(block(3_100));
+    await until(() => engineRuns[0]!.sent.length === 3);
+    expect(engineRuns[0]!.sent[2]).toMatch(
+      /^Your Brief was 3,100 characters, over the 3,000 limit/,
+    );
+    // Too long again: no third ask, and the held message starts the next turn.
+    reply(block(3_050));
+    await until(() => engineRuns[0]!.sent.length === 4);
+    expect(engineRuns[0]!.sent[3]).toMatch(/Sent during the ask$/);
+    expect(engineRuns[0]!.sent[3]).toContain("Your last reply's Brief was 3,340 characters");
+    // Nothing of the asks' replies is kept or posted; the answer is.
+    expect(store.forkBrief(mainForkId)).toEqual(briefBefore);
+    expect(answers()).toBe(answersBefore + 1);
+    await runner.stop();
+  });
+
   it('asks for the Brief only once, and holds a message sent meanwhile for the next turn', async () => {
     const { runner, engineRuns, store, explorationId, mainForkId, messages } = setup();
     runner.start();
