@@ -13,6 +13,12 @@ describe('Brief written migration', () => {
     const before = migrations.findIndex((migration) =>
       migration.includes('ALTER TABLE fork_briefs ADD COLUMN written_at'),
     );
+    // It comes after the fork Brief instructions migration, which reached main first.
+    expect(before).toBe(
+      migrations.findIndex((migration) =>
+        migration.includes('ALTER TABLE forks ADD COLUMN brief_instructions'),
+      ) + 1,
+    );
     for (const migration of migrations.slice(0, before)) old.exec(migration);
     old.exec(`PRAGMA user_version = ${before};
       INSERT INTO explorations (id, created_at, updated_at) VALUES ('chat_one', 1, 1);
