@@ -14,7 +14,7 @@ const modelPath = whisperModelPath(
 );
 const canRun = process.platform === 'darwin' && dictationAvailability(modelPath).available;
 
-describe.skipIf(!canRun)('real Whisper', () => {
+describe.skipIf(!canRun)('real Whisper (needs macOS and the downloaded model)', () => {
   it('transcribes speech', { timeout: 60_000 }, async () => {
     const audioPath = join(mkdtempSync(join(tmpdir(), 'chat-explorer-speech-')), 'speech.wav');
     execFileSync('say', [
