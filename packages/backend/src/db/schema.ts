@@ -584,4 +584,13 @@ export const migrations = [
   -- The user's own rules for how one fork writes its Brief, on top of the chat's; empty when none.
   ALTER TABLE forks ADD COLUMN brief_instructions TEXT NOT NULL DEFAULT '';
   `,
+  `
+  -- When the Brief's text was written, and the message it was written with, apart from the newest
+  -- confirmation (updated_at, covers_message_id), which <brief-unchanged/> moves without a new text.
+  -- A Brief written before this has only its newest confirmation to go by: the reply that carried
+  -- its block keeps no trace of it.
+  ALTER TABLE fork_briefs ADD COLUMN written_at INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE fork_briefs ADD COLUMN written_message_id TEXT;
+  UPDATE fork_briefs SET written_at = updated_at, written_message_id = covers_message_id;
+  `,
 ];

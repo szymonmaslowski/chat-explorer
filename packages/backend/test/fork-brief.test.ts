@@ -36,6 +36,8 @@ describe('fork briefs', () => {
       text: 'Builds the Brief.',
       updatedAt: 2_000_000,
       coversMessageId: reply.id,
+      writtenAt: 2_000_000,
+      writtenMessageId: reply.id,
     });
   });
 
@@ -69,13 +71,16 @@ describe('fork briefs', () => {
       text: 'Second',
       updatedAt: 3_000_000,
       coversMessageId: second.id,
+      writtenAt: 3_000_000,
+      writtenMessageId: second.id,
     });
     expect(database.get('SELECT count(*) AS count FROM fork_briefs')).toEqual({ count: 1 });
   });
-  it('moves the cover to a reply that says the Brief still holds, and keeps the text', () => {
+  it('moves the cover to a reply that says the Brief still holds, and keeps the text and when it was written', () => {
     const { store, clock } = createTestStore();
     const { explorationId, mainForkId } = seedConversation(store);
-    store.addRunnerAnswer(mainForkId, withBrief('One.', 'Still true'));
+    clock.now = 2_500_000;
+    const written = store.addRunnerAnswer(mainForkId, withBrief('One.', 'Still true'));
     ask(store, explorationId, mainForkId, 'A small question');
     clock.now = 4_000_000;
     const reply = store.addRunnerAnswer(mainForkId, 'A small answer.\n\n<brief-unchanged/>');
@@ -85,7 +90,22 @@ describe('fork briefs', () => {
       text: 'Still true',
       updatedAt: 4_000_000,
       coversMessageId: reply.id,
+      writtenAt: 2_500_000,
+      writtenMessageId: written.id,
     });
+  });
+
+  it('keeps the Brief, when it was written and its cover, after a reply whose Brief is over the limit', () => {
+    const { store, clock } = createTestStore();
+    const { explorationId, mainForkId } = seedConversation(store);
+    clock.now = 2_500_000;
+    store.addRunnerAnswer(mainForkId, withBrief('One.', 'Still the Brief'));
+    const before = store.forkBrief(mainForkId);
+    ask(store, explorationId, mainForkId, 'Go on');
+    clock.now = 4_000_000;
+    const reply = store.addRunnerAnswer(mainForkId, withBrief('Two.', 'x'.repeat(3_001)));
+    expect(reply.content).toContain('<brief>');
+    expect(store.forkBrief(mainForkId)).toEqual(before);
   });
 
   it('ignores the unchanged marker on a fork that has no Brief', () => {
