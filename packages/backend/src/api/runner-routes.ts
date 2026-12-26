@@ -186,7 +186,9 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
       bus,
       () => {
         if (runs.stopRequested(forkId, leaseId)) return { messages: [], stop: true };
-        if (runs.restartRequested(leaseId)) return { messages: [], stop: false };
+        if (runs.restartRequested(leaseId) || runs.owedToTerminal(forkId, leaseId)) {
+          return { messages: [], stop: false };
+        }
         const pending = runs.pendingInput(forkId, leaseId, after);
         if (pending.length > 0) return { messages: pending, stop: false };
         // The reader's ask for a fresh Brief waits behind any message, whose turn writes one.
@@ -197,7 +199,9 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     );
     const { coding, network } = store.fork(forkId);
     const model = store.forkModel(forkId);
-    const restart = runs.takeRestart(forkId, leaseId);
+    // A fork the terminal answers now goes back to it the way a restart lets a container go:
+    // between turns, without the messages that wait.
+    const restart = runs.takeRestart(forkId, leaseId) || runs.owedToTerminal(forkId, leaseId);
     if (!input) {
       return context.json<RunInput>({
         messages: [],

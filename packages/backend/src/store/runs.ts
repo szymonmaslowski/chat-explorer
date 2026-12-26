@@ -380,6 +380,16 @@ export class RunStore {
     return this.restarts.has(leaseId);
   }
 
+  // A fork the runner still holds that an attached terminal session answers now, as when the
+  // session attached again after the runner took the main fork while it was away. The runner's
+  // container lets it go once no turn runs, so the next message reaches the session instead of
+  // the container left idling with the lease.
+  owedToTerminal(forkId: string, leaseId: string) {
+    const row = this.requireLease(forkId, leaseId);
+    if (isShimRunnerId(row.runner_id) || !this.isIdle(forkId)) return false;
+    return !this.answerable(forkId, row.exploration_id);
+  }
+
   // The runner stopped the turn: the messages it had count as handled, without an answer, and
   // the fork is free again.
   stopped(forkId: string, leaseId: string, upToMessageId: string | null) {
@@ -802,6 +812,23 @@ export class RunStore {
   releaseShimFollowUps(shimId: string) {
     for (const row of this.answeredShimRows(shimRunnerId(shimId)))
       this.releaseFollowUp(row.fork_id);
+  }
+
+  // The session detached: every fork it holds is free at once, answered or not, so the runner
+  // takes the main fork's waiting messages without waiting for the session's lease to run out,
+  // and without counting the session's going as a failed attempt.
+  releaseShimLeases(shimId: string) {
+    const held = this.db.all<ForkRunRow>(
+      'SELECT * FROM fork_runs WHERE runner_id = ? AND lease_id IS NOT NULL',
+      shimRunnerId(shimId),
+    );
+    for (const row of held) {
+      this.followUps.delete(row.fork_id);
+      // A turn the session left unanswered ended there, as a lease running out would mark it.
+      if (this.hasUnanswered(row.fork_id)) this.interrupt(row);
+      this.update(row.fork_id, { ...noLease, cut_off: 0, status: 'idle', status_detail: null });
+      this.publishRun(row.fork_id);
+    }
   }
 
   // Answered forks of sessions that died, whose leases ran out, that made no step for long, or
