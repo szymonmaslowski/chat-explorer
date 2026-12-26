@@ -1,5 +1,5 @@
-// The engines' only way out. It runs in its own container with `node -e`, so it may import only
-// Node's own modules. Each engine container signs in with its fork's id and a token as proxy
+// The engines' only way out. It runs in its own container, started by `start-egress-proxy.mjs`, and
+// imports only Node's own modules. Each engine container signs in with its fork's id and a token as proxy
 // credentials. The runner writes `<policies>/<id>.json` with that token and the fork's hosts when
 // the container starts, rewrites it when the hosts change, and removes it when the container ends.
 // The policy also names hosts the runner's config allows on your own network, and hidden hosts,
