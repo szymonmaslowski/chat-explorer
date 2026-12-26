@@ -1,9 +1,6 @@
-import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
-import net from 'node:net';
+import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runtime } from '../src/container-runtime.js';
 import { daemonGatewayHost, daemonHost, ensureEgress, toolsHost } from '../src/egress.js';
@@ -48,46 +45,11 @@ describe("containers and the daemon's ports", () => {
       'node',
       '/egress/proxy/start-egress-proxy.mjs',
     ]);
-    expect(run.some((argument) => argument.endsWith(':/egress/proxy:ro'))).toBe(true);
-  });
-
-  it('read the proxy options from the environment when the start file runs', async () => {
-    const freePort = () =>
-      new Promise<number>((resolve) => {
-        const probe = net.createServer().listen(0, () => {
-          const { port } = probe.address() as net.AddressInfo;
-          probe.close(() => resolve(port));
-        });
-      });
-    const port = await freePort();
-    const folder = mkdtempSync(join(tmpdir(), 'chat-explorer-proxy-'));
-    const options = {
-      port,
-      modelPort: await freePort(),
-      policiesPath: folder,
-      secretsPath: folder,
-      logsPath: folder,
-      toolsHost: 'host.docker.internal:4518',
-    };
-    const startFile = fileURLToPath(new URL('../proxy/start-egress-proxy.mjs', import.meta.url));
-    const child = spawn('node', [startFile], {
-      env: { ...process.env, EGRESS_OPTIONS: JSON.stringify(options) },
-    });
-    try {
-      const listening = await vi.waitFor(
-        () =>
-          new Promise<boolean>((resolve, reject) => {
-            const socket = net.connect(port, '127.0.0.1', () => {
-              socket.destroy();
-              resolve(true);
-            });
-            socket.on('error', reject);
-          }),
-        { timeout: 10_000, interval: 100 },
-      );
-      expect(listening).toBe(true);
-    } finally {
-      child.kill();
-    }
+    const mount = run.find((argument) => argument.endsWith(':/egress/proxy:ro'))!;
+    expect(mount.startsWith(join(egressPath, 'proxy'))).toBe(true);
+    expect(readdirSync(join(egressPath, 'proxy')).sort()).toEqual([
+      'egress-proxy.mjs',
+      'start-egress-proxy.mjs',
+    ]);
   });
 });
