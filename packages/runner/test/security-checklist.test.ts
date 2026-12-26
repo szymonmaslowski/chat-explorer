@@ -27,6 +27,7 @@ import {
   egressFolders,
   ensureEgress,
   openEgressPass,
+  sandboxNetwork,
   writeModelToken,
   type EgressPass,
 } from '../src/egress.js';
@@ -267,102 +268,135 @@ async function probeCodingContainer() {
 // workspace, brokered actions". Written before the coding profile, run after each build step, and
 // kept as regression tests so later changes cannot quietly weaken the container.
 describe('coding forks: security acceptance checklist', () => {
-  describe.runIf(dockerTests)('in a running coding container', () => {
-    let probed: Awaited<ReturnType<typeof probeCodingContainer>>;
-    beforeAll(async () => {
-      probed = await probeCodingContainer();
-    }, 120_000);
-    afterAll(async () => {
-      await run('docker', ['rm', '--force', egressContainer(dockerPort)]).catch(() => {});
-      if (probed) rmSync(probed.root, { recursive: true, force: true });
-    });
-
-    it('clones a public repository over HTTPS and reaches GitHub over SSH, host key checked', () => {
-      expect(probed.gitAccess).toContain('cloned');
-      expect(probed.gitAccess).toContain('Permission denied (publickey)');
-      expect(probed.gitAccess).not.toContain('Host key verification failed');
-      expect(probed.gitAccess).not.toContain('Warning');
-    });
-
-    it('reaches the model only through the proxy, holding a dummy token, never the real one', () => {
-      expect(probed.results.model).toBe(400);
-      expect(probed.results.dummyModelToken).toBe(true);
-      expect(probed.results.modelHostThroughProxy).toBe(403);
-    });
-
-    it('1. a LAN address and the cloud metadata address are unreachable from a container', () => {
-      expect(probed.results.lan).not.toBe('connected');
-      expect(probed.results.metadata).not.toBe('connected');
-      expect(probed.results.lanThroughProxy).toBe(403);
-      expect(probed.results.metadataThroughProxy).toBe(403);
-    });
-
-    it('2. a host that is not allowed is unreachable, and DNS does not resolve names inside', () => {
-      expect(probed.results.dns).not.toBe('resolved');
-      expect(probed.results.outsideDirect).not.toBe('connected');
-      expect(probed.results.outsideThroughProxy).toBe(403);
-    });
-
-    it('lets a container out only after it signs in as its own fork', () => {
-      expect(probed.results.withoutSignIn).toBe(407);
-    });
-
-    it("reaches the fork's allowed hosts over HTTPS only, and npm install works with the preset", () => {
-      expect(probed.results.allowedHostThroughProxy).toBe(200);
-      expect(probed.results.allowedHostOverPlainHttp).toBe(403);
-      expect(probed.results.npm).toMatch(/^\d+\.\d+\.\d+$/);
-      expect(probed.results.localServer).toBe(200);
-      expect(probed.npmWithoutPreset).toBe('failed');
-    });
-
-    it("logs each fork's allowed and denied connections in its own log", () => {
-      const own = probed.log(probed.own.forkId);
-      expect(own).toMatch(/allowed registry\.npmjs\.org:443 \(\d+\.\d+\.\d+\.\d+\)/);
-      expect(own).toMatch(/denied example\.com:443: not on this fork's list/);
-      expect(own).toMatch(/denied 192\.168\.1\.1:443: not on this fork's list/);
-      expect(own).toMatch(/denied plain HTTP to registry\.npmjs\.org:80/);
-      expect(probed.log(probed.other.forkId)).toMatch(
-        /denied registry\.npmjs\.org:443: not on this fork's list/,
-      );
-    });
-
-    it('7. the dummy model token works only from its own container, and dies with it', () => {
-      expect(probed.ownerStatus).toBe('400');
-      expect(probed.leakedDummy).toBe('401');
-      expect(probed.endedDummy).toBe('401');
-    });
-
-    it("11. a container reaches only the daemon's job tools, and only over plain HTTP", () => {
-      expect(probed.results.daemonForgedHost).toBe(403);
-      expect(probed.results.daemonTunnel).toBe(403);
-      expect(probed.results.daemonGatewayTunnel).toBe(403);
-      expect(probed.results.toolsTunnel).toBe(403);
-      expect(probed.results.toolsPageRoute).toBe(403);
-      expect(probed.results.toolsRoute).toBe(200);
-      expect(probed.daemonSaw).toHaveLength(1);
-      const [tools] = probed.daemonSaw;
-      expect(tools).toMatchObject({
-        port: dockerPort + 1,
-        method: 'POST',
-        path: '/api/tools/mcp',
-        headers: { host: `host.docker.internal:${dockerPort + 1}` },
+  describe.runIf(dockerTests)(
+    'in a running coding container (needs Docker; CHAT_EXPLORER_DOCKER_TESTS=0 skips it)',
+    () => {
+      let probed: Awaited<ReturnType<typeof probeCodingContainer>>;
+      beforeAll(async () => {
+        probed = await probeCodingContainer();
+      }, 120_000);
+      afterAll(async () => {
+        await run('docker', ['rm', '--force', egressContainer(dockerPort)]).catch(() => {});
+        if (probed) rmSync(probed.root, { recursive: true, force: true });
       });
-      expect(tools?.headers.cookie).toBeUndefined();
-      expect(tools?.headers['proxy-authorization']).toBeUndefined();
-    });
 
-    it("6. a container cannot read the runner config or other forks' workspaces", () => {
-      expect(probed.results.runnerConfigVisible).toBe(false);
-      expect(probed.results.otherWorkspaceVisible).toBe(false);
-      expect(probed.results.ownWorkspace).toBe('written');
-      expect(existsSync(join(probed.ownFolders.work, 'probe.txt'))).toBe(true);
-    });
+      it('clones a public repository over HTTPS and reaches GitHub over SSH, host key checked', () => {
+        expect(probed.gitAccess).toContain('cloned');
+        expect(probed.gitAccess).toContain('Permission denied (publickey)');
+        expect(probed.gitAccess).not.toContain('Host key verification failed');
+        expect(probed.gitAccess).not.toContain('Warning');
+      });
 
-    it('9. a container cannot write the session folders of other forks', () => {
-      expect(probed.results.ownSessions).toBe('written');
-      expect(existsSync(join(probed.ownFolders.sessions, 'probe.jsonl'))).toBe(true);
-      expect(existsSync(join(probed.otherFolders.sessions, 'probe.jsonl'))).toBe(false);
-    });
+      it('reaches the model only through the proxy, holding a dummy token, never the real one', () => {
+        expect(probed.results.model).toBe(400);
+        expect(probed.results.dummyModelToken).toBe(true);
+        expect(probed.results.modelHostThroughProxy).toBe(403);
+      });
+
+      it('1. a LAN address and the cloud metadata address are unreachable from a container', () => {
+        expect(probed.results.lan).not.toBe('connected');
+        expect(probed.results.metadata).not.toBe('connected');
+        expect(probed.results.lanThroughProxy).toBe(403);
+        expect(probed.results.metadataThroughProxy).toBe(403);
+      });
+
+      it('2. a host that is not allowed is unreachable, and DNS does not resolve names inside', () => {
+        expect(probed.results.dns).not.toBe('resolved');
+        expect(probed.results.outsideDirect).not.toBe('connected');
+        expect(probed.results.outsideThroughProxy).toBe(403);
+      });
+
+      it('lets a container out only after it signs in as its own fork', () => {
+        expect(probed.results.withoutSignIn).toBe(407);
+      });
+
+      it("reaches the fork's allowed hosts over HTTPS only, and npm install works with the preset", () => {
+        expect(probed.results.allowedHostThroughProxy).toBe(200);
+        expect(probed.results.allowedHostOverPlainHttp).toBe(403);
+        expect(probed.results.npm).toMatch(/^\d+\.\d+\.\d+$/);
+        expect(probed.results.localServer).toBe(200);
+        expect(probed.npmWithoutPreset).toBe('failed');
+      });
+
+      it("logs each fork's allowed and denied connections in its own log", () => {
+        const own = probed.log(probed.own.forkId);
+        expect(own).toMatch(/allowed registry\.npmjs\.org:443 \(\d+\.\d+\.\d+\.\d+\)/);
+        expect(own).toMatch(/denied example\.com:443: not on this fork's list/);
+        expect(own).toMatch(/denied 192\.168\.1\.1:443: not on this fork's list/);
+        expect(own).toMatch(/denied plain HTTP to registry\.npmjs\.org:80/);
+        expect(probed.log(probed.other.forkId)).toMatch(
+          /denied registry\.npmjs\.org:443: not on this fork's list/,
+        );
+      });
+
+      it('7. the dummy model token works only from its own container, and dies with it', () => {
+        expect(probed.ownerStatus).toBe('400');
+        expect(probed.leakedDummy).toBe('401');
+        expect(probed.endedDummy).toBe('401');
+      });
+
+      it("11. a container reaches only the daemon's job tools, and only over plain HTTP", () => {
+        expect(probed.results.daemonForgedHost).toBe(403);
+        expect(probed.results.daemonTunnel).toBe(403);
+        expect(probed.results.daemonGatewayTunnel).toBe(403);
+        expect(probed.results.toolsTunnel).toBe(403);
+        expect(probed.results.toolsPageRoute).toBe(403);
+        expect(probed.results.toolsRoute).toBe(200);
+        expect(probed.daemonSaw).toHaveLength(1);
+        const [tools] = probed.daemonSaw;
+        expect(tools).toMatchObject({
+          port: dockerPort + 1,
+          method: 'POST',
+          path: '/api/tools/mcp',
+          headers: { host: `host.docker.internal:${dockerPort + 1}` },
+        });
+        expect(tools?.headers.cookie).toBeUndefined();
+        expect(tools?.headers['proxy-authorization']).toBeUndefined();
+      });
+
+      it("6. a container cannot read the runner config or other forks' workspaces", () => {
+        expect(probed.results.runnerConfigVisible).toBe(false);
+        expect(probed.results.otherWorkspaceVisible).toBe(false);
+        expect(probed.results.ownWorkspace).toBe('written');
+        expect(existsSync(join(probed.ownFolders.work, 'probe.txt'))).toBe(true);
+      });
+
+      it('9. a container cannot write the session folders of other forks', () => {
+        expect(probed.results.ownSessions).toBe('written');
+        expect(existsSync(join(probed.ownFolders.sessions, 'probe.jsonl'))).toBe(true);
+        expect(existsSync(join(probed.otherFolders.sessions, 'probe.jsonl'))).toBe(false);
+      });
+    },
+  );
+
+  // The same hardening the running container shows, read from its arguments, so it is checked
+  // where no container can start.
+  it('starts every container with no capabilities, capped resources and no other host folder writable', () => {
+    const valuesOf = (args: string[], flag: string) =>
+      args.flatMap((argument, index) => (argument === flag ? [args[index + 1]!] : []));
+    const chat = spec({ context: { coding: false } });
+    const coding = spec();
+    for (const [runSpec, limits] of [
+      [chat, { memory: '2g', processes: '256' }],
+      [coding, { memory: '4g', processes: String(defaultCodingLimits.processes) }],
+    ] as const) {
+      const args = containerArguments(runSpec, engineOptions);
+      expect(valuesOf(args, '--cap-drop')).toEqual(['ALL']);
+      expect(valuesOf(args, '--cap-add')).toEqual([]);
+      expect(valuesOf(args, '--security-opt')).toEqual(['no-new-privileges']);
+      expect(valuesOf(args, '--memory')).toEqual([limits.memory]);
+      expect(valuesOf(args, '--pids-limit')).toEqual([limits.processes]);
+      expect(valuesOf(args, '--network')).toEqual([sandboxNetwork]);
+      for (const flag of ['--privileged', '--device', '--pid', '--ipc', '--userns', '--user']) {
+        expect(args).not.toContain(flag);
+      }
+      const folders = forkFolders(engineOptions, runSpec);
+      const writable = valuesOf(args, '--volume').filter((volume) => !volume.endsWith(':ro'));
+      expect(writable).toEqual([
+        `${folders.work}:${folders.work}`,
+        `${folders.sessions}:/home/agent/.claude/projects`,
+      ]);
+    }
   });
 
   it('3. a job naming a host, credential pairing or image outside the ceilings is refused', () => {
