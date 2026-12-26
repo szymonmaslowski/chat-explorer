@@ -25,6 +25,14 @@ export function awaitsAnswer(
   return last?.role === 'user' && last.id !== run?.handledUpTo;
 }
 
+// The run a fork's status shows, with an unanswered message as waiting. A fork the terminal
+// session holds shows the session's state instead, and so does the main fork until a runner has run
+// it, since the terminal answers the main fork: for those this is undefined.
+export function shownRun(fork: Fork, messages: Map<string, MessageHead>, run: ForkRun | undefined) {
+  if (run?.heldByTerminal || (!run && fork.parentForkId === null)) return undefined;
+  return { status: run?.status ?? 'idle', awaitingAnswer: awaitsAnswer(fork, messages, run) };
+}
+
 // While a runner is set up but offline, the terminal session answers only the main fork, so the
 // others wait for the runner until the user hands one to the session. A run the runner was working
 // on when it went counts as waiting too: an online runner would hold a live lease on it.

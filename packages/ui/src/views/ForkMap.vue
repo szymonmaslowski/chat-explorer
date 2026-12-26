@@ -31,8 +31,6 @@ const props = defineProps<{ explorationId: string; currentForkId?: string; side?
 // Narrow enough that the main fork and its children fit side by side on a phone.
 const boxWidth = 160;
 const boxHeight = 98;
-// Boxes grow by a line once any fork of the chat has bookmarks, so all stay the same height.
-const bookmarksLineHeight = 16;
 const depthGap = 32;
 const toggleSize = 20;
 const chipHeight = 20;
@@ -132,11 +130,10 @@ const layout = computed(() => {
   for (const bookmark of state.value.bookmarks.values()) {
     bookmarkCounts.set(bookmark.forkId, (bookmarkCounts.get(bookmark.forkId) ?? 0) + 1);
   }
-  const height = boxHeight + (bookmarkCounts.size > 0 ? bookmarksLineHeight : 0);
   const root = stratify<Fork>()
     .id((fork) => fork.id)
     .parentId((fork) => fork.parentForkId)(forks);
-  tree<Fork>().nodeSize([height + siblingGap, boxWidth + depthGap])(root);
+  tree<Fork>().nodeSize([boxHeight + siblingGap, boxWidth + depthGap])(root);
   const nodes = root.descendants();
   const minBreadth = Math.min(...nodes.map((node) => node.x ?? 0));
   const position = (breadth = 0, depth = 0) => ({
@@ -172,9 +169,9 @@ const layout = computed(() => {
     const from = position(source.x, source.y);
     const to = position(target.x, target.y);
     const startX = from.left + boxWidth;
-    const startY = from.top + height / 2;
+    const startY = from.top + boxHeight / 2;
     const endX = to.left;
-    const endY = to.top + height / 2;
+    const endY = to.top + boxHeight / 2;
     const middleX = (startX + endX) / 2;
     return {
       id: target.data.id,
@@ -184,12 +181,12 @@ const layout = computed(() => {
   return {
     boxes,
     edges,
-    boxHeight: height,
+    boxHeight,
     width:
       Math.max(...boxes.map((box) => box.left + (box.hidden.count > 0 ? depthGap : 0))) +
       boxWidth +
       padding,
-    height: Math.max(...boxes.map((box) => box.top)) + height + padding,
+    height: Math.max(...boxes.map((box) => box.top)) + boxHeight + padding,
   };
 });
 </script>

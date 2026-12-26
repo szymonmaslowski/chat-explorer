@@ -8,6 +8,8 @@ const props = defineProps<{
   connected: boolean;
   explorationId: string;
   run?: { status: RunStatus; awaitingAnswer: boolean };
+  // Only the dot, as on a fork's box: the state is then its accessible name.
+  labelHidden?: boolean;
 }>();
 
 type RunState = RunStatus | 'waiting';
@@ -56,9 +58,15 @@ const title = computed(() => {
 </script>
 
 <template>
-  <div class="status" :class="connected ? (runState ?? status) : 'offline'" :title="title">
+  <div
+    class="status"
+    :class="connected ? (runState ?? status) : 'offline'"
+    :title="title"
+    :role="labelHidden ? 'img' : undefined"
+    :aria-label="labelHidden ? `Status: ${label}` : undefined"
+  >
     <span class="dot" />
-    <span class="label">{{ label }}</span>
+    <span v-if="!labelHidden" class="label">{{ label }}</span>
   </div>
 </template>
 

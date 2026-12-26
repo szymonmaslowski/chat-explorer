@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import type { BoardColumn, Fork } from '@shared/types';
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useCopied } from '../composables/useCopied';
 import { usePopover } from '../composables/usePopover';
 import { forkTitle } from '../lib/conversation';
 import { offline } from '../lib/online';
-import type { Attention } from '../lib/read-state';
+import { shownRun, type Attention } from '../lib/read-state';
 import { vTitleWhenClipped } from '../lib/title-when-clipped';
+import { openExploration } from '../stores/exploration';
 import AttentionDot from './AttentionDot.vue';
+import BookmarkBadge from './BookmarkBadge.vue';
 import ConfirmButton from './ConfirmButton.vue';
 import MediaIcon from './MediaIcon.vue';
+import SessionStatusBar from './SessionStatusBar.vue';
 
 const props = defineProps<{
   fork: Fork;
@@ -32,6 +35,14 @@ const emit = defineEmits<{
   down: [];
   archive: [];
 }>();
+
+const state = computed(() => openExploration(props.fork.explorationId));
+const runShown = computed(() =>
+  shownRun(props.fork, state.value.messages, state.value.forkRuns.get(props.fork.id)),
+);
+const bookmarksLabel = computed(
+  () => `${props.bookmarkCount} bookmark${props.bookmarkCount === 1 ? '' : 's'}`,
+);
 
 const { open, closeOnEscape } = usePopover('root');
 const { copy } = useCopied();
@@ -95,12 +106,27 @@ function pick(action: () => void) {
       </span>
       <span v-title-when-clipped class="summary">{{ forkTitle(fork) }}</span>
       <span class="meta">
-        {{ messageCount }} message{{ messageCount === 1 ? '' : 's' }}
-        <span v-if="awaitingAnswer" class="awaiting">· awaiting answer</span>
-        <span v-if="archived">· archived</span>
-        <span v-if="bookmarkCount" class="bookmarks">
-          {{ bookmarkCount }} bookmark{{ bookmarkCount === 1 ? '' : 's' }}
+        <span class="count">
+          {{ messageCount }} message{{ messageCount === 1 ? '' : 's' }}
+          <span v-if="archived">· archived</span>
         </span>
+        <span
+          v-if="bookmarkCount"
+          class="bookmarks"
+          role="img"
+          :aria-label="bookmarksLabel"
+          :title="bookmarksLabel"
+        >
+          <BookmarkBadge :count="bookmarkCount" />
+        </span>
+        <SessionStatusBar
+          class="fork-status"
+          label-hidden
+          :run="runShown"
+          :status="state.sessionStatus"
+          :connected="state.connected"
+          :exploration-id="fork.explorationId"
+        />
       </span>
     </RouterLink>
     <button
@@ -250,13 +276,17 @@ function pick(action: () => void) {
 }
 
 .meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   margin-top: auto;
   font-size: 0.75rem;
   color: var(--text-muted);
 }
 
-.awaiting {
-  color: var(--accent);
+.count {
+  flex: 1;
+  min-width: 0;
 }
 
 .coding {
@@ -270,8 +300,12 @@ function pick(action: () => void) {
 }
 
 .bookmarks {
-  display: block;
-  color: var(--bookmark);
+  display: inline-flex;
+}
+
+.bookmarks :deep(.bookmark-badge) {
+  width: 0.95rem;
+  height: 1.15rem;
 }
 
 .more {
