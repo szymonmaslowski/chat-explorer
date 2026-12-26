@@ -36,12 +36,13 @@ Typecheck and unit tests read the TypeScript sources, so they don't need the bui
 
 CI doesn't cover two things:
 
-- **The runner's Docker security checklist** (`pnpm --filter @chat-explorer/runner test:docker`). It expects Docker Desktop, so it runs on the owner's Mac before a deploy.
+- **The runner's Docker security checklist** (`pnpm --filter @chat-explorer/runner test:docker`). It expects Docker Desktop, so CI can't run it. Before the owner approves a PR, the main fork runs it on the PR's head on the owner's Mac and reports the result on the PR. The deploy runs it once more on the merged `main` (§5). A self-hosted Mac CI runner could automate this later.
 - **The read-aloud e2e tests,** tagged `@speech`. They need macOS speech. Off macOS, the Playwright config leaves them out.
 
 ## 4. Review and merge
 
 - The owner reviews the PR, or asks a fork to review it. A review comment opens a thread. The author answers and resolves it.
+- Before approving, the owner waits for the main fork's report that the container checks passed on the PR's head. A PR that touches nothing the checks cover still gets the run: it's cheap.
 - The owner approves on GitHub. With auto-merge on, GitHub merges once CI passes and every thread is resolved.
 - A fork never approves or merges, and never merges by hand.
 
