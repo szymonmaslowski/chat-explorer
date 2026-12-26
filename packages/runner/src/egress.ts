@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runtime } from './container-runtime.js';
 import type { HostPolicy } from './engine.js';
 
@@ -45,10 +46,9 @@ export function writeModelToken(egressPath: string, token: string) {
   writeWhole(join(secrets, 'model-token'), token);
 }
 
-const proxySource = readFileSync(new URL('../proxy/egress-proxy.mjs', import.meta.url), 'utf8');
-const proxyScript = `${proxySource}
-await startEgressProxy(JSON.parse(process.env.EGRESS_OPTIONS));
-`;
+// Mounted read-only into the proxy's container, next to the script that starts it.
+const proxyFolder = fileURLToPath(new URL('../proxy', import.meta.url));
+const proxyStartFile = '/egress/proxy/start-egress-proxy.mjs';
 
 const proxyEnvironmentNames = ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy'];
 const passEnvironmentNames = [
@@ -183,13 +183,13 @@ async function startEgress(options: EgressOptions) {
       `${folders.secrets}:/egress/secrets:ro`,
       '--volume',
       `${folders.logs}:/egress/logs`,
+      '--volume',
+      `${proxyFolder}:/egress/proxy:ro`,
       '--env',
       `EGRESS_OPTIONS=${JSON.stringify(proxyOptions)}`,
       image,
       'node',
-      '--input-type=module',
-      '-e',
-      proxyScript,
+      proxyStartFile,
     ],
     'start the egress proxy',
   );
