@@ -34,7 +34,11 @@ Where the key comes from:
 
 To check a pushed commit: `gh api repos/<owner>/<repo>/commits/<sha> --jq .commit.verification` shows `"verified": true`. Check each commit of a branch, not only whether it has a signature.
 
-To fix a branch's unverified commits, recreate each one on the same parent with the same tree, with the owner as author and committer, signed, and the `Co-Authored-By: Claude (<fork id>) <noreply@anthropic.com>` trailer added to its message. Then force-push with `--force-with-lease`. In a fork with the signing key, `git commit --amend --reset-author` does that for one commit, since both come from the key's config: add the trailer when the editor opens, or pass the message with `-m`.
+To fix a branch's unverified commits, recreate each one on the same parent with the same tree, with the owner as author and committer, signed, and the `Co-Authored-By: Claude (<fork id>) <noreply@anthropic.com>` trailer added to its message. Then force-push with `--force-with-lease`. In a fork with the signing key, this does that for the newest commit, keeping its message and signing it, since author and committer come from the key's config:
+
+```sh
+git commit --amend --reset-author --no-edit --trailer "Co-Authored-By: Claude (<fork id>) <noreply@anthropic.com>"
+```
 
 ## 2. Open the pull request
 
