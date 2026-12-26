@@ -7,6 +7,34 @@ Every change reaches `main` through a pull request. A fork writes the change and
 - Name it `fork/<fork id>/<topic>`. Push only your own branches, never `main` or another fork's branch, and never force-push a branch you didn't create.
 - Before opening the PR, rebase onto the current `main` and run the checks from `AGENTS.md`. CI runs them again, but it shouldn't be the first to find a failure.
 - Never change `.github/workflows` from a fork. CI changes come from the owner or the main fork.
+- Sign every commit: see [Signed commits](#signed-commits).
+
+### Signed commits
+
+`main` accepts only commits with a signature GitHub verifies. That covers every commit a PR brings in, not only the merge commit GitHub makes: before merging, GitHub checks each commit from the PR's branch. One unverified commit blocks the PR until it is recreated: one with no signature, and also one signed with `noreply@anthropic.com` as its committer, which GitHub shows as `unknown_key`.
+
+GitHub verifies an SSH signature against the commit's **committer**: the key must be a signing key on the account whose verified email is the committer's. So:
+
+- **The committer is the owner,** as the signing key's `committer` in the runner config sets it. Never change it.
+- **The author shows who did the work:** `git commit --author "Claude (<fork id>) <noreply@anthropic.com>"`. A commit with `noreply@anthropic.com` as its committer shows as unverified (`unknown_key`), even when signed.
+- **Never pass `--no-gpg-sign`.**
+
+Where the key comes from:
+
+- **A coding fork:** the runner's signing credential ([runner-github-credential.md](runner-github-credential.md#2-make-a-signing-key-optional)). Every coding fork that pushes needs it ticked under Credentials. Without it, git has no identity and doesn't sign. The fork then asks the owner for the key instead of setting `user.name` and `user.email` itself.
+- **The owner's terminal session:** the same key, from `~/.chat-explorer/runner/secrets/signing-key`, for this repository only:
+
+  ```sh
+  git config gpg.format ssh
+  git config user.signingkey ~/.chat-explorer/runner/secrets/signing-key
+  git config commit.gpgsign true
+  ```
+
+  With the owner's name and email as the committer, and `--author` as above.
+
+To check a pushed commit: `gh api repos/<owner>/<repo>/commits/<sha> --jq .commit.verification` shows `"verified": true`. Check each commit of a branch, not only whether it has a signature.
+
+To fix a branch's unverified commits, recreate each one on the same parent with the same tree and the same author (Claude), with the owner as committer and signed, then force-push with `--force-with-lease`. In a fork with the signing key, `git commit --amend --no-edit` does that for one commit, since the committer comes from the key's config.
 
 ## 2. Open the pull request
 
@@ -50,6 +78,7 @@ The ruleset on `main` enforces this:
 
 - A pull request. The `checks` job passes, and review threads are resolved.
 - Merge commits only, no force pushes, no deletion.
+- Every commit signed, with a signature GitHub verifies. Auto-merge waits for that like any other rule.
 - Only the repository admin can bypass it, and only for pull requests.
 
 **It asks for 1 approval from a code owner,** including approval of the most recent push, and a new push dismisses an earlier approval. A fork's PR, opened by the GitHub App, merges only once the owner approves it. A PR the owner opens themselves needs the owner's bypass, since GitHub doesn't let an author approve their own PR.

@@ -194,6 +194,62 @@ describe('starting Claude Code in Docker', () => {
     expect(coding.join(' ')).not.toContain('/home/me/.chat-explorer/runner/config.json');
   });
 
+  it('tells a fork with a signing key to set only the author, so the signature stays verified', () => {
+    const signing = {
+      name: 'Commit signing',
+      type: 'signing' as const,
+      file: '/home/me/.chat-explorer/runner/secrets/signing-key',
+      username: 'x-access-token',
+      hosts: [],
+      knownHosts: [],
+      hidden: false,
+    };
+    const prompt = claudeDockerArguments(
+      { ...spec, forkId: 'fork_0000000003', coding: true, credentials: [signing] },
+      options,
+    ).at(-1);
+    expect(prompt).toContain(
+      'Commit with --author "Claude (fork_0000000003) <noreply@anthropic.com>", never change the committer',
+    );
+    expect(prompt).toContain('never pass --no-gpg-sign');
+  });
+
+  it('tells a coding fork without a signing key to ask for it, not to invent an identity', () => {
+    for (const credentials of [
+      [],
+      [
+        {
+          name: 'App',
+          type: 'github-app' as const,
+          file: '/app.pem',
+          username: 'x-access-token',
+          hosts: [],
+          knownHosts: [],
+          hidden: false,
+        },
+      ],
+    ]) {
+      const prompt = claudeDockerArguments({ ...spec, coding: true, credentials }, options).at(-1);
+      expect(prompt).toContain('This fork has no signing key');
+      expect(prompt).toContain('ask the user to tick "Commit signing"');
+      expect(prompt).toContain("Don't set user.name, user.email or a committer yourself");
+    }
+    const signing = {
+      name: 'Commit signing',
+      type: 'signing' as const,
+      file: '/key',
+      username: 'x-access-token',
+      hosts: [],
+      knownHosts: [],
+      hidden: false,
+    };
+    const signed = claudeDockerArguments(
+      { ...spec, coding: true, credentials: [signing] },
+      options,
+    ).at(-1);
+    expect(signed).not.toContain('This fork has no signing key');
+  });
+
   it('leaves the CPUs uncapped unless capped, and offers coding processes first to the OOM killer', () => {
     const uncapped = claudeDockerArguments(
       { ...spec, coding: true },
