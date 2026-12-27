@@ -257,6 +257,8 @@ describe('internal API', () => {
       text: 'The main thread.',
       updatedAt: 7_000_000,
       coversMessageId: reply.id,
+      writtenAt: 7_000_000,
+      writtenMessageId: reply.id,
     });
     expect(withBrief.messages).toHaveLength(3);
   });

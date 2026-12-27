@@ -293,6 +293,8 @@ describe('job tools', () => {
       text: 'Where it stands.',
       updatedAt: 6_000_000,
       coversMessageId: posted.messageId,
+      writtenAt: 6_000_000,
+      writtenMessageId: posted.messageId,
     });
     expect(first.value.messages.map((message: { text: string }) => message.text)).toEqual([
       'Noted.',

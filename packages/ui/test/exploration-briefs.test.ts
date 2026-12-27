@@ -15,6 +15,8 @@ const brief = (changes: Partial<ForkBrief> = {}): ForkBrief => ({
   text: 'Handles the Brief.',
   updatedAt: 1,
   coversMessageId: 'm2',
+  writtenAt: 1,
+  writtenMessageId: 'm2',
   ...changes,
 });
 
