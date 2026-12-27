@@ -691,9 +691,12 @@ const chipTitle = 'Phone: a fork whose title is much too long to fit in a chip b
 async function expectButtonsInsideChip(page: Page, chip: Locator, forkId: string, plain = true) {
   const title = chip.locator('.ref-title');
   const titleBefore = plain ? (await title.boundingBox())!.width : 0;
+  // The line that holds the chip: it keeps its height when the chip is armed.
+  const line = chip.locator('xpath=ancestor::*[self::p or self::li][1]');
+  const [lineBefore, chipBefore] = [(await line.boundingBox())!, (await chip.boundingBox())!];
   await chip.locator('.ref-id').tap();
   const actions = chip.locator('.ref-actions');
-  await expect(actions).toBeVisible();
+  await expect(actions.getByRole('button').first()).toBeVisible();
   const buttons = actions.getByRole('button');
   await expect(buttons).toHaveCount(2);
   await expect(buttons.nth(0)).toHaveAccessibleName(new RegExp(`^Open ${forkId}`));
@@ -709,11 +712,23 @@ async function expectButtonsInsideChip(page: Page, chip: Locator, forkId: string
     expect((await title.boundingBox())!.width).toBeLessThan(titleBefore - 40);
     expect(await title.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   }
-  // The round marks stay whole inside a rounded border: the box leaves room below them.
-  if (!plain) {
-    expect(chipBox.y + chipBox.height - (actionsBox.y + actionsBox.height)).toBeGreaterThanOrEqual(
-      3,
-    );
+  // The line keeps its height: the buttons stand out of the chip, above and below it, centred on
+  // it, and the text in the chip is centred too.
+  expect(Math.abs((await line.boundingBox())!.height - lineBefore.height)).toBeLessThan(1);
+  const [openOutline, copyOutline] = [
+    (await buttons.nth(0).boundingBox())!,
+    (await buttons.nth(1).boundingBox())!,
+  ];
+  if (plain) {
+    expect(Math.abs(chipBox.height - chipBefore.height)).toBeLessThan(1);
+    const chipMiddle = chipBox.y + chipBox.height / 2;
+    for (const box of [openOutline, copyOutline]) {
+      expect(box.y).toBeLessThan(chipBox.y - 3);
+      expect(box.y + box.height).toBeGreaterThan(chipBox.y + chipBox.height + 3);
+      expect(Math.abs(box.y + box.height / 2 - chipMiddle)).toBeLessThan(2);
+    }
+    const idBox = (await chip.locator('.ref-id').boundingBox())!;
+    expect(Math.abs(idBox.y + idBox.height / 2 - chipMiddle)).toBeLessThan(2.5);
   }
   // A thumb tall and wide, side by side, open first.
   const [openBox, copyBox] = [
@@ -787,7 +802,7 @@ test('an armed chip holds its open and copy buttons inside its border, in answer
   await buttons.nth(1).tap();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(forkId);
   await expect(buttons.nth(1)).toHaveAccessibleName('Copied');
-  await expect(chips.nth(0).locator('.ref-actions')).toBeVisible();
+  await expect(chips.nth(0).locator('.ref-actions').getByRole('button').first()).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(chips.nth(0).locator('.ref-actions')).toHaveCount(0);
 
@@ -969,3 +984,67 @@ test('an armed chip deep in nested lists stays on a 320 px screen, with its butt
   await expect(chip).not.toHaveClass(/ref-armed/);
   expect(await chip.evaluate((element) => element.style.getPropertyValue('--ref-shift'))).toBe('');
 });
+
+// What a touch at a point of the page lands on: the button there, if there is one.
+const buttonAt = (page: Page, x: number, y: number) =>
+  page.evaluate(
+    ([pointX, pointY]) => document.elementFromPoint(pointX!, pointY!)?.closest('button')?.className,
+    [x, y],
+  );
+
+for (const screen of [360, 1100]) {
+  test(`an armed chip's buttons and the block's buttons do not overlap, at ${screen} px`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: screen, height: 780 });
+    const { explorationId } = await (
+      await request.post('/api/explorations', { data: { message: 'Name the fork' } })
+    ).json();
+    const snapshot = (await (
+      await request.get(`/api/explorations/${explorationId}`)
+    ).json()) as Snapshot;
+    const forkId = snapshot.forks[0]!.id;
+    await attachFakeSession(request, explorationId);
+    await request.patch(`/api/internal/forks/${forkId}`, { data: { shimId, summary: chipTitle } });
+    // The chip is on the last line of its paragraph, so the block's buttons go right under it.
+    await deliverAndAnswer(request, explorationId, `First paragraph.\n\nSee ${forkId}`);
+    await detachFakeSession(request);
+
+    await page.goto(`/e/${explorationId}`);
+    const chip = page.locator('.message a.ref-chip');
+    await chip.locator('.ref-id').tap();
+    const chipButtons = chip.locator('.ref-actions').getByRole('button');
+    await expect(chipButtons).toHaveCount(2);
+    const bar = page.locator('.selection-actions');
+    await expect(bar.getByRole('button').first()).toBeVisible();
+    // Settled: the bar goes where it goes once the chip's buttons are there.
+    await expect
+      .poll(async () => {
+        const [chipBox, barBox] = [
+          (await chipButtons.last().boundingBox())!,
+          (await bar.boundingBox())!,
+        ];
+        return barBox.y >= chipBox.y + chipBox.height;
+      })
+      .toBe(true);
+
+    // Every button answers a touch at its middle and at its edges, and no other button does.
+    for (const button of await chipButtons.all()) {
+      const box = (await button.boundingBox())!;
+      for (const fraction of [0.1, 0.5, 0.9]) {
+        expect(await buttonAt(page, box.x + box.width / 2, box.y + box.height * fraction)).toMatch(
+          /ref-action/,
+        );
+      }
+    }
+    for (const button of await bar.getByRole('button').all()) {
+      const box = (await button.boundingBox())!;
+      for (const fraction of [0.1, 0.5, 0.9]) {
+        expect(await buttonAt(page, box.x + box.width / 2, box.y + box.height * fraction)).toMatch(
+          /comment-button/,
+        );
+      }
+    }
+  });
+}

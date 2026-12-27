@@ -427,7 +427,7 @@ html.image-viewer-open {
 .ref-chip {
   position: relative;
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.35em;
   max-width: min(100%, 28rem);
   padding: 0 0.5em;
@@ -460,7 +460,7 @@ a.ref-chip:hover {
   /* The hidden source text is what a copy holds, so the label is not copied a second time. */
   user-select: none;
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.35em;
   min-width: 0;
 }
@@ -508,18 +508,24 @@ a.ref-chip:hover {
   white-space: nowrap;
 }
 
-/* A chip that was touched shows two buttons at its right end, inside its border, as part of the
-   chip: open what it names, and copy its id. The chip stands out, and grows to the height of a
-   thumb. Its label gives the room: the title is cut sooner, and the chip is never wider than its
-   line, so neither is the page. */
+/* A chip that was touched shows two buttons at its right end, as part of the chip: open what it
+   names, and copy its id. The line keeps its height: the part of the chip that holds the buttons
+   is as tall as a thumb, and covers the lines above and below it. The label gives the room: the
+   title is cut sooner, and the chip is never wider than its line, so neither is the page. */
 .ref-chip.ref-armed {
   border-color: var(--accent);
   align-items: center;
+  /* What covers the lines around is not cut off. */
+  overflow: visible;
   /* Room for the buttons and a few characters of the id, even in a narrow spot such as a nested
      list: the chip then runs past its line before the buttons are cut off. */
   min-width: min(9rem, 100vw - 3rem);
   /* Moved left, over the indent, when its minimum width would run past the screen. */
   left: calc(-1 * var(--ref-shift, 0px));
+}
+
+.ref-chip.ref-worded.ref-armed .ref-label {
+  overflow: visible;
 }
 
 /* The title gives way first, then the id: the buttons never do. */
@@ -538,26 +544,30 @@ a.ref-chip:hover {
   display: none;
 }
 
+/* No height of its own, so the line keeps its height: the buttons and the backing behind them stand
+   out of it, centred on it, as far as a thumb needs. */
 .ref-chip.ref-armed .ref-actions {
+  position: relative;
+  z-index: 2;
   display: inline-flex;
   flex: none;
   align-items: center;
-  margin: -1px 0 -1px 0.2em;
-  padding-left: 0.25rem;
-  border-left: 1px solid var(--border);
-  vertical-align: middle;
+  height: 0;
+  margin-left: 0.3em;
   white-space: nowrap;
 }
 
-/* A link with words is a box of its own while it is armed, so its border encloses the buttons and
-   every line of its words. */
-.ref-chip.ref-worded.ref-armed {
-  display: inline-block;
-  max-width: 100%;
-  overflow: hidden;
-  padding-bottom: 0.2rem;
+.ref-chip.ref-armed .ref-actions::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -0.25em;
+  right: calc(-0.5em - 1px);
+  height: 2.75rem;
+  transform: translateY(-50%);
+  border: 1px solid var(--accent);
   border-radius: 1.4rem;
-  vertical-align: middle;
+  background: var(--surface-muted);
 }
 
 /* The button is a thumb tall and wide; what shows of it is the round mark inside. */

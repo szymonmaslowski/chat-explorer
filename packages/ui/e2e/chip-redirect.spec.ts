@@ -199,11 +199,12 @@ test.describe('on a touch screen', () => {
     await expect
       .poll(async () => {
         const [chipBox, openBox] = [(await chip.boundingBox())!, (await open.boundingBox())!];
+        const middle = openBox.y + openBox.height / 2;
         return (
           openBox.x >= chipBox.x &&
           openBox.x + openBox.width <= chipBox.x + chipBox.width + 1 &&
-          openBox.y >= chipBox.y - 1 &&
-          openBox.y + openBox.height <= chipBox.y + chipBox.height + 1
+          middle >= chipBox.y &&
+          middle <= chipBox.y + chipBox.height
         );
       })
       .toBe(true);
@@ -233,7 +234,21 @@ test.describe('on a touch screen', () => {
     await expect(go).toBeVisible();
     // A comment has no sections: no bar of block buttons shows, only the chip's own buttons.
     await expect(page.locator('.selection-actions')).toHaveCount(0);
-    await expect(chip.locator('.ref-actions').getByRole('button')).toHaveCount(2);
+    const chipButtons = chip.locator('.ref-actions').getByRole('button');
+    await expect(chipButtons).toHaveCount(2);
+    // The card's text is cut after its last line, but not through the buttons: each one answers a
+    // touch at its top, middle and bottom.
+    for (const button of await chipButtons.all()) {
+      const box = (await button.boundingBox())!;
+      for (const fraction of [0.1, 0.5, 0.9]) {
+        expect(
+          await page.evaluate(
+            ([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.className,
+            [box.x + box.width / 2, box.y + box.height * fraction],
+          ),
+        ).toMatch(/ref-action/);
+      }
+    }
     await page.keyboard.press('Escape');
     await expect(go).toHaveCount(0);
   });
