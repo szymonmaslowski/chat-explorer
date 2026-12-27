@@ -388,3 +388,33 @@ test('gives no link or count when the message that wrote the Brief left the fork
   await expect(written).toHaveText(/^\s*Written .+ · just now\s*$/);
   await expect(written.getByRole('link')).toHaveCount(0);
 });
+
+test('keeps when the Brief was written at the top while a long Brief scrolls', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  const explorationId = await answeredChat(request);
+  const forkId = await mainForkId(request, explorationId);
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId, globalMessage: 'And Redis?' },
+  });
+  const items = Array.from({ length: 60 }, (_, index) => `- Point ${index + 1} of the Brief.`);
+  await attachFakeSession(request, explorationId);
+  await deliverAndAnswer(
+    request,
+    explorationId,
+    `Redis is one.\n\n<brief>\n**Goal:** explain caching.\n\n${items.join('\n')}\n</brief>`,
+  );
+  await detachFakeSession(request);
+
+  await page.goto(`/e/${explorationId}?view=brief`);
+  const brief = page.getByRole('region', { name: 'Brief' });
+  const written = brief.locator('.written');
+  await expect(written).toContainText('Written');
+  await expect(brief.getByText('Point 60 of the Brief.')).not.toBeInViewport();
+  await page.locator('.scroll-area').evaluate((area) => area.scrollTo(0, area.scrollHeight));
+  await expect(brief.getByText('Point 60 of the Brief.')).toBeInViewport();
+  await expect(brief.getByText('Point 1 of the Brief.', { exact: true })).not.toBeInViewport();
+  await expect(written).toBeInViewport();
+});

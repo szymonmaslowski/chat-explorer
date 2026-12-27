@@ -132,13 +132,6 @@ async function askForBrief() {
 
 <template>
   <section class="fork-brief" aria-label="Brief">
-    <p v-if="fork.coding" class="coding">
-      <MediaIcon name="code" />
-      Coding fork
-    </p>
-    <!-- eslint-disable-next-line vue/no-v-html -->
-    <div v-if="brief" class="brief-text" @click="onClick" v-html="html" />
-    <p v-else class="muted">No brief yet.</p>
     <div v-if="written" class="written">
       <p>
         Written
@@ -151,6 +144,13 @@ async function askForBrief() {
       </p>
       <p v-if="confirmedLater" class="confirmed">Last confirmed unchanged {{ confirmedLater }}</p>
     </div>
+    <p v-if="fork.coding" class="coding">
+      <MediaIcon name="code" />
+      Coding fork
+    </p>
+    <!-- eslint-disable-next-line vue/no-v-html -->
+    <div v-if="brief" class="brief-text" @click="onClick" v-html="html" />
+    <p v-else class="muted">No brief yet.</p>
 
     <div v-if="outOfDate" class="out-of-date" role="status">
       <p v-if="brief && covered && coveredLink">
@@ -229,8 +229,15 @@ async function askForBrief() {
   height: 0.9rem;
 }
 
+/* A header that stays at the top while a long Brief scrolls under it. */
 .written {
-  margin-top: 0.75rem;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: -1rem 0 0.75rem;
+  padding: 0.6rem 0 0.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
   font-size: 0.85rem;
   color: var(--text-muted);
 }
