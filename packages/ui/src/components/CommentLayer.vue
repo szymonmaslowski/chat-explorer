@@ -22,7 +22,7 @@ import {
 } from '../lib/comment-placement';
 import { lineBoxes, nestingLevels, outlinePath } from '../lib/outlines';
 import { useCopied } from '../composables/useCopied';
-import { armedChip, chipAt, touched } from '../lib/reference-click';
+import { armedChip, armedChipClearance, chipAt, touched } from '../lib/reference-click';
 import { blockClipboardText } from '../lib/clipboard';
 import { scrollToAndFlash } from '../lib/flash';
 import { pageScrollTop, pageViewport, scrollPageBy, scrollPageTo } from '../lib/page-scroll';
@@ -454,9 +454,16 @@ function pick(root: HTMLElement, element: HTMLElement, blockIndex: number) {
   const buttonCount = 1 + (props.readOnly ? 0 : 2) + (speakable ? 1 : 0);
   const width =
     buttonCount * (coarsePointer.value ? actionButtonWidth.touch : actionButtonWidth.mouse);
-  const placement = placeActions(root, blockTextRange(element), width, false);
+  const range = blockTextRange(element);
+  const placement = placeActions(root, range, width, false);
   if (!placement) return;
-  picked.value = { ...placement, blockIndex, speakable };
+  // Below the buttons of a chip that was touched in the block, not under them.
+  picked.value = {
+    ...placement,
+    buttonTop: placement.buttonTop + armedChipClearance(range),
+    blockIndex,
+    speakable,
+  };
   copied.value = false;
   highlightPicked(element);
 }

@@ -694,6 +694,13 @@ function onEditorKeydown(event: KeyboardEvent) {
   -webkit-line-clamp: 1;
 }
 
+/* The buttons of a chip that was touched stand out of its line, so while there is one the text is
+   not cut at its last line: the buttons would be cut with it. */
+.body:has(.ref-armed) {
+  display: block;
+  overflow: visible;
+}
+
 .body :deep(> :first-child) {
   margin-top: 0;
 }

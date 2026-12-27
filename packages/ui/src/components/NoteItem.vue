@@ -8,7 +8,7 @@ import { useMediaQuery } from '../composables/useMediaQuery';
 import { placeUnderRange } from '../lib/action-placement';
 import { blockClipboardText, noteQuote } from '../lib/clipboard';
 import { bringToReadingLine } from '../lib/reading-line';
-import { armChip, armedChip, chipAt, touched } from '../lib/reference-click';
+import { armChip, armedChip, armedChipClearance, chipAt, touched } from '../lib/reference-click';
 import { referenceLookup } from '../lib/reference-lookup';
 import {
   blockIndexAt,
@@ -126,7 +126,10 @@ function pickBlock(index: number | null) {
   const element = index === null ? undefined : blocks.value[index]?.element;
   if (!element || !article.value) return;
   element.classList.add('picked');
-  pickedPlace.value = placeActions(blockTextRange(element), false);
+  const range = blockTextRange(element);
+  const place = placeActions(range, false);
+  // Below the buttons of a chip that was touched in the block, not under them.
+  pickedPlace.value = { ...place, top: place.top + armedChipClearance(range) };
 }
 
 const placeActions = (range: Range, clearHandles: boolean) =>

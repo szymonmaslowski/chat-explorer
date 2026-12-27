@@ -54,6 +54,18 @@ const armedBy = new WeakSet<Event>();
 
 export const armedChip = () => armed?.chip ?? null;
 
+// How far the armed chip's buttons stand out below the last line of a block, if the chip is in it:
+// the block's own buttons go that much lower, so the two rows do not overlap.
+export function armedChipClearance(block: Range) {
+  if (!armed || !block.intersectsNode(armed.chip)) return 0;
+  const bottoms = [...armed.actions.querySelectorAll('button')].map(
+    (button) => button.getBoundingClientRect().bottom,
+  );
+  const rects = block.getClientRects();
+  const lastLine = rects[rects.length - 1] ?? block.getBoundingClientRect();
+  return Math.max(0, ...bottoms.map((bottom) => bottom - lastLine.bottom));
+}
+
 export function disarmChip() {
   if (!armed) return;
   armed.stop();

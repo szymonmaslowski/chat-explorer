@@ -984,3 +984,67 @@ test('an armed chip deep in nested lists stays on a 320 px screen, with its butt
   await expect(chip).not.toHaveClass(/ref-armed/);
   expect(await chip.evaluate((element) => element.style.getPropertyValue('--ref-shift'))).toBe('');
 });
+
+// What a touch at a point of the page lands on: the button there, if there is one.
+const buttonAt = (page: Page, x: number, y: number) =>
+  page.evaluate(
+    ([pointX, pointY]) => document.elementFromPoint(pointX!, pointY!)?.closest('button')?.className,
+    [x, y],
+  );
+
+for (const screen of [360, 1100]) {
+  test(`an armed chip's buttons and the block's buttons do not overlap, at ${screen} px`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: screen, height: 780 });
+    const { explorationId } = await (
+      await request.post('/api/explorations', { data: { message: 'Name the fork' } })
+    ).json();
+    const snapshot = (await (
+      await request.get(`/api/explorations/${explorationId}`)
+    ).json()) as Snapshot;
+    const forkId = snapshot.forks[0]!.id;
+    await attachFakeSession(request, explorationId);
+    await request.patch(`/api/internal/forks/${forkId}`, { data: { shimId, summary: chipTitle } });
+    // The chip is on the last line of its paragraph, so the block's buttons go right under it.
+    await deliverAndAnswer(request, explorationId, `First paragraph.\n\nSee ${forkId}`);
+    await detachFakeSession(request);
+
+    await page.goto(`/e/${explorationId}`);
+    const chip = page.locator('.message a.ref-chip');
+    await chip.locator('.ref-id').tap();
+    const chipButtons = chip.locator('.ref-actions').getByRole('button');
+    await expect(chipButtons).toHaveCount(2);
+    const bar = page.locator('.selection-actions');
+    await expect(bar.getByRole('button').first()).toBeVisible();
+    // Settled: the bar goes where it goes once the chip's buttons are there.
+    await expect
+      .poll(async () => {
+        const [chipBox, barBox] = [
+          (await chipButtons.last().boundingBox())!,
+          (await bar.boundingBox())!,
+        ];
+        return barBox.y >= chipBox.y + chipBox.height;
+      })
+      .toBe(true);
+
+    // Every button answers a touch at its middle and at its edges, and no other button does.
+    for (const button of await chipButtons.all()) {
+      const box = (await button.boundingBox())!;
+      for (const fraction of [0.1, 0.5, 0.9]) {
+        expect(await buttonAt(page, box.x + box.width / 2, box.y + box.height * fraction)).toMatch(
+          /ref-action/,
+        );
+      }
+    }
+    for (const button of await bar.getByRole('button').all()) {
+      const box = (await button.boundingBox())!;
+      for (const fraction of [0.1, 0.5, 0.9]) {
+        expect(await buttonAt(page, box.x + box.width / 2, box.y + box.height * fraction)).toMatch(
+          /comment-button/,
+        );
+      }
+    }
+  });
+}
