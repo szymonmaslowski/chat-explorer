@@ -106,7 +106,15 @@ function pick(action: () => void) {
       </span>
       <span v-title-when-clipped class="summary">{{ forkTitle(fork) }}</span>
       <span class="meta">
-        <span class="count">
+        <SessionStatusBar
+          class="fork-status"
+          label-hidden
+          :run="runShown"
+          :status="state.sessionStatus"
+          :connected="state.connected"
+          :exploration-id="fork.explorationId"
+        />
+        <span v-title-when-clipped class="count">
           {{ messageCount }} message{{ messageCount === 1 ? '' : 's' }}
           <span v-if="archived">· archived</span>
         </span>
@@ -119,14 +127,6 @@ function pick(action: () => void) {
         >
           <BookmarkBadge :count="bookmarkCount" />
         </span>
-        <SessionStatusBar
-          class="fork-status"
-          label-hidden
-          :run="runShown"
-          :status="state.sessionStatus"
-          :connected="state.connected"
-          :exploration-id="fork.explorationId"
-        />
       </span>
     </RouterLink>
     <button
@@ -280,6 +280,8 @@ function pick(action: () => void) {
   align-items: center;
   gap: 0.4rem;
   margin-top: auto;
+  /* Into the space kept for the actions button, which sits higher, but short of the unread dot. */
+  margin-right: -0.6rem;
   font-size: 0.75rem;
   color: var(--text-muted);
 }
@@ -287,6 +289,9 @@ function pick(action: () => void) {
 .count {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .coding {
@@ -303,9 +308,10 @@ function pick(action: () => void) {
   display: inline-flex;
 }
 
+/* The badge by the fork's name is 1.25rem wide; a little narrower still keeps its count readable. */
 .bookmarks :deep(.bookmark-badge) {
-  width: 0.95rem;
-  height: 1.15rem;
+  width: 1.1rem;
+  height: 1.32rem;
 }
 
 .more {

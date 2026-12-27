@@ -108,6 +108,13 @@ test.describe('on a phone', () => {
       expect(iconBounds.y + iconBounds.height).toBeLessThanOrEqual(
         cardBounds.y + cardBounds.height,
       );
+      // It leads the message count, away from the unread dot in the corner, and the count fits.
+      const count = card.locator('.count');
+      const countBounds = (await count.boundingBox())!;
+      expect(iconBounds.x + iconBounds.width).toBeLessThanOrEqual(countBounds.x);
+      expect(await count.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true,
+      );
     }
     await detachFakeSession(request);
   });
