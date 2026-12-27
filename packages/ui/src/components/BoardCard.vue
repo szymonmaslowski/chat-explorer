@@ -129,7 +129,15 @@ function pick(action: () => void) {
         >
           <BookmarkBadge :count="bookmarkCount" />
         </span>
-        <span v-if="archived" v-title-when-clipped class="archived-label">archived</span>
+        <span
+          v-if="archived"
+          class="archived-mark"
+          role="img"
+          aria-label="Archived"
+          title="Archived"
+        >
+          <MediaIcon name="archive" />
+        </span>
       </span>
     </RouterLink>
     <button
@@ -287,11 +295,13 @@ function pick(action: () => void) {
   color: var(--text-muted);
 }
 
-.archived-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.archived-mark {
+  display: inline-flex;
+}
+
+.archived-mark :deep(.media-icon) {
+  width: 0.95rem;
+  height: 0.95rem;
 }
 
 .coding {
