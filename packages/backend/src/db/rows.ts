@@ -204,6 +204,8 @@ export interface ForkBriefRow {
   text: string;
   updated_at: number;
   covers_message_id: string | null;
+  written_at: number;
+  written_message_id: string | null;
 }
 
 export interface ActivityRow {
@@ -406,6 +408,8 @@ export const toForkBrief = (row: ForkBriefRow): ForkBrief => ({
   text: row.text,
   updatedAt: row.updated_at,
   coversMessageId: row.covers_message_id,
+  writtenAt: row.written_at,
+  writtenMessageId: row.written_message_id,
 });
 
 export const toActivity = (row: ActivityRow): Activity => ({
