@@ -8,7 +8,7 @@ import { useLayout, type LayoutPage } from '../composables/useLayout';
 import { useMenu } from '../composables/useMenu';
 import { forkLineage, forkTitle } from '../lib/conversation';
 import type { ForkPageView } from '../lib/fork-page-view';
-import { awaitsAnswer } from '../lib/read-state';
+import { shownRun } from '../lib/read-state';
 import { vTitleWhenClipped } from '../lib/title-when-clipped';
 import type { ExplorationState } from '../stores/exploration';
 import ConfirmButton from './ConfirmButton.vue';
@@ -64,17 +64,11 @@ function toggleSettings() {
   if (window.history.state?.back) return router.back();
   return router.push(pageUrl.value);
 }
-const forkRun = computed(() => (props.fork ? props.state.forkRuns.get(props.fork.id) : undefined));
-// A fork the runner answers shows its own state; a fork the terminal holds shows the terminal
-// session's.
-const runnerFork = computed(() => {
-  const run = forkRun.value;
-  if (!props.fork || !run || run.heldByTerminal) return undefined;
-  return {
-    status: run.status,
-    awaitingAnswer: awaitsAnswer(props.fork, props.state.messages, run),
-  };
-});
+const runShown = computed(() =>
+  props.fork
+    ? shownRun(props.fork, props.state.messages, props.state.forkRuns.get(props.fork.id))
+    : undefined,
+);
 
 // The header is one row: the name, with the path to it, on the left, and the fork's buttons on the
 // right. From the right: the fork's actions, then the Brief toggle, then the `pinned-actions` slot
@@ -139,7 +133,7 @@ const forksBetween = computed(() =>
       <div v-if="!side" class="controls">
         <SessionStatusBar
           v-if="page !== 'map'"
-          :run="runnerFork"
+          :run="runShown"
           :status="state.sessionStatus"
           :connected="state.connected"
           :exploration-id="state.explorationId"
