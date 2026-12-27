@@ -95,6 +95,19 @@ describe('fork briefs', () => {
     });
   });
 
+  it('keeps the Brief, when it was written and its cover, after a reply whose Brief is over the limit', () => {
+    const { store, clock } = createTestStore();
+    const { explorationId, mainForkId } = seedConversation(store);
+    clock.now = 2_500_000;
+    store.addRunnerAnswer(mainForkId, withBrief('One.', 'Still the Brief'));
+    const before = store.forkBrief(mainForkId);
+    ask(store, explorationId, mainForkId, 'Go on');
+    clock.now = 4_000_000;
+    const reply = store.addRunnerAnswer(mainForkId, withBrief('Two.', 'x'.repeat(3_001)));
+    expect(reply.content).toContain('<brief>');
+    expect(store.forkBrief(mainForkId)).toEqual(before);
+  });
+
   it('ignores the unchanged marker on a fork that has no Brief', () => {
     const { store, database } = createTestStore();
     const { mainForkId } = seedConversation(store);
