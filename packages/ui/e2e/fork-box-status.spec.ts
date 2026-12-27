@@ -78,7 +78,7 @@ test('shows each fork box the status of its fork, live, on the map and the board
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
 
-  test("shows the main fork's box as working while the terminal works on it", async ({
+  test("shows the main fork's box as working while the terminal works on it, its counts beside it", async ({
     page,
     request,
   }) => {
@@ -87,6 +87,18 @@ test.describe('on a phone', () => {
     const mainForkId = snapshot.forks.find(
       (each: { parentForkId: string | null }) => each.parentForkId === null,
     ).id;
+    const answer = snapshot.messages.find(
+      (message: { role: string }) => message.role === 'assistant',
+    );
+    await request.post(`/api/explorations/${explorationId}/bookmarks`, {
+      data: {
+        forkId: mainForkId,
+        messageId: answer.id,
+        quote: answer.content.slice(0, 7),
+        startOffset: 0,
+        endOffset: 7,
+      },
+    });
     await attachFakeSession(request, explorationId);
     await request.post(`/api/explorations/${explorationId}/submit`, {
       data: { forkId: mainForkId, globalMessage: 'Go on' },
@@ -101,20 +113,24 @@ test.describe('on a phone', () => {
       const card = box(page, mainForkId);
       const icon = status(card);
       await expect(icon).toHaveAccessibleName('Status: working');
+      const messages = card.getByRole('img', { name: '3 messages' });
+      const bookmarks = card.getByRole('img', { name: '1 bookmark' });
+      await expect(messages).toHaveText('3');
+      await expect(bookmarks).toHaveText('1');
       const cardBounds = (await card.boundingBox())!;
-      const iconBounds = (await icon.boundingBox())!;
-      expect(iconBounds.x).toBeGreaterThanOrEqual(cardBounds.x);
-      expect(iconBounds.x + iconBounds.width).toBeLessThanOrEqual(cardBounds.x + cardBounds.width);
-      expect(iconBounds.y + iconBounds.height).toBeLessThanOrEqual(
-        cardBounds.y + cardBounds.height,
-      );
-      // It leads the message count, away from the unread dot in the corner, and the count fits.
-      const count = card.locator('.count');
-      const countBounds = (await count.boundingBox())!;
-      expect(iconBounds.x + iconBounds.width).toBeLessThanOrEqual(countBounds.x);
-      expect(await count.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
-        true,
-      );
+      // Status, messages and bookmarks from the left, and the unread dot alone on the right.
+      const row = [icon, messages, bookmarks, card.locator('.card-link > .dot')];
+      const bounds = await Promise.all(row.map(async (each) => (await each.boundingBox())!));
+      expect(bounds[0]!.x).toBeGreaterThanOrEqual(cardBounds.x);
+      for (let index = 1; index < bounds.length; index++) {
+        expect(bounds[index - 1]!.x + bounds[index - 1]!.width).toBeLessThanOrEqual(
+          bounds[index]!.x,
+        );
+      }
+      const last = bounds.at(-1)!;
+      expect(last.x + last.width).toBeLessThanOrEqual(cardBounds.x + cardBounds.width);
+      expect(last.x).toBeGreaterThan(cardBounds.x + cardBounds.width / 2);
+      expect(bounds[2]!.x + bounds[2]!.width).toBeLessThan(cardBounds.x + cardBounds.width / 2);
     }
     await detachFakeSession(request);
   });
