@@ -6,7 +6,7 @@ Every change reaches `main` through a pull request. A fork writes the change and
 
 - Name it `fork/<fork id>/<topic>`. Push only your own branches, never `main` or another fork's branch, and never force-push a branch you didn't create.
 - Before opening the PR, rebase onto the current `main` and run the checks from `AGENTS.md`. CI runs them again, but it shouldn't be the first to find a failure.
-- Never change `.github/workflows` from a fork. CI changes come from the owner or the main fork.
+- Never change `.github/workflows` from a fork. CI changes come from the owner, or whoever they delegate.
 - Sign every commit: see [Signed commits](#signed-commits).
 
 ### Signed commits
@@ -21,7 +21,7 @@ GitHub verifies an SSH signature against the commit's **committer**: the key mus
 
 Where the key comes from:
 
-- **A coding fork:** the runner's signing credential ([runner-github-credential.md](runner-github-credential.md#2-make-a-signing-key-optional)). Every coding fork that pushes needs it ticked under Credentials. Without it, git has no identity and doesn't sign. The fork then asks the owner for the key instead of setting `user.name` and `user.email` itself.
+- **A coding fork:** the runner's signing credential ([runner-github-credential.md](runner-github-credential.md#2-make-a-signing-key-optional)). Every coding fork that pushes needs it ticked under Credentials. Without it, git has no identity and doesn't sign. The agent then stops and reports it instead of setting `user.name` and `user.email` itself.
 - **The owner's terminal session:** the same key, from `~/.chat-explorer/runner/secrets/signing-key`, for this repository only:
 
   ```sh
@@ -68,15 +68,16 @@ Typecheck and unit tests read the TypeScript sources, so they don't need the bui
 
 CI doesn't cover two things:
 
-- **The runner's Docker security checklist** (`pnpm --filter @chat-explorer/runner test:docker`). It expects Docker Desktop, so CI can't run it. Before the owner approves a PR, the main fork runs it on the PR's head on the owner's Mac and reports the result on the PR. The deploy runs it once more on the merged `main` (§5). A self-hosted Mac CI runner could automate this later.
+- **The runner's Docker security checklist** (`pnpm --filter @chat-explorer/runner test:docker`). It expects Docker Desktop, so CI can't run it. Before approving a PR, the owner, or whoever they delegate, runs it on the PR's head on the owner's Mac and reports the result on the PR. The deploy runs it once more on the merged `main` (§5). A self-hosted Mac CI runner could automate this later.
 - **The read-aloud e2e tests,** tagged `@speech`. They need macOS speech. Off macOS, the Playwright config leaves them out.
 
 ## 4. Review and merge
 
 - The owner reviews the PR, or asks a fork to review it. A review comment opens a thread. The author answers and resolves it.
-- Before approving, the owner waits for the main fork's report that the container checks passed on the PR's head. A PR that touches nothing the checks cover still gets the run: it's cheap.
+- Before approving, the owner waits for the report that the container checks passed on the PR's head. A PR that touches nothing the checks cover still gets the run: it's cheap.
 - The owner approves on GitHub. With auto-merge on, GitHub merges once CI passes and every thread is resolved.
 - A fork never approves or merges, and never merges by hand.
+- **The reviewer also asks:** does the change put instructions for using the app into `AGENTS.md` or `docs/`? Those belong in the app's prompts (see `AGENTS.md`, "What belongs in this file and in docs/").
 
 The ruleset on `main` enforces this:
 
@@ -106,7 +107,7 @@ Run the first one before each deploy as well, to spot changes made by hand. No w
 
 ## 5. Deploy
 
-Merging doesn't change the running app. The daemon runs the build in the repository on the owner's Mac. After a merge, the owner tells the main fork to deploy. It then:
+Merging doesn't change the running app. The daemon runs the build in the repository on the owner's Mac. After a merge, the owner, or whoever they delegate, deploys. The deploy:
 
 1. fetches `main` and fast-forwards;
 2. waits until no fork is answering;
