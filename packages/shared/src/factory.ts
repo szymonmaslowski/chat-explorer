@@ -67,8 +67,11 @@ export interface RepoScan {
   // Where the whole run's diff starts: the head at the run's start, or for a repository first seen
   // later, the newest commit a remote has; null when every commit is new.
   base: string | null;
-  // No uncommitted change, untracked files included, that its ignore rules don't exclude.
+  // No uncommitted change, untracked files included, that its ignore rules don't exclude, and
+  // every tracked file's content and mode exactly as committed, whatever the index flags say.
   clean: boolean;
+  // Its remotes' URLs as the scan read them, which the gate checks rather than the live config.
+  remotes: string[];
 }
 
 // What a scan of the workspace found: its git repositories, and a snapshot of every file outside
@@ -187,6 +190,27 @@ export type FactoryEvent =
   | { type: 'done-scanned'; scan: WorkspaceScan }
   | { type: 'stop'; reason: FactoryStopReason; detail?: string };
 
+// What differs between two scans of the workspace, in a few words, or null when nothing does:
+// the repositories, their heads, remotes and cleanliness, and the files outside them.
+export function scanDifference(before: WorkspaceScan, after: WorkspaceScan) {
+  const differences: string[] = [];
+  const paths = new Set([...before.repos, ...after.repos].map((repo) => repo.path));
+  for (const path of [...paths].sort()) {
+    const was = before.repos.find((repo) => repo.path === path);
+    const now = after.repos.find((repo) => repo.path === path);
+    if (!was) differences.push(`${path} appeared`);
+    else if (!now) differences.push(`${path} is gone`);
+    else if (was.head !== now.head) differences.push(`${path} moved to ${now.head ?? 'no commit'}`);
+    else if (was.clean !== now.clean)
+      differences.push(`${path} is ${now.clean ? 'clean' : 'not clean'} now`);
+    else if (JSON.stringify(was.remotes) !== JSON.stringify(now.remotes)) {
+      differences.push(`${path} has other remotes`);
+    }
+  }
+  if (before.snapshot !== after.snapshot) differences.push('files outside any repository changed');
+  return differences.length > 0 ? differences.join(', ') : null;
+}
+
 export type FactoryStep = Pick<FactoryRun, 'state' | 'round' | 'stopReason' | 'progress'>;
 
 export class FactoryTransitionError extends Error {}
@@ -242,6 +266,19 @@ export function nextFactoryStep(run: FactoryStep, event: FactoryEvent): FactoryS
   if (event.type === 'done-scanned') {
     if (!progress.approved) {
       throw new FactoryTransitionError('The run has no approving review to be done with.');
+    }
+    // Done means exactly what the review saw: anything that moved since stops the run instead.
+    const moved = progress.builtScan ? scanDifference(progress.builtScan, event.scan) : 'no scan';
+    if (moved) {
+      return {
+        state: 'stopped',
+        round,
+        stopReason: 'failed',
+        progress: {
+          ...progress,
+          stopDetail: `The workspace changed after the review approved it (${moved}), so nothing passed the review.`,
+        },
+      };
     }
     return {
       state: 'done',

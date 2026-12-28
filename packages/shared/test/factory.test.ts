@@ -14,7 +14,7 @@ import {
 
 const scan = (head: string): WorkspaceScan => ({
   snapshot: `snapshot-${head}`,
-  repos: [{ path: 'app', head, base: 'start', clean: true }],
+  repos: [{ path: 'app', head, base: 'start', clean: true, remotes: [] }],
   removed: [],
   takenAt: 1,
 });
@@ -117,13 +117,31 @@ describe('a factory run', () => {
         previous: [{ findingId: 'f1', status: 'resolved', note: '' }],
       }),
     );
-    const done = nextFactoryStep(approved, { type: 'done-scanned', scan: scan('final') });
+    const done = nextFactoryStep(approved, { type: 'done-scanned', scan: scan('head-1') });
 
     expect(approved).toMatchObject({
       state: 'reviewing',
       progress: { approved: true, findings: [] },
     });
-    expect(done).toMatchObject({ state: 'done', round: 2, progress: { doneScan: scan('final') } });
+    expect(done).toMatchObject({ state: 'done', round: 2, progress: { doneScan: scan('head-1') } });
+  });
+
+  it('stops failed, with no Done state, when a head moved after the approving review', () => {
+    const approved = nextFactoryStep(
+      reviewingWithFinding(),
+      review({
+        verdict: 'approved',
+        previous: [{ findingId: 'f1', status: 'resolved', note: '' }],
+      }),
+    );
+
+    const step = nextFactoryStep(approved, { type: 'done-scanned', scan: scan('unreviewed') });
+
+    expect(step).toMatchObject({
+      state: 'stopped',
+      stopReason: 'failed',
+      progress: { doneScan: null, stopDetail: expect.stringMatching(/app moved to unreviewed/) },
+    });
   });
 
   it('refuses the Done scan without an approving review', () => {
