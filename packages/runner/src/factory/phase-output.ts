@@ -100,7 +100,8 @@ const findingOf = (entry: JsonObject, where: string): Finding => ({
   suggestion: text(entry, 'suggestion', where, true),
 });
 
-export function parseReviewerReport(reply: string): ReviewerReport {
+// `openIds`: the findings still open from earlier rounds, whose ids a new finding may not take.
+export function parseReviewerReport(reply: string, openIds: string[] = []): ReviewerReport {
   const object = replyObject(reply);
   const findings = list(object, 'findings', 'The review').map((entry, index) =>
     findingOf(entry, `findings[${index}]`),
@@ -108,6 +109,12 @@ export function parseReviewerReport(reply: string): ReviewerReport {
   const ids = findings.map((finding) => finding.id);
   if (new Set(ids).size !== ids.length) {
     throw new PhaseOutputError('The review: two findings share an id.');
+  }
+  const reused = ids.find((id) => openIds.includes(id));
+  if (reused !== undefined) {
+    throw new PhaseOutputError(
+      `The review: the new finding ${reused} takes the id of an earlier finding still open. Give it a new id, and mark the earlier one in "previous".`,
+    );
   }
   return {
     verdict: oneOf(object, 'verdict', ['approved', 'changes_requested'], 'The review'),

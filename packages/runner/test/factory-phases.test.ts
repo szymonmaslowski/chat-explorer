@@ -59,6 +59,18 @@ describe("reading a phase's final reply", () => {
     expect(parseReviewerReport(JSON.stringify(review))).toEqual(review);
   });
 
+  it('refuses a review whose new finding takes the id of one still open', () => {
+    const reply = JSON.stringify({
+      verdict: 'changes_requested',
+      summary: 's',
+      previous: [{ findingId: 'f1', status: 'open', note: '' }],
+      findings: [{ id: 'f1', path: 'a', body: 'Another point', severity: 'nit' }],
+    });
+
+    expect(() => parseReviewerReport(reply, ['f1'])).toThrow(PhaseOutputError);
+    expect(parseReviewerReport(reply, []).findings).toHaveLength(1);
+  });
+
   it.each([
     ['an unknown severity', [{ id: 'f1', path: 'a', body: 'b', severity: 'minor' }]],
     [

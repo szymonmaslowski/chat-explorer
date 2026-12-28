@@ -168,8 +168,9 @@ export class FactoryWorker {
       scan.outside.changes.length > 0
         ? { [outsideDiffFile.replace(/^\/tmp\//, '')]: scan.outside.diff }
         : {};
+    const openIds = run.progress.findings.map((finding) => finding.id);
     const review = await this.runPhase('reviewer', message, files, (text) =>
-      parseReviewerReport(text),
+      parseReviewerReport(text, openIds),
     );
     this.lastScan = null;
     await this.report({ type: 'reviewed', report: review });
