@@ -3,7 +3,7 @@
 How the two processes work together: who starts whom, what they say to each other, when the backend counts the runner as online, how they stop, and what to check when something goes wrong. The README covers setting the runner up and its config file.
 
 - **The daemon** (`packages/cli/src/daemon/main.ts`) runs the backend: the database, the API, the web UI and the tools listener. launchd starts it at login (`~/Library/LaunchAgents/local.chat-explorer.daemon.plist`).
-- **The runner** (`packages/runner/src/main.ts`) is a second Node process, the daemon's child. It claims forks that need an answer and runs each one's engine in a container. It talks to the backend only over HTTP, never through the database, so a backend elsewhere could use it later.
+- **The runner** (`packages/runner/src/main.ts`) is a second Node process, the daemon's child. It claims forks that need an answer and runs each one's engine in a container. It talks to the backend only over HTTP, never through the database, so a backend elsewhere could use it later. What the engine does with a fork's sessions is in [engines.md](engines.md).
 
 ```mermaid
 flowchart LR
@@ -34,7 +34,8 @@ Every call goes to `/api/runner/*` on the main port, with the machine token (`~/
 | `note-topics` | in a loop, a long poll of up to 30 s | Notes saved without a topic, for the runner to name. |
 | `forks/:id/heartbeat` | every 20 s per fork it holds | Extends the fork's lease by 60 s. The answer says whether you pressed Stop. |
 | `forks/:id/input` | in a loop per fork, a long poll of up to 30 s | New messages, a stop, a restart, and changed fork settings. |
-| `forks/:id/context`, `turn/start`, `turn/finish`, `answer`, `activity`, `session`, `usage`, `waiting`, `waiting-memory` | as the engine works | The fork's history, and what the engine does. |
+| `forks/:id/context`, `turn/start`, `turn/finish`, `answer`, `activity`, `session`, `usage`, `waiting`, `waiting-memory` | as the engine works | The fork's history, and what the engine does. `turn/finish` carries where the session stood ([engines.md](engines.md)). |
+| `forks/:id/session-unusable` | a session copy or cut the lease asked for can't be made | Gives the lease back and drops the fork's session, so its next run starts a new one ([engines.md](engines.md#when-an-operation-fails)). |
 | `forks/:id/release`, `stopped`, `fail` | when a fork's container goes, or a claimed fork can't start | Gives the lease back: idle or not started, stopped by you, or failed. |
 | `capacity` | every 15 s | Docker memory free for coding forks, for the page. |
 | `capabilities` | every 30 s | What the runner's config allows, for the fork settings. |

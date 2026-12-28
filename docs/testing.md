@@ -47,7 +47,7 @@ Test through the public edge of the unit: store methods, HTTP routes, exported f
 
 - **Unit tests (vitest):** every rule that runs without a browser or a live daemon: stores, routes through `createTestApp`, runner logic, the UI's pure modules.
 - **e2e (Playwright):** what only a real page shows: layout, focus, selection, scrolling, flows across pages. One e2e test per user flow, not per rule.
-- **Container checks** (`packages/runner/test/security-checklist.test.ts`): security promises that need a real container. They run in `pnpm test` where Docker is available, and the owner, or whoever they delegate, runs them on every PR's head before approving (§9).
+- **Container checks** (`packages/runner/test/security-checklist.test.ts`, and `session-operations.test.ts` for what splits need of the engine image): security promises that need a real container. They run in `pnpm test` where Docker is available, and the owner, or whoever they delegate, runs them on every PR's head before approving (§9).
 - A rule covered by a unit test is not repeated in e2e, and the reverse. If both exist, keep the cheaper one unless the other covers wiring the first can't.
 
 ## 7. Fakes and helpers
