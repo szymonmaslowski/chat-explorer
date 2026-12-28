@@ -10,19 +10,30 @@ export function waitUntil<Result>(
 ): Promise<Result | null> {
   const immediate = check();
   if (immediate !== null) return Promise.resolve(immediate);
-  return new Promise((resolve) => {
-    const finish = (result: Result | null) => {
+  return new Promise((resolve, reject) => {
+    const cleanUp = () => {
       clearTimeout(timer);
       unsubscribe();
       signal?.removeEventListener('abort', onAbort);
+    };
+    const finish = (result: Result | null) => {
+      cleanUp();
       resolve(result);
     };
     const onAbort = () => finish(null);
     const timer = setTimeout(() => finish(null), waitMs);
-    // Deferred, so the check sees the change after every subscriber has handled the event.
+    // Deferred, so the check sees the change after every subscriber has handled the event. A check
+    // that throws, as for a lease that ended meanwhile, fails the wait instead of the process.
     const unsubscribe = bus.subscribe(() =>
       queueMicrotask(() => {
-        const result = check();
+        let result: Result | null;
+        try {
+          result = check();
+        } catch (error) {
+          cleanUp();
+          reject(error instanceof Error ? error : new Error(String(error)));
+          return;
+        }
         if (result !== null) finish(result);
       }),
     );
