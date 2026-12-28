@@ -375,6 +375,45 @@ describe.skipIf(!hasGit)('scanning a workspace (needs git)', () => {
     },
   );
 
+  it('keeps a repository clean when a tool writes its own .gitignore into a folder the committed rules ignore', () => {
+    const { workspace, scan } = setup();
+    const app = repoWith(workspace, 'app', { '.gitignore': '.venv/\n', 'a.txt': 'a\n' });
+    write(join(app, '.venv/.gitignore'), '*\n');
+    write(join(app, '.venv/lib/module.py'), 'x = 1\n');
+
+    const result = scan();
+
+    expect(result.repos[0]).toMatchObject({ clean: true, uncommitted: null, changes: [] });
+  });
+
+  it('applies a committed nested .gitignore only within its folder, as git does', () => {
+    const { workspace, scan } = setup();
+    const app = repoWith(workspace, 'app', {
+      'sub/.gitignore': '*.log\n!keep.log\n/out/\n',
+      'sub/a.txt': 'a\n',
+    });
+    for (const path of ['sub/deep/x.log', 'sub/keep.log', 'sub/out/o.txt', 'sub/deep/out/o.txt']) {
+      write(join(app, path), 'x\n');
+    }
+    write(join(app, 'x.log'), 'x\n');
+
+    const changes = scan().repos[0]!.changes.map((change) => change.path);
+
+    expect(changes.sort()).toEqual(['app/sub/deep/out/o.txt', 'app/sub/keep.log', 'app/x.log']);
+  });
+
+  it('keeps ignoring what the committed .gitignore ignores after it is edited', () => {
+    const { workspace, scan } = setup();
+    const app = repoWith(workspace, 'app', { '.gitignore': 'build/\n', 'a.txt': 'a\n' });
+    write(join(app, 'build/out.txt'), 'out\n');
+    write(join(app, '.gitignore'), 'build/\ndist/\n');
+    write(join(app, 'dist/main.js'), 'main\n');
+
+    const changes = scan().repos[0]!.changes.map((change) => change.path);
+
+    expect(changes.sort()).toEqual(['app/.gitignore', 'app/dist/main.js']);
+  });
+
   it('keeps a repository clean when only a file its tracked ignore rules ignore is untracked', () => {
     const { workspace, scan } = setup();
     const app = repoWith(workspace, 'app', { '.gitignore': 'build/\n', 'a.txt': 'a\n' });

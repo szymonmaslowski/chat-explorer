@@ -22,7 +22,7 @@ import {
   readFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 // Git's empty tree, for a diff of everything when there is no commit to start from.
 export const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
@@ -93,29 +93,47 @@ function git(args, options = {}) {
 
 const splitZ = (output) => output.split('\0').filter(Boolean);
 
-const isIgnoreFile = (path) => path === '.gitignore' || path.endsWith('/.gitignore');
+// A line of the .gitignore in `directory`, rewritten to mean the same from the repository's root.
+function rootedIgnorePattern(directory, line) {
+  if (directory === '' || line === '' || line.startsWith('#')) return line;
+  const negated = line.startsWith('!');
+  const pattern = negated ? line.slice(1) : line;
+  // A pattern with a slash before its end is relative to its own folder; one without matches at
+  // any depth below it.
+  const anchored = pattern.slice(0, -1).includes('/');
+  const folder = directory.replace(/[\\*?[ ]/g, '\\$&');
+  const rooted = anchored ? `/${folder}/${pattern.replace(/^\//, '')}` : `/${folder}/**/${pattern}`;
+  return negated ? `!${rooted}` : rooted;
+}
 
-// Only ignore files committed at the head and unchanged count: an agent can write the info exclude
-// file, an excludes file named in config, or an uncommitted .gitignore, to hide untracked files from
-// the clean check and fingerprint. Git can't read ignore rules from the head alone, so while any
-// uncommitted .gitignore is there, nothing is ignored.
-function untrackedFiles(cwd, head, mismatches) {
-  const listOthers = (...excludes) =>
-    splitZ(
-      git(['-c', 'core.excludesFile=', 'ls-files', '--others', ...excludes, '-z'], { cwd }).output,
-    );
-  const everything = listOthers();
-  const committed = new Set(
-    head === null
-      ? []
-      : splitZ(git(['ls-tree', '-r', '-z', '--name-only', '--full-tree', head], { cwd }).output),
-  );
-  const indexed = splitZ(git(['ls-files', '--cached', '-z'], { cwd }).output);
-  const uncommittedIgnoreFile =
-    everything.some(isIgnoreFile) ||
-    indexed.some((path) => isIgnoreFile(path) && !committed.has(path)) ||
-    mismatches.some((mismatch) => isIgnoreFile(mismatch.slice(0, mismatch.indexOf('\0'))));
-  return uncommittedIgnoreFile ? everything : listOthers('--exclude-per-directory=.gitignore');
+// Only the .gitignore files committed at the head count, read from the head rather than the working
+// tree: an agent can write the info exclude file, an excludes file named in config, or a .gitignore
+// it doesn't commit, to hide untracked files from the clean check and the fingerprint.
+function untrackedFiles(cwd, head) {
+  const entries = head === null ? [] : splitZ(git(['ls-tree', '-r', '-z', head], { cwd }).output);
+  const rules = [];
+  for (const entry of entries) {
+    const [meta, path] = [
+      entry.slice(0, entry.indexOf('\t')),
+      entry.slice(entry.indexOf('\t') + 1),
+    ];
+    const [mode, , hash] = meta.split(' ');
+    // Git doesn't follow a .gitignore that is a symbolic link.
+    if (mode === '120000' || (path !== '.gitignore' && !path.endsWith('/.gitignore'))) continue;
+    const directory = path.slice(0, -'.gitignore'.length).replace(/\/$/, '');
+    const text = git(['cat-file', 'blob', hash], { cwd }).output;
+    // Git reads a parent's rules before its children's, and later rules win.
+    rules.push({
+      depth: path.split('/').length,
+      lines: text.split('\n').map((line) => rootedIgnorePattern(directory, line)),
+    });
+  }
+  gitEnvironment();
+  const rulesFile = join(dirname(globalConfig), 'ignore-rules');
+  const ordered = rules.sort((first, second) => first.depth - second.depth);
+  writeFileSync(rulesFile, `${ordered.flatMap((rule) => rule.lines).join('\n')}\n`);
+  const args = ['ls-files', '--others', `--exclude-from=${rulesFile}`, '-z'];
+  return splitZ(git(['-c', 'core.excludesFile=', ...args], { cwd }).output);
 }
 
 // The new side's changed lines of a unified diff with no context, per file.
@@ -400,7 +418,7 @@ export function scanWorkspace(options) {
       cwd,
     }).output;
     const mismatches = headMismatches(cwd, head);
-    const untracked = untrackedFiles(cwd, head, mismatches);
+    const untracked = untrackedFiles(cwd, head);
     const uncommitted = uncommittedDigest(cwd, trackedStatus, mismatches, untracked);
     const changes = repoChanges(cwd, base, path === '.' ? '' : path, untracked);
     return {
