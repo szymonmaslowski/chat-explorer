@@ -20,11 +20,15 @@ interface FakePhase {
 
 const sha = (index: number) => index.toString(16).padStart(40, '0');
 
+type Reply = string | 'hang' | { reply: string; then: () => void };
+
 // Phases that answer each message with the next scripted reply, or with none when the script says
-// to hang, as a phase still working does.
-function fakeFactoryEngine(replies: (string | 'hang')[]) {
+// to hang, as a phase still working does. The workspace's one repository moves to a new head with
+// each Builder reply, as a Builder that commits; a reply's `then` can change it too.
+function fakeFactoryEngine(replies: Reply[]) {
   const phases: FakePhase[] = [];
   const scans: ScanRequest[] = [];
+  const workspace = { head: 1 };
   const engine: Engine = {
     complete: async () => 'topic',
     start: () => {
@@ -32,9 +36,9 @@ function fakeFactoryEngine(replies: (string | 'hang')[]) {
     },
     async scanWorkspace(request) {
       scans.push(request);
-      const head = sha(scans.length);
+      const head = sha(workspace.head);
       return {
-        snapshot: sha(100 + scans.length),
+        snapshot: sha(100),
         repos: [
           {
             path: 'app',
@@ -64,8 +68,11 @@ function fakeFactoryEngine(replies: (string | 'hang')[]) {
           listeners.forEach((listener) =>
             listener({ type: 'session', sessionId: spec.sessionId, model: 'opus' }),
           );
-          const reply = replies.shift();
-          if (reply === undefined || reply === 'hang') return;
+          const next = replies.shift();
+          if (next === undefined || next === 'hang') return;
+          const reply = typeof next === 'string' ? next : next.reply;
+          if (spec.role === 'builder') workspace.head += 1;
+          if (typeof next !== 'string') next.then();
           setTimeout(() => {
             listeners.forEach((listener) =>
               listener({
@@ -88,7 +95,7 @@ function fakeFactoryEngine(replies: (string | 'hang')[]) {
       };
     },
   };
-  return { engine, phases, scans };
+  return { engine, phases, scans, workspace };
 }
 
 const until = async (condition: () => boolean, timeoutMs = 3_000) => {
@@ -117,7 +124,7 @@ afterEach(async () => {
   await Promise.all(runners.splice(0).map((runner) => runner.stop()));
 });
 
-function setup(replies: (string | 'hang')[]) {
+function setup(replies: Reply[]) {
   const context = createTestApp();
   const conversation = seedConversation(context.store);
   context.store.setForkCoding(conversation.mainForkId, true);
@@ -188,6 +195,32 @@ describe('a factory run driven by the runner', () => {
     expect(phases[3]!.sent[0]).toContain('"note": "Renamed"');
     expect(run()).toMatchObject({ round: 2, progress: { doneScan: { repos: [{ path: 'app' }] } } });
     expect(lastMessage().text.startsWith(factoryMessagePrefix)).toBe(true);
+  });
+
+  it('stops failed, with no Done state, when a head moves after the approving review', async () => {
+    let moveHead = () => {};
+    const { makeRunner, factory, mainForkId, run, workspace } = setup([
+      builderReply(),
+      {
+        reply: JSON.stringify({
+          verdict: 'approved',
+          summary: 'Ready',
+          previous: [],
+          findings: [],
+        }),
+        then: () => moveHead(),
+      },
+    ]);
+    moveHead = () => (workspace.head += 1);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    expect(run()).toMatchObject({
+      stopReason: 'failed',
+      progress: { doneScan: null, stopDetail: expect.stringMatching(/app moved/) },
+    });
   });
 
   it('gives the Builder one retry for a reply that is not the JSON, then stops failed', async () => {
