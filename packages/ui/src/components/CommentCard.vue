@@ -656,6 +656,14 @@ function onEditorKeydown(event: KeyboardEvent) {
   font-size: 0.8em;
 }
 
+/* The words and the chip may be as narrow as the card, so the chip, whose width is a share of this
+   box, is cut to the card, and so are its buttons when it is armed. Without it, the box was as wide
+   as the whole chip and ran out of the card. */
+.drafted-by > span {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .quote {
   display: flex;
   gap: 0.35rem;
