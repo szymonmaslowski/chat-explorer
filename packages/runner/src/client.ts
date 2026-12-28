@@ -13,6 +13,15 @@ import {
   type RunUsage,
 } from '@chat-explorer/shared/protocol.js';
 
+import type {
+  FactoryEvent,
+  FactoryLease,
+  FactoryPhaseRole,
+  FactoryRun,
+  GateRequest,
+  GateVerdict,
+} from '@chat-explorer/shared/factory.js';
+
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export class StaleLeaseError extends Error {}
@@ -144,6 +153,51 @@ export class RunnerClient {
 
   fail(lease: Lease, reason: string) {
     return this.fork(lease, 'fail', { reason });
+  }
+
+  async claimFactoryRun(waitMs: number, signal?: AbortSignal) {
+    const { lease } = await this.post<{ lease: FactoryLease | null }>(
+      '/api/runner/factory/claim',
+      { runnerId: this.runnerId, waitMs },
+      signal,
+    );
+    return lease;
+  }
+
+  releaseFactoryRun(runId: string, leaseId: string) {
+    return this.post(`/api/runner/factory/${runId}/release`, { leaseId });
+  }
+
+  // `stop` is the reason the fork gave stop_factory, or null.
+  factoryHeartbeat(runId: string, leaseId: string) {
+    return this.post<{ stop: string | null }>(`/api/runner/factory/${runId}/heartbeat`, {
+      leaseId,
+    });
+  }
+
+  factorySession(runId: string, leaseId: string, role: FactoryPhaseRole, sessionId: string) {
+    return this.post(`/api/runner/factory/${runId}/session`, { leaseId, role, sessionId });
+  }
+
+  async factoryReport(runId: string, leaseId: string, event: FactoryEvent) {
+    const { run } = await this.post<{ run: FactoryRun }>(`/api/runner/factory/${runId}/report`, {
+      leaseId,
+      event,
+    });
+    return run;
+  }
+
+  async claimGate(waitMs: number, signal?: AbortSignal) {
+    const { gate } = await this.post<{ gate: GateRequest | null }>(
+      '/api/runner/gates/claim',
+      { waitMs },
+      signal,
+    );
+    return gate;
+  }
+
+  gateVerdict(gateId: string, verdict: GateVerdict) {
+    return this.post(`/api/runner/gates/${gateId}/verdict`, { verdict });
   }
 
   private fork<Result = unknown>(

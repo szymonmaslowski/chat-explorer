@@ -38,6 +38,8 @@ Every call goes to `/api/runner/*` on the main port, with the machine token (`~/
 | `forks/:id/release`, `stopped`, `fail` | when a fork's container goes, or a claimed fork can't start | Gives the lease back: idle or not started, stopped by you, or failed. |
 | `capacity` | every 15 s | Docker memory free for coding forks, for the page. |
 | `capabilities` | every 30 s | What the runner's config allows, for the fork settings. |
+| `factory/claim`, `factory/:id/…` | a long poll while a slot is free, then per run | Factory runs: see [Factory runs](#factory-runs). |
+| `gates/claim`, `gates/:id/verdict` | a long poll, with the review App configured | The review gate: see [The review gate](#the-review-gate). |
 
 **Leases.** A claim gives the runner the fork for 60 s, and each heartbeat extends that. A fork whose container is idle is still held, with heartbeats going, until it has been idle for `idleMinutes`, or until a waiting fork takes its slot (see [Slots](#slots)).
 
@@ -68,6 +70,75 @@ At start, the runner reads Docker's memory once (`codingMemory` in `packages/run
 - **A warning** goes to `runner.log` at start when Docker fits fewer coding forks building at once than `maxParallel`, counting 2 GB per fork, and says how much memory Docker needs. Following it silences it: the advice adds 1 GB for the VM's own use and rounds up to a whole GB.
 
 The README's "Running many forks" section has the numbers measured on this repository and the settings to change.
+
+## Factory runs
+
+A coding fork's agent calls `start_factory(task)`, and a **Builder** and a **Reviewer** take turns on the fork's workspace until the review leaves no finding open, nits included, or 5 review rounds pass (`factoryRoundLimit` in `packages/shared/src/factory.ts`). The daemon stores each run in `factory_runs` and applies every transition; the runner drives it (`packages/runner/src/factory/factory-worker.ts`).
+
+```mermaid
+stateDiagram-v2
+  [*] --> Building: start_factory
+  Building --> Reviewing
+  Reviewing --> Fixing: findings open
+  Fixing --> Reviewing
+  Reviewing --> Done: approved, nothing open
+  Building --> Stopped
+  Reviewing --> Stopped: round limit, failure
+  Fixing --> Stopped
+  Done --> [*]
+  Stopped --> [*]
+```
+
+- **Claims.** The runner claims runs with `factory/claim`, a long poll like `claim`, into the same `maxParallel` slots as forks, taking the slot of the fork idle longest when none is free. A run holds its slot while its phases run, one container at a time, and each phase container waits for memory like a coding fork. `factory/:id/heartbeat` extends the run's 60 s lease and brings the fork's `stop_factory`; `factory/:id/report` sends what a phase did; `factory/:id/session` records a phase's session; `factory/:id/release` gives back a run claimed with no room for it.
+- **Waiting for the fork.** A run is claimable only while nothing that can write holds its fork: the turn that called `start_factory` has ended and its container let go, or the fork's container got its context with `workspaceReadOnly` and mounts the workspace read-only. `start_factory` is refused in a fork a terminal session answers, since no mount can make that read-only.
+- **Done means what was reviewed.** The Done scan must match the scan the approving review saw, in every repository's head, remotes, cleanliness and uncommitted content (a fingerprint of a dirty repository's changes) and in the files outside them. Anything that moved stops the run failed. A repository counts as clean only when every file of its head is in the working tree as committed, hashed without filters, whatever the index's flags say.
+- **Restarts.** A run's lease that runs out goes to the next runner, which runs the cut-off phase again, resuming its session. A runner that stops kills its phase and leaves the run as it is.
+- **The end.** Done and Stopped each add a message under `**From the factory:**` to the fork, which wakes it. The fork's own container, read-only during the run, gives way to a writable one at its next turn.
+
+**The phases.** Both run `claude -p` on Opus in a container from the runner's image, named `chat-explorer-phase-<fork id>` (`phaseDockerArguments` in `claude-engine.ts`). Neither gets an MCP config, a tools token or a credential, save the Builder's signing key. Their prompts are `packages/runner/prompts/factory-builder.md` and `factory-reviewer.md`, appended to Claude Code's own. Each fork has one Builder and one Reviewer session, under `~/.chat-explorer/runner/forks/<fork>/factory/`, resumed across rounds and runs until `start_factory(task, fresh: true)`.
+
+| | Builder | Reviewer |
+|---|---|---|
+| Workspace | read-write, at the fork's path | read-only, at the fork's path |
+| Other mounts | the fork's signing key, read-only, when it has one | its own `/tmp`, from `forks/<fork>/factory/reviewer-tmp` |
+| Tools | Bash, Read, Edit, Write, Glob, Grep, TodoWrite | Bash, Read, Glob, Grep, TodoWrite |
+| Reply | `{summary, checks, answers}` | `{verdict, summary, previous, findings}` |
+
+A reply that isn't the JSON gets one retry, then the run stops failed. An `approved` with any finding still open counts as changes requested. An earlier finding the Reviewer doesn't mark resolved stays open.
+
+**The phases' proxy profile.** Each phase gets its own pass (`phase-<fork id>`) with `tools: false`, so the proxy refuses the daemon's tools host to it as well as the main port. It reaches the model through the proxy's token swap, and the package registries (npm, PyPI, crates.io and rustup, Go modules) within the runner's `coding.allowedHosts` (`phaseNetwork` in `run-spec.ts`). It never reaches the git host: the GitHub entry isn't a registry, and a phase lands nothing.
+
+**Scans.** At the start, after each Builder phase and at Done, the runner scans the workspace in a container named `chat-explorer-scan-<fork id>`, with `--network none`, the workspace read-only and only the shadow repository writable (`packages/runner/scan/workspace-scan.mjs`).
+
+- The shadow repository, `forks/<fork>/factory/shadow.git`, has the workspace as its work tree. Its status lists the repositories in the workspace, as untracked folders, and it snapshots every file outside them. No agent's container ever mounts it.
+- Each repository is read with its own git, with fsmonitor and hooks off and no external diff or text conversion. Its whole-run diff starts at its head at the start; a repository first seen later starts past every commit a remote-tracking ref has (`git rev-list HEAD --not --remotes`), or from nothing without one. A removed repository is reported at its last head, and one replaced at the same path as removed plus new.
+- The scan runs sandboxed because git reads each repository's own config and attributes, which the Builder can write: a filter planted there must not run on the Mac. Its output is checked, and every head it reports must match the one the runner reads from the repository's `.git` files itself. Those heads are what the gate trusts.
+
+The Reviewer's message, about 1k tokens, has the task, each repository's whole-run and round ranges for it to diff itself, an index of changed files with line ranges (lockfiles, builds, minified files and files `.gitattributes` marks `-diff` or `linguist-generated` by name only), the Builder's report as its claims, and from round 2 the open findings with the Builder's answers. Only the files outside any repository come as a diff, in its `/tmp`.
+
+## The review gate
+
+After Done, a fork that opened a pull request from a reviewed repository calls `post_review_gate(pr, repoPath)`. The daemon hands the question to the runner (`gates/claim`, `gates/:id/verdict`), which checks, on the Mac (`packages/runner/src/factory/review-gate.ts`):
+
+1. one of the repository's remotes is the pull request's repository on the git host;
+2. the repository was clean at Done;
+3. the pull request's head, read from the git host, is exactly the head recorded at Done.
+
+If all three hold, it posts a successful `agent-review` check run on that head, with the review App. Otherwise the tool gets the reason. Only the fork's newest run counts, and only once it ended Done.
+
+**Setting up the review App.** It's a second GitHub App, beside the one forks push with ([runner-github-credential.md](runner-github-credential.md)), and only the runner uses it.
+
+1. Create it like the builder App, with these repository permissions only: **Checks** read and write, **Pull requests** read and write, **Metadata** read. No Contents write. Install it on this repository only.
+2. Save its private key under `~/.chat-explorer/runner/secrets/`, readable by you only (`chmod 600`).
+3. Add it to `~/.chat-explorer/runner/config.json`, at the top level, not under `coding.credentials`:
+
+   ```json
+   "reviewApp": { "appId": 123456, "installationId": 7890123, "file": "~/.chat-explorer/runner/secrets/review-app.pem" }
+   ```
+
+4. Restart the daemon.
+
+Being outside `coding.credentials`, it is no credential a fork can pick: no fork setting names it, and no container spec has a place for it. Without `reviewApp`, `post_review_gate` refuses at once and says what to set up. Set the builder App's **Checks** permission to read-only, so only the review App can post the check.
 
 ## Online and offline
 
@@ -168,7 +239,7 @@ sequenceDiagram
    - A runner left over from before the IPC channel and the 10 s limit may have logged nothing.
    - `Another runner works for this daemon now.` means the backend refused it.
 3. Stop it with `kill <pid>`. Use `kill -9 <pid>` if it is still there after 15 s.
-4. Check for containers it left: `docker ps --filter name=chat-explorer-run-`. A fork's container is named `chat-explorer-run-<fork id>` and is removed when it stops (`--rm`). One left running with no runner holding its fork can be stopped with `docker kill <name>`.
+4. Check for containers it left: `docker ps --filter name=chat-explorer-run-`. A fork's container is named `chat-explorer-run-<fork id>` and is removed when it stops (`--rm`). One left running with no runner holding its fork can be stopped with `docker kill <name>`. A factory phase's container is `chat-explorer-phase-<fork id>`, and a scan's `chat-explorer-scan-<fork id>`.
 
 ## What assumes the daemon and the runner share a machine
 

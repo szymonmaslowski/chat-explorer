@@ -149,6 +149,7 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
         coding: { enabled: coding, ...defaultCodingLimits, allowedHosts: null, credentials },
         localBackend: true,
         autonomousForksPerHour: 5,
+        reviewApp: null,
       },
       diskGuard,
       memoryGate,
@@ -685,6 +686,37 @@ describe('the runner', () => {
     expect(engineRuns[0]!.stopped).toBe(true);
     expect(engineRuns[1]!.spec.credentials).toEqual([credential]);
     expect(engineRuns[1]!.spec.network.hosts).toEqual(['api.github.com:443']);
+    await runner.stop();
+  });
+
+  it("starts the fork's container read-only while a factory run holds the workspace", async () => {
+    const { runner, engineRuns, store, runs, explorationId, mainForkId } = setup({}, true);
+    store.setForkCoding(mainForkId, true);
+    runner.start();
+    store.submit(explorationId, mainForkId, 'Build it');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    runs.factory.start(mainForkId, 'Add a save button');
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: 'Started.',
+      failed: false,
+      contextWindow: 1e6,
+    });
+    await until(() => engineRuns[0]!.stopped);
+
+    store.submit(explorationId, mainForkId, 'How is it going?');
+    await until(() => engineRuns[1]?.sent.length === 1);
+    engineRuns[1]!.emit({
+      type: 'turn-finished',
+      answer: 'Building.',
+      failed: false,
+      contextWindow: 1e6,
+    });
+    runs.factory.requestStop(mainForkId, 'Enough');
+    await until(() => engineRuns[1]!.stopped);
+    await until(() => engineRuns[2]?.sent.length === 1);
+
+    expect(engineRuns.map((run) => run.spec.workspaceReadOnly)).toEqual([false, true, false]);
     await runner.stop();
   });
 

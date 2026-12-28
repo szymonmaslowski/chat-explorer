@@ -11,6 +11,8 @@ import { createMiddleware } from 'hono/factory';
 import { z } from 'zod';
 import type { EventBus } from '../store/event-bus.js';
 import { buildRunContext } from '../store/run-context.js';
+import { registerFactoryRoutes } from './factory-routes.js';
+import { factoryStatusLine } from '@chat-explorer/shared/factory.js';
 import type { RunStore } from '../store/runs.js';
 import type { ChatStore } from '../store/store.js';
 import type { RequestStore } from '../store/requests.js';
@@ -199,6 +201,8 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     );
     const { coding, network } = store.fork(forkId);
     const model = store.forkModel(forkId);
+    const factoryRun = runs.factory.activeRun(forkId);
+    const workspaceReadOnly = factoryRun !== null;
     // A fork the terminal answers now goes back to it the way a restart lets a container go:
     // between turns, without the messages that wait.
     const restart = runs.takeRestart(forkId, leaseId) || runs.owedToTerminal(forkId, leaseId);
@@ -212,6 +216,7 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
         coding,
         model,
         network,
+        workspaceReadOnly,
         briefAsk: null,
       });
     }
@@ -225,6 +230,7 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
             runs.othersUpdate(forkId, leaseId),
             options.requests.takeOutcomes(forkId),
             runs.briefRulesUpdate(forkId, leaseId),
+            factoryRun && factoryStatusLine(factoryRun),
           ]
         : [];
     const others = news.filter((part) => part !== null).join('\n\n') || null;
@@ -237,6 +243,7 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
       coding,
       model,
       network,
+      workspaceReadOnly,
       briefAsk,
     });
   });
@@ -274,6 +281,7 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
           systemPrompt,
           history: null,
           writeBrief,
+          workspaceReadOnly: runs.factory.activeRun(forkId) !== null,
         });
       }
       // Another child's runner wrote it meanwhile, or the write failed.
@@ -288,7 +296,10 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     // A new session's digest covers the other forks so far; a resumed one hears from now on.
     if (!resume) runs.markOthersSeen(forkId, leaseId);
     runs.markBriefRulesSeen(forkId, leaseId);
-    return context.json(runContext);
+    const workspaceReadOnly = runs.factory.activeRun(forkId) !== null;
+    // Its container starts from this context, so a factory run may claim once it has.
+    if (workspaceReadOnly) runs.markWorkspaceReadOnly(forkId, leaseId);
+    return context.json<RunContext>({ ...runContext, workspaceReadOnly });
   });
 
   app.post('/api/runner/forks/:forkId/written-brief', async (context) => {
@@ -381,4 +392,6 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     runs.fail(context.req.param('forkId'), leaseId, reason);
     return context.json({ ok: true });
   });
+
+  registerFactoryRoutes(app, runs.factory);
 }

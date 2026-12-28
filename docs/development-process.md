@@ -87,6 +87,25 @@ The ruleset on `main` enforces this:
 
 **It asks for 1 approval from a code owner,** including approval of the most recent push, and a new push dismisses an earlier approval. A fork's PR, opened by the GitHub App, merges only once the owner approves it. A PR the owner opens themselves needs the owner's bypass, since GitHub doesn't let an author approve their own PR.
 
+## 4b. The factory route
+
+A change can reach `main` without the owner's approval only when an independent review approved its exact head. That is the `agent-review` check: a pull request that skips the owner's approval must carry it, and it may be posted only on the head the review approved, from a repository that was clean then. Nothing the pull request's author holds can post it. A pull request that touches a CODEOWNERS path still needs the owner.
+
+1. The work goes through the review before the pull request: a builder and an independent reviewer go back and forth until no finding is left open, nits included. Nothing that didn't pass that review gets the check.
+2. The reviewed head is what lands: the pull request is opened from it, with nothing committed after the review.
+3. Only then is `agent-review` posted, on that head. Any later push needs a new review, or the owner's approval.
+
+In Chat Explorer this is the factory: [runner.md](runner.md#factory-runs) has how it runs, and [the review gate](runner.md#the-review-gate) how the check is posted.
+
+**Not yet in the ruleset.** `agent-review` lets a pull request merge without the owner's approval only once the ruleset requires it, pinned to the review App. Until the review App exists, `main.json` stays as it is, and every pull request still needs the owner's approval. The change, in a later pull request once the App's `integration_id` is known:
+
+- `required_approving_review_count`: 0;
+- `require_code_owner_review`: stays true, so a pull request touching a CODEOWNERS path still needs the owner;
+- `require_last_push_approval`: false;
+- add `{ "context": "agent-review", "integration_id": <the review App's id> }` to `required_status_checks`.
+
+The pin is what makes the check mean anything: unpinned, any App with Checks write, CI included, could post it. Lower the approvals only in the same change that adds the pinned check.
+
 ## 4a. Repository settings as code
 
 The ruleset and the merge options live in `.github/settings`: `repository.json`, and one file per ruleset under `rulesets/`, in the format of GitHub's API. Those files are the whole list. A ruleset GitHub has and no file names gets deleted, so changes made in the web UI don't last.

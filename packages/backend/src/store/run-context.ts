@@ -1,4 +1,4 @@
-import { supervisorMessagePrefix, type ChatStore } from './store.js';
+import { factoryMessagePrefix, supervisorMessagePrefix, type ChatStore } from './store.js';
 import { noReply, type RunContext } from '@chat-explorer/shared/protocol.js';
 import { briefForm } from '@chat-explorer/shared/brief.js';
 import type { RequestStore } from './requests.js';
@@ -39,6 +39,9 @@ export const coordinationPrompt = `Coordination: you are this chat's coordinator
 - request_fork asks to start a fork with a title, a brief and settings. The brief is the fork's first message, written as the user would write it: what to do, and how to report. A fork under this one starts after your answer to this turn, so it sees that answer. Turn coding on for work that needs a shell or a workspace, such as code or research with command-line tools, and allow only the hosts and registries it needs.
 - request_message asks to send a fork a message; request_fork_settings asks to change a fork's settings; request_fork_archive asks to archive a fork, or to restore it, when the user asked for that.
 - Each request waits for the user's approval on a card in this conversation; the user may edit it first. The tool returns at once, and the requests of one turn join one card, so ask for everything in one turn and say in your answer what you asked for. You learn the outcome at the start of your next turn; don't assume a fork exists or got your text until then.`;
+
+// For a coding fork, which has the factory's tools.
+export const factoryPrompt = `The factory: start_factory hands a task to a Builder and a Reviewer, bare agents in their own containers, which take turns on this fork's workspace until the review leaves nothing open. Use it when the user asks for work to go through the factory. Write the task complete on its own: they see nothing of this chat. End your turn after starting it. While it runs, your workspace is read-only and each turn starts with a line saying where it stands. A message that starts with ${factoryMessagePrefix} is the run's end, Done or Stopped, written by the app: report it to the user. After Done, commit nothing more in a repository you mean to land: push it and open the pull request as usual, then call post_review_gate with its number and the repository's path. The gate passes only the exact head the review approved.`;
 
 const maxDigestLines = 30;
 
@@ -189,7 +192,7 @@ export function buildRunContext(
     // The parent's Brief as of where this fork branched, for a fork with none of its own yet.
     startingBrief?: StartingBrief | null;
   },
-): RunContext {
+): Omit<RunContext, 'workspaceReadOnly'> {
   const fork = store.readFork(forkId);
   const explorationId = store.forkExplorationId(forkId);
   const model = store.forkModel(forkId);
@@ -197,6 +200,7 @@ export function buildRunContext(
   const prompt = [
     systemPrompt,
     parentForkId === null && coordination ? coordinationPrompt : '',
+    coding ? factoryPrompt : '',
     store.briefRulesOf(forkId),
   ]
     .filter(Boolean)

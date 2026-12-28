@@ -1,6 +1,7 @@
 import type { CompletionModel } from '@chat-explorer/shared/models.js';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseClaudeStreamLine, streamUserMessage } from './claude-stream.js';
 import { randomBytes } from 'node:crypto';
@@ -12,7 +13,14 @@ import {
   type TokenSource,
   writeCredentialFiles,
 } from './credential-files.js';
-import { keepEgressRunning, openEgressPass, sandboxArguments, writeModelToken } from './egress.js';
+import {
+  keepEgressRunning,
+  openEgressPass,
+  sandboxArguments,
+  writeModelToken,
+  type EgressPass,
+} from './egress.js';
+import { checkedScan, headFromFiles } from './factory/checked-scan.js';
 import {
   noHosts,
   type Engine,
@@ -20,6 +28,8 @@ import {
   type EngineRun,
   type EngineRunSpec,
   type HostPolicy,
+  type PhaseRunSpec,
+  type ScanRequest,
 } from './engine.js';
 import type { ContainerLimits } from './runner-config.js';
 
@@ -71,6 +81,20 @@ export const forkFolders = (
   credentials: join(paths.forksPath, spec.forkId, 'credentials'),
 });
 
+// A fork's factory folders, beside its own and outside any workspace: the phases' sessions, the
+// Builder's signing key while it runs, the Reviewer's /tmp, and the shadow repository the scans
+// snapshot the workspace in, which no agent's container ever mounts.
+export const factoryFolders = (paths: ClaudeEnginePaths, forkId: string) => ({
+  builderSessions: join(paths.forksPath, forkId, 'factory', 'builder-projects'),
+  reviewerSessions: join(paths.forksPath, forkId, 'factory', 'reviewer-projects'),
+  credentials: join(paths.forksPath, forkId, 'factory', 'credentials'),
+  reviewerTmp: join(paths.forksPath, forkId, 'factory', 'reviewer-tmp'),
+  shadow: join(paths.forksPath, forkId, 'factory', 'shadow.git'),
+});
+
+export const phaseContainerName = (forkId: string) => `chat-explorer-phase-${forkId}`;
+export const scanContainerName = (forkId: string) => `chat-explorer-scan-${forkId}`;
+
 const chatLimits: ContainerLimits = { memory: '2g', processes: 256, cpus: 2 };
 
 type ContainerOptions = Omit<
@@ -120,7 +144,7 @@ export function containerArguments(spec: EngineRunSpec, options: ContainerOption
         ]
       : []),
     '--volume',
-    `${folders.work}:${folders.work}`,
+    `${folders.work}:${folders.work}${spec.workspaceReadOnly ? ':ro' : ''}`,
     '--workdir',
     folders.work,
     '--volume',
@@ -234,6 +258,138 @@ export const claudeDockerArguments = (spec: EngineRunSpec, options: ContainerOpt
   ...claudeArguments(spec, options),
 ];
 
+const phasePrompts = {
+  builder: readFileSync(new URL('../prompts/factory-builder.md', import.meta.url), 'utf8'),
+  reviewer: readFileSync(new URL('../prompts/factory-reviewer.md', import.meta.url), 'utf8'),
+};
+const builderTools = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'TodoWrite'];
+const reviewerTools = ['Bash', 'Read', 'Glob', 'Grep', 'TodoWrite'];
+
+// A factory phase's container: the fork's workspace at its usual path, writable for the Builder
+// and read-only for the Reviewer, who gets a /tmp of its own. No job tools, no MCP server at all,
+// and no credential but the Builder's signing key.
+export function phaseContainerArguments(spec: PhaseRunSpec, options: ContainerOptions) {
+  const work = forkFolders(options, { ...spec, coding: true }).work;
+  const folders = factoryFolders(options, spec.forkId);
+  const limits = options.codingLimits;
+  const builder = spec.role === 'builder';
+  return [
+    'run',
+    '--interactive',
+    '--rm',
+    '--name',
+    phaseContainerName(spec.forkId),
+    '--cap-drop',
+    'ALL',
+    '--security-opt',
+    'no-new-privileges',
+    '--pids-limit',
+    String(limits.processes),
+    '--memory',
+    limits.memory,
+    ...(limits.cpus === undefined ? [] : ['--cpus', String(limits.cpus)]),
+    '--oom-score-adj',
+    '500',
+    '--env',
+    'DISABLE_AUTOUPDATER=1',
+    ...sandboxArguments(),
+    '--env',
+    'NODE_USE_ENV_PROXY=1',
+    '--env',
+    'CHAT_EXPLORER_DOCKER_TESTS=0',
+    ...(builder && spec.signing
+      ? [
+          '--env',
+          `GIT_CONFIG_SYSTEM=${credentialsMount}/gitconfig`,
+          '--volume',
+          `${folders.credentials}:${credentialsMount}:ro`,
+        ]
+      : []),
+    '--volume',
+    `${work}:${work}${builder ? '' : ':ro'}`,
+    ...(builder ? [] : ['--volume', `${folders.reviewerTmp}:/tmp`]),
+    '--workdir',
+    work,
+    '--volume',
+    `${builder ? folders.builderSessions : folders.reviewerSessions}:${containerHome}/.claude/projects`,
+    options.image(),
+  ];
+}
+
+export function phaseDockerArguments(spec: PhaseRunSpec, options: ContainerOptions) {
+  const work = forkFolders(options, { ...spec, coding: true }).work;
+  const tools = spec.role === 'builder' ? builderTools : reviewerTools;
+  return [
+    ...phaseContainerArguments(spec, options),
+    'claude',
+    '-p',
+    '--input-format',
+    'stream-json',
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--model',
+    spec.model,
+    spec.resume ? '--resume' : '--session-id',
+    spec.sessionId,
+    '--tools',
+    tools.join(','),
+    '--allowedTools',
+    ...tools,
+    '--strict-mcp-config',
+    '--permission-prompts',
+    'none',
+    '--append-system-prompt',
+    phasePrompts[spec.role].replaceAll('{{workspace}}', work),
+  ];
+}
+
+const scanScript = `${readFileSync(new URL('../scan/workspace-scan.mjs', import.meta.url), 'utf8')}
+process.stdout.write(JSON.stringify(scanWorkspace(JSON.parse(process.env.SCAN_OPTIONS))));
+`;
+// The shadow repository's path inside the scan's container.
+const shadowMount = '/shadow';
+
+// The scan's container: no network at all, the workspace read-only, and only the shadow
+// repository writable. Git there reads config and attributes the agents wrote.
+export function scanDockerArguments(request: ScanRequest, options: ContainerOptions) {
+  const work = forkFolders(options, { ...request, coding: true }).work;
+  const folders = factoryFolders(options, request.forkId);
+  const scanOptions = {
+    workspace: work,
+    shadow: shadowMount,
+    previous: request.previous,
+    startSnapshot: request.startSnapshot,
+  };
+  return [
+    'run',
+    '--rm',
+    '--name',
+    scanContainerName(request.forkId),
+    '--network',
+    'none',
+    '--cap-drop',
+    'ALL',
+    '--security-opt',
+    'no-new-privileges',
+    '--pids-limit',
+    '256',
+    '--memory',
+    '2g',
+    '--volume',
+    `${work}:${work}:ro`,
+    '--volume',
+    `${folders.shadow}:${shadowMount}`,
+    '--env',
+    `SCAN_OPTIONS=${JSON.stringify(scanOptions)}`,
+    options.image(),
+    'node',
+    '--input-type=module',
+    '-e',
+    scanScript,
+  ];
+}
+
 // The model for small jobs, cheap and quick.
 const completionModel: CompletionModel = 'haiku';
 
@@ -260,6 +416,61 @@ export const claudeCompletionArguments = (
   '--output-format',
   'json',
 ];
+
+// A container attached to this process as one engine run: its stream-json events, its exit, and a
+// stop that escalates to a kill.
+function attachRun(
+  child: ChildProcessWithoutNullStreams,
+  name: string,
+  pass: EgressPass,
+  cleanUp: () => void,
+): EngineRun {
+  const ended = () => {
+    pass.close();
+    cleanUp();
+  };
+  child.on('error', ended);
+  child.on('exit', ended);
+  const eventListeners: ((event: EngineEvent) => void)[] = [];
+  let errorOutput = '';
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    for (const event of parseClaudeStreamLine(line)) {
+      for (const listener of eventListeners) listener(event);
+    }
+  });
+  child.stderr.on('data', (chunk: Buffer) => {
+    errorOutput = (errorOutput + chunk.toString()).slice(-4_000);
+  });
+  const run: EngineRun = {
+    send: (text) => child.stdin.write(streamUserMessage(text)),
+    onEvent: (listener) => eventListeners.push(listener),
+    onExit: (listener) => {
+      let reported = false;
+      const report = (result: { code: number | null; error?: string }) => {
+        if (reported) return;
+        reported = true;
+        listener(result);
+      };
+      child.on('error', (error) => report({ code: null, error: error.message }));
+      child.on('exit', (code) =>
+        report(code === 0 ? { code } : { code, error: errorOutput.trim() || undefined }),
+      );
+    },
+    allowHosts: (hosts) => pass.allow(hosts),
+    stop: (stopOptions) => {
+      if (stopOptions?.immediately) {
+        child.kill('SIGKILL');
+        runtime.kill(name);
+        return;
+      }
+      child.stdin.end();
+      setTimeout(() => {
+        if (child.exitCode === null) run.stop({ immediately: true });
+      }, killAfterMs).unref();
+    },
+  };
+  return run;
+}
 
 export function claudeCodeEngine(options: ClaudeEngineOptions): Engine {
   // Shared by runs that start together, so they never both create the proxy.
@@ -322,51 +533,64 @@ export function claudeCodeEngine(options: ClaudeEngineOptions): Engine {
         ...process.env,
         ...pass.environment,
       });
-      const ended = () => {
-        pass.close();
-        removeCredentialFiles(folders.credentials);
-      };
-      child.on('error', ended);
-      child.on('exit', ended);
-      const eventListeners: ((event: EngineEvent) => void)[] = [];
-      let errorOutput = '';
-      createInterface({ input: child.stdout }).on('line', (line) => {
-        for (const event of parseClaudeStreamLine(line)) {
-          for (const listener of eventListeners) listener(event);
+      return attachRun(child, containerName(spec.forkId), pass, () =>
+        removeCredentialFiles(folders.credentials),
+      );
+    },
+    startPhase(spec) {
+      const folders = factoryFolders(options, spec.forkId);
+      const work = forkFolders(options, { ...spec, coding: true }).work;
+      mkdirSync(work, { recursive: true });
+      mkdirSync(spec.role === 'builder' ? folders.builderSessions : folders.reviewerSessions, {
+        recursive: true,
+      });
+      if (spec.role === 'builder' && spec.signing) {
+        writeCredentialFiles(folders.credentials, [spec.signing]);
+      }
+      if (spec.role === 'reviewer') {
+        rmSync(folders.reviewerTmp, { recursive: true, force: true });
+        for (const [path, text] of Object.entries(spec.tmpFiles)) {
+          const file = join(folders.reviewerTmp, path);
+          mkdirSync(dirname(file), { recursive: true });
+          writeFileSync(file, text);
         }
+        mkdirSync(folders.reviewerTmp, { recursive: true });
+      }
+      writeModelToken(options.egressPath, options.oauthToken());
+      const pass = openEgressPass(
+        options.egressPath,
+        options.port,
+        `phase-${spec.forkId}`,
+        spec.network,
+        { tools: false },
+      );
+      const child = runtime.start(phaseDockerArguments(spec, options), {
+        ...process.env,
+        ...pass.environment,
       });
-      child.stderr.on('data', (chunk: Buffer) => {
-        errorOutput = (errorOutput + chunk.toString()).slice(-4_000);
+      return attachRun(child, phaseContainerName(spec.forkId), pass, () =>
+        removeCredentialFiles(folders.credentials),
+      );
+    },
+    async scanWorkspace(request) {
+      mkdirSync(factoryFolders(options, request.forkId).shadow, { recursive: true });
+      const result = await runtime.command(scanDockerArguments(request, options), {
+        timeoutMs: 10 * 60_000,
       });
-      const run: EngineRun = {
-        send: (text) => child.stdin.write(streamUserMessage(text)),
-        onEvent: (listener) => eventListeners.push(listener),
-        onExit: (listener) => {
-          let reported = false;
-          const report = (result: { code: number | null; error?: string }) => {
-            if (reported) return;
-            reported = true;
-            listener(result);
-          };
-          child.on('error', (error) => report({ code: null, error: error.message }));
-          child.on('exit', (code) =>
-            report(code === 0 ? { code } : { code, error: errorOutput.trim() || undefined }),
+      if (result.code !== 0) {
+        throw new Error(`The workspace scan failed: ${result.output.trim().slice(-2_000)}`);
+      }
+      const scan = checkedScan(JSON.parse(result.output.slice(result.output.indexOf('{'))));
+      // The heads decide what the gate lets through, so they come from the host, not the scan.
+      const work = forkFolders(options, { ...request, coding: true }).work;
+      for (const repo of scan.repos) {
+        if (headFromFiles(join(work, repo.path)) !== repo.head) {
+          throw new Error(
+            `The workspace scan reported another head for ${repo.path} than its files.`,
           );
-        },
-        allowHosts: (hosts) => pass.allow(hosts),
-        stop: (stopOptions) => {
-          if (stopOptions?.immediately) {
-            child.kill('SIGKILL');
-            runtime.kill(containerName(spec.forkId));
-            return;
-          }
-          child.stdin.end();
-          setTimeout(() => {
-            if (child.exitCode === null) run.stop({ immediately: true });
-          }, killAfterMs).unref();
-        },
-      };
-      return run;
+        }
+      }
+      return scan;
     },
   };
 }

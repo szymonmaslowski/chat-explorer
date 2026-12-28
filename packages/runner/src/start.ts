@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { capabilitiesReport } from './capabilities.js';
-import { claudeCodeEngine, containerName, forkFolders } from './claude-engine.js';
+import { claudeCodeEngine, containerName, factoryFolders, forkFolders } from './claude-engine.js';
+import { reviewAppHost, reviewGate, unconfiguredGate } from './factory/review-gate.js';
 import { diskGuard } from './disk-guard.js';
 import {
   buildImage,
@@ -148,6 +149,12 @@ export async function startRunner(options: StartRunnerOptions) {
     enginePaths.forksPath,
     (forkId) => forkFolders(enginePaths, { forkId, explorationId: '', coding: false }).credentials,
   );
+  removeLeftoverCredentials(
+    enginePaths.forksPath,
+    (forkId) => factoryFolders(enginePaths, forkId).credentials,
+  );
+  const workspaceOf = (fork: { forkId: string; explorationId: string }) =>
+    forkFolders(enginePaths, { ...fork, coding: true }).work;
   // The first tokens are fetched before any fork runs; a failure is logged, and a fork that uses
   // the App then fails with the reason.
   const githubTokens = new GitHubAppTokens(config.coding.credentials, { log: options.log });
@@ -176,6 +183,15 @@ export async function startRunner(options: StartRunnerOptions) {
       containerFreeBytes: (spec) => runtime.freeBytes(containerName(spec.forkId)),
     }),
     timings: { idleCloseMs: options.idleMinutes * 60_000 },
+    // Factory phases are coding containers, so they run only where coding forks may.
+    ...(config.coding.enabled ? { factory: { workspaceOf } } : {}),
+    ...(config.coding.enabled
+      ? {
+          reviewGate: config.reviewApp
+            ? reviewGate({ host: reviewAppHost(config.reviewApp), workspaceOf })
+            : unconfiguredGate(config.path),
+        }
+      : {}),
     onError: (error) => options.log(`Runner: ${error instanceof Error ? error.message : error}`),
     onReplaced: options.onReplaced,
   });

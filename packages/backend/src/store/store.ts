@@ -129,6 +129,8 @@ const awaitingAnswer = `(
 
 // Starts a message the session answering the main fork sends into another fork.
 export const supervisorMessagePrefix = '**From the main fork:**';
+// The header of the message a factory run adds to its fork when it ends.
+export const factoryMessagePrefix = '**From the factory:**';
 
 export interface Attachment {
   shimId: string;
@@ -1324,6 +1326,21 @@ export class ChatStore {
     if (!text.trim()) throw new StoreError('invalid', 'Write a message for the fork.');
     const { message, fork: updatedFork } = this.db.transaction(() =>
       this.appendMessage(fork, 'user', `${supervisorMessagePrefix}\n\n${text.trim()}`, 'live'),
+    );
+    this.publish([
+      [
+        fork.exploration_id,
+        { type: 'message.added', message: toMessage(message), fork: toFork(updatedFork) },
+      ],
+    ]);
+    return toMessage(message);
+  }
+
+  // The end of a factory run, as a message that wakes its fork, main fork included.
+  addFactoryMessage(forkId: string, text: string) {
+    const fork = this.requireWritableFork(forkId);
+    const { message, fork: updatedFork } = this.db.transaction(() =>
+      this.appendMessage(fork, 'user', `${factoryMessagePrefix}\n\n${text.trim()}`, 'live'),
     );
     this.publish([
       [

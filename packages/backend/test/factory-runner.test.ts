@@ -1,0 +1,273 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { RunnerClient } from '@chat-explorer/runner/client.js';
+import type {
+  Engine,
+  EngineEvent,
+  PhaseRunSpec,
+  ScanRequest,
+} from '@chat-explorer/runner/engine.js';
+import { Runner } from '@chat-explorer/runner/runner.js';
+import { defaultCodingLimits } from '@chat-explorer/runner/runner-config.js';
+import { factoryMessagePrefix } from '../src/store/store.js';
+import { createTestApp, seedConversation, testMachineToken } from './helpers.js';
+
+interface FakePhase {
+  spec: PhaseRunSpec;
+  sent: string[];
+  stopped: boolean;
+  killed: boolean;
+}
+
+const sha = (index: number) => index.toString(16).padStart(40, '0');
+
+type Reply = string | 'hang' | { reply: string; then: () => void };
+
+// Phases that answer each message with the next scripted reply, or with none when the script says
+// to hang, as a phase still working does. The workspace's one repository moves to a new head with
+// each Builder reply, as a Builder that commits; a reply's `then` can change it too.
+function fakeFactoryEngine(replies: Reply[]) {
+  const phases: FakePhase[] = [];
+  const scans: ScanRequest[] = [];
+  const workspace = { head: 1 };
+  const engine: Engine = {
+    complete: async () => 'topic',
+    start: () => {
+      throw new Error('No fork runs in these tests.');
+    },
+    async scanWorkspace(request) {
+      scans.push(request);
+      const head = sha(workspace.head);
+      return {
+        snapshot: sha(100),
+        repos: [
+          {
+            path: 'app',
+            head,
+            base: request.previous?.[0]?.base ?? head,
+            clean: true,
+            uncommitted: null,
+            remotes: [],
+            changes: [{ path: 'app/a.ts', ranges: [[1, 2]], nameOnly: false, untracked: false }],
+            moreChanges: 0,
+          },
+        ],
+        removed: [],
+        outside: { changes: [], moreChanges: 0, diff: '' },
+      };
+    },
+    startPhase(spec) {
+      const listeners: ((event: EngineEvent) => void)[] = [];
+      const exitListeners: ((result: { code: number | null }) => void)[] = [];
+      const phase: FakePhase = { spec, sent: [], stopped: false, killed: false };
+      phases.push(phase);
+      const exit = () =>
+        setTimeout(() => exitListeners.forEach((listener) => listener({ code: 0 })));
+      return {
+        send: (text) => {
+          phase.sent.push(text);
+          // The engine names its session as each turn starts.
+          listeners.forEach((listener) =>
+            listener({ type: 'session', sessionId: spec.sessionId, model: 'opus' }),
+          );
+          const next = replies.shift();
+          if (next === undefined || next === 'hang') return;
+          const reply = typeof next === 'string' ? next : next.reply;
+          if (spec.role === 'builder') workspace.head += 1;
+          if (typeof next !== 'string') next.then();
+          setTimeout(() => {
+            listeners.forEach((listener) =>
+              listener({
+                type: 'turn-finished',
+                answer: reply,
+                failed: false,
+                contextWindow: null,
+              }),
+            );
+          });
+        },
+        onEvent: (listener) => listeners.push(listener),
+        onExit: (listener) => exitListeners.push(listener),
+        allowHosts: () => {},
+        stop: (options) => {
+          phase.stopped = true;
+          if (options?.immediately) phase.killed = true;
+          exit();
+        },
+      };
+    },
+  };
+  return { engine, phases, scans, workspace };
+}
+
+const until = async (condition: () => boolean, timeoutMs = 3_000) => {
+  const started = Date.now();
+  while (!condition()) {
+    if (Date.now() - started > timeoutMs) throw new Error('Timed out waiting');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+};
+
+const builderReply = (answers: object[] = []) =>
+  JSON.stringify({ summary: 'Built the button', checks: 'unit: 3 passed', answers });
+
+const finding = {
+  id: 'f1',
+  path: 'app/a.ts',
+  startLine: 1,
+  line: 2,
+  severity: 'nit',
+  body: 'Name it saveButton',
+  suggestion: 'saveButton',
+};
+
+const runners: Runner[] = [];
+afterEach(async () => {
+  await Promise.all(runners.splice(0).map((runner) => runner.stop()));
+});
+
+function setup(replies: Reply[]) {
+  const context = createTestApp();
+  const conversation = seedConversation(context.store);
+  context.store.setForkCoding(conversation.mainForkId, true);
+  const client = (runnerId: string) =>
+    new RunnerClient('http://127.0.0.1:4999', testMachineToken, runnerId, async (url, init) =>
+      context.app.request(url, {
+        ...init,
+        headers: { ...Object.fromEntries(new Headers(init.headers)), host: '127.0.0.1:4999' },
+      }),
+    );
+  const fake = fakeFactoryEngine(replies);
+  const makeRunner = (runnerId = 'runner-test') => {
+    const runner = new Runner({
+      client: client(runnerId),
+      engine: fake.engine,
+      config: {
+        path: '/runner/config.json',
+        coding: { enabled: true, ...defaultCodingLimits, allowedHosts: null, credentials: [] },
+        localBackend: true,
+        autonomousForksPerHour: 5,
+        reviewApp: null,
+      },
+      toolsUrl: 'http://tools',
+      maxParallel: 2,
+      timings: { claimWaitMs: 50, heartbeatMs: 20, retryMs: 10 },
+      factory: { workspaceOf: () => '/workspace' },
+    });
+    runners.push(runner);
+    return runner;
+  };
+  const factory = context.runs.factory;
+  const run = () => factory.latestRun(conversation.mainForkId)!;
+  const lastMessage = () => context.store.readFork(conversation.mainForkId).messages.at(-1)!;
+  return { ...context, ...conversation, ...fake, makeRunner, factory, run, lastMessage };
+}
+
+describe('a factory run driven by the runner', () => {
+  it('builds, reviews with a finding, fixes, is approved and ends Done with a message', async () => {
+    const { makeRunner, factory, mainForkId, run, phases, lastMessage } = setup([
+      builderReply(),
+      JSON.stringify({
+        verdict: 'changes_requested',
+        summary: 'One nit',
+        previous: [],
+        findings: [finding],
+      }),
+      builderReply([{ findingId: 'f1', status: 'fixed', note: 'Renamed' }]),
+      JSON.stringify({
+        verdict: 'approved',
+        summary: 'Ready',
+        previous: [{ findingId: 'f1', status: 'resolved', note: '' }],
+        findings: [],
+      }),
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'done');
+
+    expect(phases.map((phase) => [phase.spec.role, phase.spec.resume])).toEqual([
+      ['builder', false],
+      ['reviewer', false],
+      ['builder', true],
+      ['reviewer', true],
+    ]);
+    expect(phases[0]!.sent[0]).toContain('Add a save button');
+    expect(phases[2]!.sent[0]).toContain('Name it saveButton');
+    expect(phases[3]!.sent[0]).toContain('"note": "Renamed"');
+    expect(run()).toMatchObject({ round: 2, progress: { doneScan: { repos: [{ path: 'app' }] } } });
+    expect(lastMessage().text.startsWith(factoryMessagePrefix)).toBe(true);
+  });
+
+  it('stops failed, with no Done state, when a head moves after the approving review', async () => {
+    let moveHead = () => {};
+    const { makeRunner, factory, mainForkId, run, workspace } = setup([
+      builderReply(),
+      {
+        reply: JSON.stringify({
+          verdict: 'approved',
+          summary: 'Ready',
+          previous: [],
+          findings: [],
+        }),
+        then: () => moveHead(),
+      },
+    ]);
+    moveHead = () => (workspace.head += 1);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    expect(run()).toMatchObject({
+      stopReason: 'failed',
+      progress: { doneScan: null, stopDetail: expect.stringMatching(/app moved/) },
+    });
+  });
+
+  it('gives the Builder one retry for a reply that is not the JSON, then stops failed', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup(['Done!', 'Still prose']);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    expect(phases[0]!.sent).toHaveLength(2);
+    expect(run()).toMatchObject({ stopReason: 'failed' });
+  });
+
+  it('kills the phase and ends Stopped when the fork stops the run mid-phase', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup(['hang']);
+    factory.start(mainForkId, 'Add a save button');
+    makeRunner().start();
+    await until(() => phases.length === 1);
+
+    factory.requestStop(mainForkId, 'Wrong task');
+    await until(() => run().state === 'stopped');
+
+    expect(phases[0]).toMatchObject({ killed: true });
+    expect(run()).toMatchObject({
+      stopReason: 'cancelled',
+      progress: { stopDetail: 'Wrong task' },
+    });
+  });
+
+  it('resumes the interrupted phase in its session when another runner takes over', async () => {
+    const { makeRunner, factory, mainForkId, run, phases, clock } = setup(['hang', builderReply()]);
+    factory.start(mainForkId, 'Add a save button');
+    const first = makeRunner('runner-a');
+    first.start();
+    await until(() => phases.length === 1 && phases[0]!.sent.length === 1);
+    await first.stop();
+    clock.now += 61_000;
+
+    makeRunner('runner-b').start();
+    await until(() => run().state === 'reviewing');
+
+    expect(phases[1]!.spec).toMatchObject({
+      role: 'builder',
+      resume: true,
+      sessionId: phases[0]!.spec.sessionId,
+    });
+    expect(phases[0]).toMatchObject({ killed: true });
+  });
+});

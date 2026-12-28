@@ -80,6 +80,24 @@ export function checkedAccess(network: ForkNetwork, config: RunnerConfig) {
   return { network: policy, credentials };
 }
 
+// What a factory phase may reach besides the model: the package registries, as far as the
+// runner's host ceiling allows them, and nothing else. The git host's entry isn't a registry, and a
+// phase never reaches the git host: it lands nothing, and pushes only through the fork.
+export function phaseNetwork(config: RunnerConfig): HostPolicy {
+  const { allowedHosts: ceiling } = config.coding;
+  const registries = registryNames.filter((name) => name !== 'github');
+  const registryHosts = networkHosts({ hosts: [], registries });
+  const hosts = ceiling
+    ? registryHosts.filter((hostPort) => ceiling.some((rule) => matchesRule(rule, hostPort)))
+    : registryHosts;
+  const everyRule = [...(ceiling ?? []), ...config.coding.credentials.flatMap((c) => c.hosts)];
+  return {
+    hosts,
+    privateHosts: [],
+    hiddenHosts: [...new Set(everyRule.filter((rule) => rule.hidden).map((rule) => rule.pattern))],
+  };
+}
+
 // The engine's spec, built only from the fields the runner knows and checked against its own
 // config. Ids end up in folder paths and container names, so a backend that sends anything else,
 // even by mistake, gets a refusal instead of a path outside the runner's folders.
@@ -114,6 +132,7 @@ export function checkedRunSpec(input: {
     sessionId,
     resume: lease.sessionId !== null,
     coding: context.coding,
+    workspaceReadOnly: context.coding && context.workspaceReadOnly === true,
     ...(context.coding
       ? checkedAccess(context.network, config)
       : { network: noHosts, credentials: [] }),

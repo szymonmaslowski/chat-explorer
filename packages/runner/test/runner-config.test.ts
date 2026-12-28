@@ -24,6 +24,7 @@ describe("the runner's own config", () => {
       },
       localBackend: true,
       autonomousForksPerHour: 5,
+      reviewApp: null,
     });
   });
 
@@ -298,5 +299,38 @@ describe("the runner's ceilings and credentials", () => {
     }
     write({ credentials: [valid, valid] });
     expect(() => readRunnerConfig(runnerPath)).toThrow('appears twice');
+  });
+
+  it('reads the review App, host-only, beside the credentials forks pick', () => {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const keyFile = join(runnerPath, 'review-app.pem');
+    writeFileSync(keyFile, privateKey.export({ type: 'pkcs8', format: 'pem' }));
+    chmodSync(keyFile, 0o600);
+    writeFileSync(
+      configPath,
+      JSON.stringify({ reviewApp: { appId: 1, installationId: '2', file: keyFile } }),
+    );
+
+    const config = readRunnerConfig(runnerPath);
+
+    expect(config.reviewApp).toEqual({ appId: '1', installationId: '2', file: keyFile });
+    expect(config.coding.credentials).toEqual([]);
+  });
+
+  it('refuses a review App without its ids or with a key that is not one', () => {
+    const keyFile = join(runnerPath, 'not-a-key.pem');
+    writeFileSync(keyFile, 'hello');
+    chmodSync(keyFile, 0o600);
+
+    writeFileSync(
+      configPath,
+      JSON.stringify({ reviewApp: { appId: 'x', installationId: 2, file: keyFile } }),
+    );
+    expect(() => readRunnerConfig(runnerPath)).toThrow(/appId/);
+    writeFileSync(
+      configPath,
+      JSON.stringify({ reviewApp: { appId: 1, installationId: 2, file: keyFile } }),
+    );
+    expect(() => readRunnerConfig(runnerPath)).toThrow(/not a private key/);
   });
 });
