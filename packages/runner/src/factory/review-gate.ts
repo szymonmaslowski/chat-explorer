@@ -114,6 +114,14 @@ export function reviewGate(options: {
   };
 }
 
+// Without the review App the gate refuses at once, saying what to set up.
+export const unconfiguredGate = (configPath: string): ReviewGate => ({
+  check: async () =>
+    refuse(
+      `This runner has no review credential configured: add "reviewApp" to ${configPath} and restart the daemon. See docs/runner.md.`,
+    ),
+});
+
 const apiHeaders = (token: string) => ({
   Accept: 'application/vnd.github+json',
   Authorization: `Bearer ${token}`,
