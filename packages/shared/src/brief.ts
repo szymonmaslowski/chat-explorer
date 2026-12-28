@@ -11,10 +11,12 @@ export const briefInstructionsMaxLength = 4_000;
 export interface ForkBrief {
   forkId: string;
   text: string;
+  // When the Brief was last confirmed, as the Brief view says: written anew, or kept by a reply that
+  // says it still holds. It keeps the name every table's timestamp has.
   updatedAt: number;
   // The reply the Brief came with; it describes the fork up to there. Null only for a Brief written
   // with the old tool on a fork that had no message yet. A reply that says the Brief still holds
-  // moves it, and `updatedAt`, without a new text: they are its newest confirmation.
+  // moves it, and `updatedAt`, without a new text.
   coversMessageId: string | null;
   // When the text was written, by a <brief> block or the Brief ask, and the message it was written
   // with, which it covered then. A Brief from before these existed has its confirmation's.
