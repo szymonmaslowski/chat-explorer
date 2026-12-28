@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { answerAndEndTurn, fakeRunner, newChat } from './coordinator-helpers';
-import { answeredChat, test } from './helpers';
+import { answeredChat, test, unsentChanges } from './helpers';
 
 const mainForkOf = async (request: APIRequestContext, explorationId: string) => {
   const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
@@ -72,7 +72,7 @@ test.describe('with the service worker', () => {
     await save(page).click();
     await page.reload();
     await expect(field(page)).toHaveValue('Written on the train.');
-    expect(await savedRules(request, explorationId)).toBe('');
+    expect(await unsentChanges(page)).toEqual(['fork.brief-instructions']);
 
     await context.setOffline(false);
     await expect

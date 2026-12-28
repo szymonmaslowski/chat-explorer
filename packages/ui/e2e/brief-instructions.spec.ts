@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { answeredChat, test } from './helpers';
+import { answeredChat, test, unsentChanges } from './helpers';
 
 const chatOf = async (request: Parameters<typeof answeredChat>[0], explorationId: string) =>
   (await (await request.get(`/api/explorations/${explorationId}`)).json()).exploration;
@@ -60,7 +60,7 @@ test.describe('with the service worker', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.reload();
     await expect(page.getByLabel('Brief instructions')).toHaveValue('Written on the train.');
-    expect((await chatOf(request, explorationId)).briefInstructions).toBe('');
+    expect(await unsentChanges(page)).toEqual(['exploration.brief-instructions']);
 
     await context.setOffline(false);
     await expect
