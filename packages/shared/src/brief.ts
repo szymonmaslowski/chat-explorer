@@ -66,9 +66,11 @@ function blockAtEnd(content: string) {
   };
 }
 
+const briefLimit = briefMaxLength.toLocaleString('en-GB');
+
 // Why a Brief was not kept, for the agent to write a shorter one.
 export function briefTooLongNote(length: number) {
-  return `Your Brief was ${length.toLocaleString('en-GB')} characters, over the ${briefMaxLength.toLocaleString('en-GB')} limit: write a shorter one.`;
+  return `Your Brief was ${length.toLocaleString('en-GB')} characters, over the ${briefLimit} limit: write a shorter one.`;
 }
 
 // The user's rules, as the agent reads them wherever it is asked for a Brief: the chat's, then the
@@ -116,7 +118,7 @@ export function forkBriefRulesChange(instructions: string) {
 export function briefAsk(current: string | null, rules: string) {
   const ask =
     current === null
-      ? "Reply with only this fork's Brief in a <brief> block: it has none yet."
-      : `Reply with only this fork's Brief in a <brief> block, or ${briefUnchangedMarker} if it hasn't changed. Its current Brief:\n<current-brief>\n${current}\n</current-brief>`;
+      ? `Reply with only this fork's Brief in a <brief> block, at most ${briefLimit} characters: it has none yet.`
+      : `Reply with only this fork's Brief in a <brief> block, at most ${briefLimit} characters, or ${briefUnchangedMarker} if it hasn't changed. Its current Brief:\n<current-brief>\n${current}\n</current-brief>`;
   return [ask, rules].filter(Boolean).join('\n\n');
 }

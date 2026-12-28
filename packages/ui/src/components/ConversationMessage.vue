@@ -4,7 +4,7 @@ import type { Comment, Message, MessageFile, MessageSender } from '@shared/types
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { withoutTagLines } from '@shared/answer-tags';
-import { briefMaxLength, tooLongBrief } from '@shared/brief';
+import { tooLongBrief } from '@shared/brief';
 import { renderComment, renderMarkdown } from '@shared/markdown';
 import { useCopied } from '../composables/useCopied';
 import { fileIdOfImage, useImageViewer } from '../composables/useImageViewer';
@@ -22,6 +22,7 @@ import { checkSpeechAvailable, playBlock, playFrom, speech, togglePause } from '
 import ConfirmButton from './ConfirmButton.vue';
 import FileLinks from './FileLinks.vue';
 import MediaIcon from './MediaIcon.vue';
+import BriefTooLong from './BriefTooLong.vue';
 
 const props = defineProps<{
   message: Message;
@@ -60,9 +61,6 @@ const tooLong = computed(() =>
   props.message.role === 'assistant' ? tooLongBrief(props.message.content) : null,
 );
 const shownContent = computed(() => tooLong.value?.rest ?? props.message.content);
-const tooLongHtml = computed(() =>
-  tooLong.value ? renderMarkdown(tooLong.value.text, undefined, undefined, references.value) : '',
-);
 const html = computed(() =>
   shownContent.value
     ? renderMarkdown(shownContent.value, props.answeredPart, imageSize, references.value, true)
@@ -410,14 +408,7 @@ onMounted(findBlocks);
         @click="onContentClick"
         v-html="html"
       />
-      <details v-if="tooLong" class="brief-too-long">
-        <summary>
-          Brief too long, not saved ({{ tooLong.text.length.toLocaleString('en-GB') }} of
-          {{ briefMaxLength.toLocaleString('en-GB') }} characters)
-        </summary>
-        <!-- eslint-disable-next-line vue/no-v-html -->
-        <div class="brief-too-long-text" v-html="tooLongHtml" />
-      </details>
+      <BriefTooLong v-if="tooLong" :text="tooLong.text" :exploration-id="message.explorationId" />
     </template>
     <footer v-if="jumpable" class="message-end">
       <button
@@ -678,24 +669,5 @@ onMounted(findBlocks);
 
 .content :deep(p:last-child) {
   margin-bottom: 0;
-}
-
-.brief-too-long {
-  margin-top: 0.75rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-  font-size: 0.85rem;
-  color: var(--text-muted);
-}
-
-.brief-too-long summary {
-  cursor: pointer;
-}
-
-.brief-too-long-text {
-  margin-top: 0.5rem;
-  overflow-wrap: anywhere;
-  color: var(--text);
 }
 </style>

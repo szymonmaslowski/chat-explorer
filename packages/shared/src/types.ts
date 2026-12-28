@@ -316,6 +316,9 @@ export interface ForkRun {
   model: string | null;
   contextTokens: number | null;
   contextWindow: number | null;
+  // The newest Brief written in reply to the Brief ask that was over the limit, so not kept; null
+  // once a Brief is kept. A reply to the ask is never posted, so the page shows it from here.
+  tooLongBrief: string | null;
   updatedAt: number;
 }
 

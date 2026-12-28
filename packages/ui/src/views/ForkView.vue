@@ -614,6 +614,7 @@ watch(
         :brief="state.briefs.get(fork.id) ?? null"
         :path="path"
         :working="forkRun?.status === 'working'"
+        :too-long-brief="forkRun?.tooLongBrief ?? null"
       />
 
       <template v-else>

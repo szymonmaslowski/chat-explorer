@@ -20,6 +20,7 @@ const forkRun = (changes: Partial<ForkRun> = {}): ForkRun => ({
   model: null,
   contextTokens: null,
   contextWindow: null,
+  tooLongBrief: null,
   updatedAt: 0,
   ...changes,
 });

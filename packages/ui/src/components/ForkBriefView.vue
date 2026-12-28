@@ -12,6 +12,7 @@ import { armChip, chipAt } from '../lib/reference-click';
 import { referenceLookup } from '../lib/reference-lookup';
 import { outbox } from '../stores/outbox';
 import BriefInstructionsField from './BriefInstructionsField.vue';
+import BriefTooLong from './BriefTooLong.vue';
 import MediaIcon from './MediaIcon.vue';
 
 // The fork's Brief, read-only. When the fork has moved on past it, a line says which message it
@@ -23,6 +24,8 @@ const props = defineProps<{
   // The messages the fork shows, oldest first.
   path: MessageHead[];
   working: boolean;
+  // The newest reply to the Brief ask that was over the limit, which is never posted.
+  tooLongBrief: string | null;
 }>();
 
 const route = useRoute();
@@ -151,6 +154,7 @@ async function askForBrief() {
     <!-- eslint-disable-next-line vue/no-v-html -->
     <div v-if="brief" class="brief-text" @click="onClick" v-html="html" />
     <p v-else class="muted">No brief yet.</p>
+    <BriefTooLong v-if="tooLongBrief" :text="tooLongBrief" :exploration-id="fork.explorationId" />
 
     <div v-if="outOfDate" class="out-of-date" role="status">
       <p v-if="brief && covered && coveredLink">

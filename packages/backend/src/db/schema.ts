@@ -640,4 +640,9 @@ export const migrations = [
     END
   WHERE role = 'user';
   `,
+  `
+  -- The newest Brief the fork's agent wrote in reply to the Brief ask that was over the limit, so not
+  -- kept: the page shows it folded, and the next ask says how long it was. Null once a Brief is kept.
+  ALTER TABLE fork_runs ADD COLUMN too_long_brief TEXT;
+  `,
 ];

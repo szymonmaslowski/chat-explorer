@@ -257,7 +257,8 @@ describe('runner API', () => {
       seenUpTo: first,
     });
     expect(await finish(first)).toEqual({
-      briefAsk: "Reply with only this fork's Brief in a <brief> block: it has none yet.",
+      briefAsk:
+        "Reply with only this fork's Brief in a <brief> block, at most 3,000 characters: it has none yet.",
     });
     expect(status()).toBe('working');
     expect(await finish(first, true)).toEqual({ briefAsk: null });
@@ -278,7 +279,7 @@ describe('runner API', () => {
     await runner(`forks/${mainForkId}/answer`, { leaseId, content: 'Without.', seenUpTo: third });
     // The ask carries the Brief it has, which a long session may no longer hold.
     expect((await finish(third)).briefAsk).toBe(
-      "Reply with only this fork's Brief in a <brief> block, or <brief-unchanged/> if it hasn't changed. Its current Brief:\n<current-brief>\nCurrent.\n</current-brief>",
+      "Reply with only this fork's Brief in a <brief> block, at most 3,000 characters, or <brief-unchanged/> if it hasn't changed. Its current Brief:\n<current-brief>\nCurrent.\n</current-brief>",
     );
   });
 
