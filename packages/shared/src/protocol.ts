@@ -15,6 +15,19 @@ export interface Lease {
   toolsToken: string;
   // The attempt before this one died mid-turn: Claude is told its last turn was cut off.
   cutOff: boolean;
+  // The fork whose engine keeps `sessionId` so far: the engine copies it to this fork before it
+  // resumes it, as for the new half of a split. Missing or null when the fork has it already.
+  sessionCopyFrom?: string | null;
+  // The run resumes `sessionId` cut after this entry, into a new session, as for the half of a split
+  // that keeps the fork. Missing or null to resume it whole.
+  cutAtEntryId?: string | null;
+}
+
+// Where a fork's engine session stood when a turn ended: the turn's last entry in it, which a later
+// run can cut the session at.
+export interface SessionEntry {
+  sessionId: string;
+  entryId: string;
 }
 
 export interface PendingMessage {

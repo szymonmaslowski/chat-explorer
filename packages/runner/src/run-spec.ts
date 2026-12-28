@@ -98,6 +98,16 @@ export function phaseNetwork(config: RunnerConfig): HostPolicy {
   };
 }
 
+// The fork whose folder holds the session the lease's fork resumes, checked like the fork's own id,
+// as it names a folder too; null when the fork has its session already.
+export function checkedCopySource(lease: Lease) {
+  const source = lease.sessionId ? (lease.sessionCopyFrom ?? null) : null;
+  if (source !== null && !prefixedIdPattern.test(source)) {
+    throw new RunRefusedError('The fork to copy the session from is not valid.');
+  }
+  return source;
+}
+
 // The engine's spec, built only from the fields the runner knows and checked against its own
 // config. Ids end up in folder paths and container names, so a backend that sends anything else,
 // even by mistake, gets a refusal instead of a path outside the runner's folders.
@@ -114,6 +124,10 @@ export function checkedRunSpec(input: {
     throw new RunRefusedError('The chat id is not valid.');
   }
   if (!sessionIdPattern.test(sessionId)) throw new RunRefusedError('The session id is not valid.');
+  const cutAtEntryId = lease.sessionId ? (lease.cutAtEntryId ?? null) : null;
+  if (cutAtEntryId !== null && !sessionIdPattern.test(cutAtEntryId)) {
+    throw new RunRefusedError('The entry to cut the session at is not valid.');
+  }
   if (!claudeModels.includes(context.model)) {
     throw new RunRefusedError(`This runner does not know the model ${context.model}.`);
   }
@@ -131,6 +145,7 @@ export function checkedRunSpec(input: {
     model: context.model,
     sessionId,
     resume: lease.sessionId !== null,
+    cutAtEntryId,
     coding: context.coding,
     workspaceReadOnly: context.coding && context.workspaceReadOnly === true,
     ...(context.coding

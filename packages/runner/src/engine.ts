@@ -37,6 +37,8 @@ export interface EngineRunSpec {
   // A new session gets this id; an existing one is resumed.
   sessionId: string;
   resume: boolean;
+  // Resumes the session cut after this entry, into a new session: the engine reports its id.
+  cutAtEntryId: string | null;
   // Commands and file writes in the fork's workspace; the runner's config allowed it.
   coding: boolean;
   // A factory run holds the workspace: the fork's own container gets it read-only.
@@ -91,8 +93,20 @@ export interface EngineRun {
   allowHosts(network: HostPolicy): void;
 }
 
+// What an engine can do with a fork's saved sessions, which it keeps in its own way. Never called
+// while an engine runs on the session: two writers on one session corrupt it without an error.
+export interface EngineSessions {
+  // The id of the session's newest entry, read after a turn: where a later run can cut it. Null
+  // when the session or its entries can't be found.
+  lastEntryId(forkId: string, sessionId: string): string | null;
+  // Gives another fork the session under the same id. Does nothing when it already has it.
+  copy(fromForkId: string, toForkId: string, sessionId: string): void;
+}
+
 export interface Engine {
   start(spec: EngineRunSpec): EngineRun;
+  // Missing from an engine that can't record entries, copy or cut sessions.
+  sessions?: EngineSessions;
   // A single answer without tools or a session, for jobs like naming a note or writing a Brief. The
   // model defaults to the cheap one for small jobs.
   complete(prompt: string, options?: { model?: CompletionModel }): Promise<string>;
