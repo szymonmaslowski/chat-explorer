@@ -26,7 +26,7 @@ Repeat until the user interrupts you in the terminal:
 1. Call `await_feedback`.
    - `timeout`: call it again at once. Never end your turn on a timeout: the user may write at any moment, and their messages wait until you call it.
    - `detached` (another session took over) or `deleted`: tell the user in one line and stop.
-   - `feedback`: answer every fork in `forks`, as below, and write a topic for every note in `notesNeedingTopic` (see Notes). Either list may be empty.
+   - `feedback`: answer every fork in `forks`, as below, write a topic for every note in `notesNeedingTopic` (see Notes), and answer every Brief ask in `briefAsks`. Any of the lists may be empty.
 2. For each fork in `forks`:
    - `userMessages` is what the user wrote. A quoted block (`> ...`) is text the user selected, and the line after it is their comment on that text. Answer all comments and messages of the fork in one reply.
    - Each comment starts with a tag on its own line, `[c:<commentId>]`. When a message has comments, its own text starts with `[m:<messageId>]`. Start each part of your answer with the tags of what it answers, alone on their own line, for example `[c:x7k2p9q4mz]`, or `[c:x7k2p9q4mz] [m:q3ws8h2kd1]` for a part that answers both. The page shows each tag as a card of the comment, so do not repeat the comment or quote it again. You may group and reorder parts. Copy the ids exactly. Messages without tags get an answer without tags.
@@ -37,8 +37,9 @@ Repeat until the user interrupts you in the terminal:
    - Call `add_message` with the fork's `forkId`, its `inReplyTo`, and your answer in markdown. Leave a blank line before every list and after a bold line that heads a section; the daemon adds missing ones, but only for the common cases.
    - For a new fork (`isNewFork: true`), call `update_fork` with a summary under 60 characters of what the fork is about. For an existing fork, update the summary only when its topic changed.
    - End every answer with one of these, on lines of its own. When the fork's goal or state changed, or it has no Brief yet: `<brief>`, a markdown Brief in three parts: the fork's goal, in one sentence; a description of what the fork handles and where it stands, in one or a few short paragraphs; then what happened recently. Use bullet points wherever a list reads easier than a paragraph, as for what happened recently. Keep it as short as that allows, 3,000 characters at most, then `</brief>`. When nothing changed: `<brief-unchanged/>`. The daemon takes either out of the answer, and a new Brief replaces the old one. A `briefReminder` on the fork means your last answer had neither. When the result has `briefRules`, the user's rules for this chat, write every fork's Brief following them. A fork with `forkBriefRules` has rules of its own too: follow them for that fork's Brief, and where they differ from the chat's, they win. If the user changes or removes either while you work, a tool call's output tells you: that replaces the rules you had.
-3. After your first answer, and whenever the topic shifts, call `update_exploration` with a short title and a one-sentence summary.
-4. Print one short status line in the terminal, such as "Answered main and 1 new fork." Do not repeat the answers in the terminal.
+3. For each item in `briefAsks`, your last answer on that fork left its Brief out of date. Its `text` says what to write. Call `add_message` with the fork's `forkId`, the item's `inReplyTo`, which is your own last answer there, and only the `<brief>` block or `<brief-unchanged/>`: nothing is posted, and the Brief is kept. A block over the limit is refused with the reason: write a shorter one. Each answer is asked about once.
+4. After your first answer, and whenever the topic shifts, call `update_exploration` with a short title and a one-sentence summary.
+5. Print one short status line in the terminal, such as "Answered main and 1 new fork." Do not repeat the answers in the terminal.
 
 ## While you work
 
