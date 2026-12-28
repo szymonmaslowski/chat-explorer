@@ -47,7 +47,7 @@ Test through the public edge of the unit: store methods, HTTP routes, exported f
 
 - **Unit tests (vitest):** every rule that runs without a browser or a live daemon: stores, routes through `createTestApp`, runner logic, the UI's pure modules.
 - **e2e (Playwright):** what only a real page shows: layout, focus, selection, scrolling, flows across pages. One e2e test per user flow, not per rule.
-- **Container checks** (`packages/runner/test/security-checklist.test.ts`): security promises that need a real container. They run in `pnpm test` where Docker is available, and the main fork runs them on every PR's head before the owner approves (§9).
+- **Container checks** (`packages/runner/test/security-checklist.test.ts`): security promises that need a real container. They run in `pnpm test` where Docker is available, and the owner, or whoever they delegate, runs them on every PR's head before approving (§9).
 - A rule covered by a unit test is not repeated in e2e, and the reverse. If both exist, keep the cheaper one unless the other covers wiring the first can't.
 
 ## 7. Fakes and helpers
@@ -73,7 +73,7 @@ Before a branch goes into `main`, run from the repo root:
 
 1. `pnpm build`
 2. `pnpm typecheck`
-3. `pnpm test`: the import and offline-write checks and every package's unit tests. Without Docker (CI, a coding fork's container), set `CHAT_EXPLORER_DOCKER_TESTS=0`, which skips the runner's container checks.
+3. `pnpm test`: the import and offline-write checks and every package's unit tests. Without Docker (CI, or a container with no Docker inside), set `CHAT_EXPLORER_DOCKER_TESTS=0`, which skips the runner's container checks.
 4. The full e2e suite, after the build: `pnpm --filter ui test:e2e`.
 
-CI runs 1 to 4 on every pull request, with the container checks skipped. They need Docker running and the runner image built, and fail with a clear message without Docker. So they run before the merge, not in CI: before the owner approves a PR, the main fork runs `pnpm --filter @chat-explorer/runner test:docker` on the PR's head on the owner's Mac and reports the result on the PR. The deploy runs them once more on the merged `main`: see [development-process.md](development-process.md). Report a skipped step; never skip one silently. On a machine that has Docker, don't set `CHAT_EXPLORER_DOCKER_TESTS=0`.
+CI runs 1 to 4 on every pull request, with the container checks skipped. They need Docker running and the runner image built, and fail with a clear message without Docker. So they run before the merge, not in CI: before approving a PR, the owner, or whoever they delegate, runs `pnpm --filter @chat-explorer/runner test:docker` on the PR's head on the owner's Mac and reports the result on the PR. The deploy runs them once more on the merged `main`: see [development-process.md](development-process.md). Report a skipped step; never skip one silently. On a machine that has Docker, don't set `CHAT_EXPLORER_DOCKER_TESTS=0`.
