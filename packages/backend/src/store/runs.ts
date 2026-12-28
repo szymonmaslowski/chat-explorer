@@ -138,6 +138,11 @@ export class RunStore {
       },
       now,
     );
+    // However a Brief is kept (a reply, the ask, the terminal, the writer), a too-long one before it
+    // is done with.
+    bus.subscribe((_explorationId, event) => {
+      if (event.type === 'brief.updated') this.setTooLongBrief(event.brief.forkId, null);
+    });
   }
 
   // In a chat with a live terminal session attached, the session answers the main fork and the
@@ -560,13 +565,10 @@ export class RunStore {
     if (tooLong && !this.briefAskRetried.has(leaseId)) {
       this.briefAskRetry.set(leaseId, this.chats.briefAskTooLong(forkId, tooLong.text.length));
     }
-    const briefBefore = this.chats.forkBrief(forkId)?.updatedAt;
     const answered = this.chats.keepBriefOfNoReply(forkId, content, seenUpTo, options)
       ? null
       : this.answer(forkId, leaseId, content);
     if (tooLong) this.setTooLongBrief(forkId, tooLong.text);
-    else if (this.chats.forkBrief(forkId)?.updatedAt !== briefBefore)
-      this.setTooLongBrief(forkId, null);
     return answered;
   }
 

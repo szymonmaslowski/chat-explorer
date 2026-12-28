@@ -32,7 +32,7 @@ function askedFork() {
     expect(run().status).toBe('idle');
   };
   const run = () => store.snapshot(explorationId).forkRuns[0]!;
-  return { ...context, explorationId, mainForkId, ask, reply, run };
+  return { ...context, explorationId, mainForkId, lease, handed, ask, reply, run };
 }
 
 describe('a reply to the Brief ask whose Brief is over the limit', () => {
@@ -56,6 +56,22 @@ describe('a reply to the Brief ask whose Brief is over the limit', () => {
     reply('<brief>\nShort enough.\n</brief>');
     expect(run().tooLongBrief).toBeNull();
     expect(store.forkBrief(mainForkId)).toMatchObject({ text: 'Short enough.' });
+  });
+
+  it('is done with once a Brief is kept any other way: the answer tool, or the writer', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { reply, run, store, runs, explorationId, mainForkId, lease } = askedFork();
+    reply(block(3_415), block(3_100));
+    store.submit(explorationId, mainForkId, 'Next');
+    runs.pendingInput(mainForkId, lease.leaseId);
+    runs.answer(mainForkId, lease.leaseId, 'Mid-turn.\n\n<brief>\nFrom the answer tool.\n</brief>');
+    expect(run().tooLongBrief).toBeNull();
+
+    const written = askedFork();
+    written.reply(block(3_415), block(3_100));
+    const cover = written.store.readFork(written.mainForkId).messages.at(-1)!.id;
+    written.store.keepWrittenBrief(written.mainForkId, cover, 'From the writer.', null);
+    expect(written.run().tooLongBrief).toBeNull();
   });
 
   it("is named, with its length, in the reader's next ask", () => {
