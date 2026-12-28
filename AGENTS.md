@@ -2,11 +2,17 @@
 
 This file is for coding agents: Claude Code (through `CLAUDE.md`), Codex, and any other agent, including the coding forks the app runs in Docker. The README explains what the app is and how to set it up. Its Development section has the commands and the package layout.
 
+## What belongs in this file and in docs/
+
+- **`AGENTS.md` and `docs/` describe how to work on this repository:** building, testing, code style, and how a change reaches `main`. Every agent that works on the code reads them, inside the app or not: Codex, a local Claude Code session, the factory's Builder and Reviewer.
+- **How an agent uses Chat Explorer's own features** goes in the app's prompts (`packages/backend/src/store/run-context.ts` and `packages/runner/src/claude-engine.ts`), not here. That covers its tools, the main fork's role, and settings in the UI.
+- **Docs may describe app features as code,** as `docs/runner.md` describes the factory, because agents build those features.
+
 ## Before you report work as done
 
 - **Commit everything you finish.**
   - Never leave uncommitted changes, even at the end of a turn.
-  - **Sign every commit, as GitHub verifies it.** `main` accepts only commits GitHub shows as Verified. Commit with plain `git commit`, as the identity git already has: the owner, set by the fork's signing key, as both author and committer. Credit yourself with a trailer at the end of the message: `Co-Authored-By: Claude (<fork id>) <noreply@anthropic.com>`. Never set an author or committer (`--author`, `user.name`, `user.email`, `git -c user.*`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`), since GitHub checks the signature against the committer, and never pass `--no-gpg-sign`. If git has no identity (`git config user.email` prints nothing), the fork has no signing key: don't set one yourself, ask the owner to tick "Commit signing" for the fork and restart its container. How the signing is set up: [docs/development-process.md](docs/development-process.md#signed-commits).
+  - **Sign every commit, as GitHub verifies it.** `main` accepts only commits GitHub shows as Verified. Commit with plain `git commit`, as the identity git already has: the owner, set by the fork's signing key, as both author and committer. Credit yourself with a trailer at the end of the message: `Co-Authored-By: Claude (<fork id>) <noreply@anthropic.com>`. Never set an author or committer (`--author`, `user.name`, `user.email`, `git -c user.*`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`), since GitHub checks the signature against the committer, and never pass `--no-gpg-sign`. If git has no identity (`git config user.email` prints nothing), don't set one yourself: stop and report it. How the signing is set up: [docs/development-process.md](docs/development-process.md#signed-commits).
   - Use small commits, one per step.
   - Don't push unless you are asked to.
 - **Run the checks:**
@@ -15,7 +21,7 @@ This file is for coding agents: Claude Code (through `CLAUDE.md`), Codex, and an
   - `pnpm test`: the import and offline-write checks, unit tests, and the runner's container checks
   - the e2e suite: `pnpm --filter ui test:e2e`
   - CI runs the same checks on every pull request. Run them first anyway.
-- **Report the test counts,** and name every failing test. Off macOS, the read-aloud e2e tests (tagged `@speech`) are left out because there is no macOS speech. In a coding fork's container, `CHAT_EXPLORER_DOCKER_TESTS=0` skips the container checks: forks can't run them, and the main fork runs them on the PR's head before the owner approves.
+- **Report the test counts,** and name every failing test. Off macOS, the read-aloud e2e tests (tagged `@speech`) are left out because there is no macOS speech. Where Docker isn't available, `CHAT_EXPLORER_DOCKER_TESTS=0` skips the container checks; they run on the owner's Mac before approval.
 - **Follow [docs/testing.md](docs/testing.md)** for what a test should check, how to name and size it, and which kind to write.
 - **Make each new test fail without its change.** Check that by reverting the change and running the test, and say that you did.
 - **Format the files you change** with `npx prettier --write`. `pnpm format:check` may flag files you didn't touch. Leave those alone.

@@ -129,7 +129,7 @@ Close the pull request afterwards and delete its branch.
 ## How forks use it
 
 - **Push over HTTPS:** `git clone https://github.com/<owner>/<repo>.git`. git gets the token from a helper, and `gh` reads it too.
-- **Push only branches named `fork/<fork id>/<topic>`,** and open pull requests with auto-merge on. Never merge or approve one: see `AGENTS.md`.
+- **Branches, pull requests and merging** follow `AGENTS.md`.
 
 ## Revoking it
 

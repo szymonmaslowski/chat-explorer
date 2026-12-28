@@ -203,7 +203,7 @@ Claude Code starts in the workspace, above any repository in it, so it doesn't l
 
 The network goes out only through a proxy, over HTTPS or SSH, to the hosts the user allowed for this fork. At the start of this session those were: ${shownHosts(spec.network)}. A connection the proxy refuses fails with a 403 or "Blocked by the sandbox". When you need a host that isn't allowed, tell the user which host:port to add under the fork's allowed hosts in Chat settings. Don't try to get around the proxy.
 
-The image has git, pnpm, Node, Python, make, g++ and Chromium. Run the e2e tests with CHAT_EXPLORER_CHROME already set (the Playwright config reads it), after pnpm build; don't download browsers. When tests are skipped, name them in your report, so skipped isn't read as passed.
+The image has git, pnpm, Node, Python, make, g++ and Chromium. Run the e2e tests with CHAT_EXPLORER_CHROME already set (the Playwright config reads it), after pnpm build; don't download browsers. This container has no Docker, so CHAT_EXPLORER_DOCKER_TESTS=0 is set: tests that need Docker, such as Chat Explorer's own container checks, are skipped here, and the owner has them run before approving. When tests are skipped, name them in your report, so skipped isn't read as passed.
 
 Commit your work on a branch as you go: after each change that builds, and always before you report. Never end a turn with uncommitted changes, since a turn can stop without warning, for example when the user restarts the runner, and uncommitted work is then left for someone else to find. If the work isn't finished when you report, commit it anyway with a message starting "WIP:" and say what is left.
 
