@@ -190,8 +190,11 @@ export function armChip(event: MouseEvent, chip: HTMLAnchorElement, router: Rout
   chip.setAttribute('role', 'group');
   chip.classList.add('ref-armed');
   keepOnScreen(chip);
+  // The page moves under the chip: a note opening, a card growing, the window turning.
   const onResize = () => keepOnScreen(chip);
   window.addEventListener('resize', onResize);
+  const resizeObserver = new ResizeObserver(onResize);
+  resizeObserver.observe(document.body);
   const onClick = (click: Event) => {
     if (click === event) return;
     if (click.target instanceof Node && chip.contains(click.target)) return;
@@ -210,6 +213,7 @@ export function armChip(event: MouseEvent, chip: HTMLAnchorElement, router: Rout
     href,
     stop: () => {
       window.removeEventListener('resize', onResize);
+      resizeObserver.disconnect();
       chip.style.removeProperty('--ref-shift');
       clearTimeout(copiedTimer);
       document.removeEventListener('click', onClick);

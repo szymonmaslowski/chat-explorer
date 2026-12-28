@@ -1,5 +1,5 @@
 import { deflateSync } from 'node:zlib';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { Snapshot } from '@shared/types';
 import { fakeRunner, newChat } from './coordinator-helpers';
 import {
@@ -1048,3 +1048,135 @@ for (const screen of [360, 1100]) {
     }
   });
 }
+
+// A comment another fork's agent drafted, and a note, both naming forks with long titles, in a chat
+// where the coordinator's fork asks for nothing.
+async function chatWithDraftedComment(request: APIRequestContext) {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Research caching' } })
+  ).json();
+  const runner = fakeRunner(request);
+  const claim = async () => {
+    let lease = null;
+    for (let attempt = 0; attempt < 3 && !lease; attempt += 1) {
+      ({ lease } = await runner.call('claim', {
+        runnerId: 'e2e-runner',
+        explorationId,
+        waitMs: 5_000,
+      }));
+    }
+    const { messages } = await runner.call(`forks/${lease.forkId}/input`, {
+      leaseId: lease.leaseId,
+    });
+    return { lease, messages };
+  };
+  const main = await claim();
+  const mainForkId: string = main.lease.forkId;
+  await runner.tool(main.lease.toolsToken, 'set_fork_summary', { summary: chipTitle });
+  await runner.call(`forks/${mainForkId}/turn/start`, { leaseId: main.lease.leaseId });
+  await runner.call(`forks/${mainForkId}/answer`, {
+    leaseId: main.lease.leaseId,
+    content: 'Use Redis.',
+    seenUpTo: main.messages.at(-1).id,
+  });
+  await runner.call(`forks/${mainForkId}/turn/finish`, {
+    leaseId: main.lease.leaseId,
+    upToMessageId: main.messages.at(-1).id,
+  });
+  await runner.call(`forks/${mainForkId}/release`, { leaseId: main.lease.leaseId });
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId: mainForkId, globalMessage: 'Side topic', newFork: true },
+  });
+  const side = await claim();
+  const sideForkId: string = side.lease.forkId;
+  await runner.tool(side.lease.toolsToken, 'set_fork_summary', { summary: `${chipTitle} (side)` });
+  await runner.tool(side.lease.toolsToken, 'draft_comment', {
+    forkId: mainForkId,
+    text: `From the side fork, about ${mainForkId} and more text.`,
+  });
+  const group = await (
+    await request.post(`/api/explorations/${explorationId}/note-groups`, { data: {} })
+  ).json();
+  await request.post(`/api/explorations/${explorationId}/notes`, {
+    data: { groupId: group.id, topic: 'A note', description: `See ${mainForkId} for more.` },
+  });
+  return { explorationId: explorationId as string, mainForkId, sideForkId };
+}
+
+test('an armed chip on a drafted comment stays inside its card, cuts its title, and its buttons answer a touch', async ({
+  page,
+  context,
+  request,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { explorationId, mainForkId, sideForkId } = await chatWithDraftedComment(request);
+  await page.goto(`/e/${explorationId}/f/${mainForkId}`);
+  const card = page.locator('.comment-card.draft');
+  const line = card.locator('.drafted-by');
+  const chip = line.locator('a.ref-chip');
+  await expect(chip).toHaveCount(1);
+  const [cardBox, lineBefore] = [(await card.boundingBox())!, (await line.boundingBox())!];
+  const insideCard = async () => {
+    const box = (await chip.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(cardBox.x - 0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 0.5);
+  };
+  // Not armed, the chip already stays inside its card, its title cut.
+  await insideCard();
+  const title = chip.locator('.ref-title');
+  expect(await title.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+
+  await chip.locator('.ref-id').tap();
+  const buttons = chip.locator('.ref-actions').getByRole('button');
+  await expect(buttons).toHaveCount(2);
+  await insideCard();
+  expect(await title.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  // The line keeps its height.
+  expect(Math.abs((await line.boundingBox())!.height - lineBefore.height)).toBeLessThan(1);
+  // Both buttons are whole, on the screen and inside the card, and each answers a touch.
+  for (const button of await buttons.all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(cardBox.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(Math.min(cardBox.x + cardBox.width, 360));
+    for (const fraction of [0.1, 0.5, 0.9]) {
+      expect(await buttonAt(page, box.x + box.width / 2, box.y + box.height * fraction)).toMatch(
+        /ref-action/,
+      );
+    }
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await buttons.nth(1).tap();
+  await expect(buttons.nth(1)).toHaveAccessibleName('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(sideForkId);
+  await buttons.nth(0).tap();
+  await expect(page).toHaveURL(`/e/${explorationId}/f/${sideForkId}`);
+});
+
+test('an armed chip in a note, which opens when it is touched, ends up inside the note', async ({
+  page,
+  request,
+}) => {
+  const { explorationId, mainForkId } = await chatWithDraftedComment(request);
+  await page.goto(`/e/${explorationId}/notes`);
+  const note = page.locator('.note');
+  const chip = note.locator('a.ref-chip');
+  await chip.locator('.ref-id').tap();
+  const buttons = chip.locator('.ref-actions').getByRole('button');
+  await expect(buttons).toHaveCount(2);
+  // Once the note has opened, where it ends up is checked: the chip was measured while the note
+  // was still shut, and must not keep a move made then.
+  await expect
+    .poll(async () => {
+      const [noteBox, chipBox] = [(await note.boundingBox())!, (await chip.boundingBox())!];
+      return (
+        chipBox.x >= noteBox.x - 0.5 && chipBox.x + chipBox.width <= noteBox.x + noteBox.width + 0.5
+      );
+    })
+    .toBe(true);
+  for (const button of await buttons.all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(360);
+  }
+  expect(mainForkId).not.toBe('');
+});
