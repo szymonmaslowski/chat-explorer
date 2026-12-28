@@ -47,6 +47,8 @@ export interface RunContext {
   // runner gets it written with a completion, sends it with `writtenBrief`, then asks for the
   // context again.
   writeBrief?: BriefToWrite | null;
+  // A factory run is active on the fork: its own container gets the workspace read-only.
+  workspaceReadOnly: boolean;
 }
 
 export interface BriefToWrite {
@@ -73,6 +75,8 @@ export interface RunInput {
   model: ClaudeModel;
   // The fork's allowed hosts now.
   network: ForkNetwork;
+  // Whether a factory run holds the workspace now, which may differ from when the container started.
+  workspaceReadOnly: boolean;
   // The reader asked for a fresh Brief: what to ask the engine, and the fork's newest message,
   // which the engine has seen and the Brief will cover.
   briefAsk: { text: string; seenUpTo: string } | null;

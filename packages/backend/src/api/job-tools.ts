@@ -3,6 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { Hono } from 'hono';
 import { z } from 'zod';
+import { factoryRoundLimit } from '@chat-explorer/shared/factory.js';
 import { StoreError } from '../store/errors.js';
 import type { Job, RunStore } from '../store/runs.js';
 import type { ChatStore } from '../store/store.js';
@@ -422,6 +423,63 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
     },
     tool((args: RequestToolArgs['change_note_group']) => ask(noteActions.change_note_group(args))),
   );
+
+  // The factory works on a coding fork's workspace, so only a coding fork gets its tools.
+  if (store.fork(job.forkId).coding) {
+    server.registerTool(
+      'start_factory',
+      {
+        description: `Hand a task to the factory: a Builder and a Reviewer, bare agents in their own containers, take turns on this fork's workspace until the Reviewer leaves no finding open, nits included, or ${factoryRoundLimit} review rounds pass. The Builder commits; neither can push. While the run is active your workspace is read-only. End your turn after this call: a message from the factory wakes you when the run is Done or Stopped. It is refused while a run is active. fresh: true discards the Builder's and the Reviewer's sessions from earlier runs.`,
+        inputSchema: {
+          task: z
+            .string()
+            .min(1)
+            .describe('What to build and where in the workspace, complete on its own'),
+          fresh: z.boolean().optional(),
+        },
+      },
+      tool(({ task, fresh }: { task: string; fresh?: boolean | undefined }) => {
+        const run = runs.factory.start(job.forkId, task, { fresh: fresh ?? false });
+        return {
+          runId: run.id,
+          state: run.state,
+          next: 'End your turn now. A message from the factory comes when the run ends.',
+        };
+      }),
+    );
+    server.registerTool(
+      'stop_factory',
+      {
+        description:
+          "Stop this fork's active factory run: its phase is killed and the run ends Stopped. The workspace becomes writable on your next turn.",
+        inputSchema: { reason: z.string().min(1) },
+      },
+      tool(({ reason }: { reason: string }) => {
+        const run = runs.factory.requestStop(job.forkId, reason);
+        return {
+          runId: run.id,
+          next: 'The run stops. The workspace becomes writable on your next turn.',
+        };
+      }),
+    );
+    server.registerTool(
+      'post_review_gate',
+      {
+        description:
+          "After a factory run ended Done and you opened a pull request from a repository it reviewed, ask the runner to mark that pull request as reviewed. It checks that one of the repository's remotes is the pull request's repository, that the repository was clean at Done, and that the pull request's head is exactly the head reviewed at Done; then it posts the agent-review check, which lets the pull request merge. Otherwise it refuses with the reason. Tasks with no pull request don't need it.",
+        inputSchema: {
+          pr: z.number().int().positive().describe('The pull request number'),
+          repoPath: z
+            .string()
+            .min(1)
+            .describe("The repository's path, relative to the workspace or absolute"),
+        },
+      },
+      tool(({ pr, repoPath }: { pr: number; repoPath: string }) =>
+        runs.factory.requestGate(job.forkId, pr, repoPath),
+      ),
+    );
+  }
 
   server.registerTool(
     'request_note_deletion',

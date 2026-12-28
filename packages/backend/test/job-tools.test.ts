@@ -618,3 +618,36 @@ describe('job tools', () => {
     expect(refused.isError).toBe(true);
   });
 });
+
+describe('factory tools', () => {
+  it('are offered to a coding fork only', async () => {
+    const { connect, lease, store, mainForkId } = await setup();
+    const names = async () =>
+      (await (await connect(lease.toolsToken)).listTools()).tools.map((tool) => tool.name);
+    const factoryTools = ['start_factory', 'stop_factory', 'post_review_gate'];
+
+    const chatFork = await names();
+    store.setForkCoding(mainForkId, true);
+    const codingFork = await names();
+
+    expect(chatFork.filter((name) => factoryTools.includes(name))).toEqual([]);
+    expect(codingFork).toEqual(expect.arrayContaining(factoryTools));
+  });
+
+  it('start a run that the fork can then stop', async () => {
+    const { connect, call, lease, store, runs, mainForkId } = await setup();
+    store.setForkCoding(mainForkId, true);
+    const client = await connect(lease.toolsToken);
+
+    const started = await call(client, 'start_factory', { task: 'Add a button' });
+    const again = await call(client, 'start_factory', { task: 'Add a button' });
+    await call(client, 'stop_factory', { reason: 'Not now' });
+
+    expect(started.value).toMatchObject({ state: 'building' });
+    expect(again).toMatchObject({ isError: true });
+    expect(runs.factory.latestRun(mainForkId)).toMatchObject({
+      state: 'stopped',
+      stopReason: 'cancelled',
+    });
+  });
+});

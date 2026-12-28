@@ -593,4 +593,38 @@ export const migrations = [
   ALTER TABLE fork_briefs ADD COLUMN written_message_id TEXT;
   UPDATE fork_briefs SET written_at = updated_at, written_message_id = covers_message_id;
   `,
+  `
+  -- A fork's factory runs: a Builder and a Reviewer taking turns on its workspace until the review
+  -- leaves nothing open. A run is active until it ends Done or Stopped; a fork has at most one
+  -- active run. progress holds the scans, the reports and the open findings as JSON. The lease
+  -- columns say which runner drives it now, so a restart picks it up again.
+  CREATE TABLE factory_runs (
+    id TEXT PRIMARY KEY,
+    fork_id TEXT NOT NULL REFERENCES forks (id) ON DELETE CASCADE,
+    exploration_id TEXT NOT NULL REFERENCES explorations (id) ON DELETE CASCADE,
+    task TEXT NOT NULL,
+    state TEXT NOT NULL
+      CHECK (state IN ('building', 'reviewing', 'fixing', 'done', 'stopped')),
+    round INTEGER NOT NULL DEFAULT 0,
+    stop_reason TEXT CHECK (stop_reason IN ('round_limit', 'failed', 'cancelled')),
+    progress TEXT NOT NULL,
+    stop_requested TEXT,
+    lease_id TEXT,
+    runner_id TEXT,
+    lease_expires_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    ended_at INTEGER
+  );
+  CREATE UNIQUE INDEX factory_runs_one_active ON factory_runs (fork_id) WHERE ended_at IS NULL;
+  CREATE INDEX factory_runs_by_fork ON factory_runs (fork_id, created_at);
+  -- The Builder's and the Reviewer's sessions of a fork, resumed across rounds and runs until the
+  -- fork asks for fresh ones.
+  CREATE TABLE factory_sessions (
+    fork_id TEXT NOT NULL REFERENCES forks (id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('builder', 'reviewer')),
+    session_id TEXT NOT NULL,
+    PRIMARY KEY (fork_id, role)
+  );
+  `,
 ];

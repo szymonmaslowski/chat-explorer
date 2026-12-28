@@ -15,6 +15,7 @@ import type {
   RunnerCapabilities,
 } from '@chat-explorer/shared/types.js';
 import { StoreError } from './errors.js';
+import { FactoryStore } from './factory.js';
 import type { EventBus } from './event-bus.js';
 import { newId } from './ids.js';
 import type { ChatStore } from './store.js';
@@ -112,12 +113,17 @@ export class RunStore {
     { leaseId: string; from?: string; base: string; target: string; seenAt: number }
   >();
 
+  // The forks' factory runs, which restart a fork's container when a run starts and ends.
+  readonly factory: FactoryStore;
+
   constructor(
     private readonly db: Database,
     private readonly bus: EventBus,
     private readonly chats: ChatStore,
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    this.factory = new FactoryStore(db, chats, (forkId) => this.requestRestart(forkId), now);
+  }
 
   // In a chat with a live terminal session attached, the session answers the main fork and the
   // runner the others. A fork the user handed to the session, as `attachedShimId`, is its too.

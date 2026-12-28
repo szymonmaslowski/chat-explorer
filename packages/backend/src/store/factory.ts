@@ -1,0 +1,410 @@
+import { randomBytes } from 'node:crypto';
+import {
+  emptyFactoryProgress,
+  factoryRoundLimit,
+  FactoryTransitionError,
+  isActiveFactoryState,
+  nextFactoryStep,
+  type FactoryEvent,
+  type FactoryLease,
+  type FactoryPhaseRole,
+  type FactoryProgress,
+  type FactoryRun,
+  type FactoryState,
+  type FactoryStopReason,
+  type GateRequest,
+  type GateVerdict,
+  type OpenFinding,
+  type WorkspaceScan,
+} from '@chat-explorer/shared/factory.js';
+import type { Database } from '../db/database.js';
+import { StoreError } from './errors.js';
+import { newId } from './ids.js';
+import type { ChatStore } from './store.js';
+
+// As long as a fork's lease: a runner that stops heartbeating lets its runs go to the next one.
+export const factoryLeaseMs = 60_000;
+// How long post_review_gate waits for the runner's verdict.
+export const gateWaitMs = 60_000;
+
+interface FactoryRunRow {
+  id: string;
+  fork_id: string;
+  exploration_id: string;
+  task: string;
+  state: FactoryState;
+  round: number;
+  stop_reason: FactoryStopReason | null;
+  progress: string;
+  stop_requested: string | null;
+  lease_id: string | null;
+  runner_id: string | null;
+  lease_expires_at: number | null;
+  created_at: number;
+  updated_at: number;
+  ended_at: number | null;
+}
+
+const toFactoryRun = (row: FactoryRunRow): FactoryRun => ({
+  id: row.id,
+  forkId: row.fork_id,
+  explorationId: row.exploration_id,
+  task: row.task,
+  state: row.state,
+  round: row.round,
+  stopReason: row.stop_reason,
+  progress: { ...emptyFactoryProgress, ...(JSON.parse(row.progress) as FactoryProgress) },
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  endedAt: row.ended_at,
+});
+
+const stopReasonText: Record<FactoryStopReason, string> = {
+  round_limit: `the review still had findings open after ${factoryRoundLimit} rounds`,
+  failed: 'a phase failed',
+  cancelled: 'it was stopped with stop_factory',
+};
+
+function scanText(scan: WorkspaceScan | null) {
+  if (!scan || (scan.repos.length === 0 && scan.removed.length === 0)) {
+    return 'No git repository in the workspace.';
+  }
+  const repos = scan.repos.map(
+    (repo) =>
+      `- \`${repo.path}\`: ${repo.head ? `at \`${repo.head}\`` : 'no commit yet'}, ${repo.clean ? 'clean' : 'with uncommitted changes, so no pull request from it can pass the gate'}`,
+  );
+  const removed = scan.removed.map(
+    (repo) => `- \`${repo.path}\`: removed, was at \`${repo.head ?? 'no commit'}\``,
+  );
+  return [...repos, ...removed].join('\n');
+}
+
+const findingsText = (findings: OpenFinding[]) =>
+  findings
+    .map(
+      (finding) =>
+        `- **${finding.severity}** \`${finding.path}${finding.line === null ? '' : `:${finding.startLine ?? finding.line}-${finding.line}`}\` (${finding.id}): ${finding.body}${finding.answer ? `\n  Builder: ${finding.answer.status}, ${finding.answer.note}` : ''}`,
+    )
+    .join('\n');
+
+// What the fork reads when its run ends: a message under the factory's header, which wakes it.
+export function endMessage(run: FactoryRun) {
+  const rounds = `${run.round} review round${run.round === 1 ? '' : 's'}`;
+  if (run.state === 'done') {
+    return [
+      `The factory run is Done after ${rounds}: the Reviewer approved with nothing open.`,
+      `**Summary:** ${run.progress.reviewSummary ?? ''}`,
+      `**Builder's report:** ${run.progress.builderReport?.summary ?? ''}\nChecks: ${run.progress.builderReport?.checks ?? ''}`,
+      `**Reviewed state:**\n${scanText(run.progress.doneScan)}`,
+      'The workspace is writable again. To land a repository as a pull request, push it and open the pull request, then call post_review_gate with its number and the repository path. The gate passes only for the head reviewed here, so commit nothing more before it.',
+    ].join('\n\n');
+  }
+  const reason = run.stopReason ? stopReasonText[run.stopReason] : 'it stopped';
+  const detail = run.progress.stopDetail ? `\n\n${run.progress.stopDetail}` : '';
+  const open =
+    run.progress.findings.length > 0
+      ? `\n\n**Findings still open:**\n${findingsText(run.progress.findings)}`
+      : '';
+  return `The factory run Stopped after ${rounds}, because ${reason}.${detail}${open}\n\nThe workspace is writable again. Nothing it built has passed the review.`;
+}
+
+// Factory runs: started by a fork's tool, driven by the runner, ended with a message to the fork.
+// The runner reports what each phase did, and the transitions themselves happen here, so a run
+// can only move the way the shared rules allow.
+export class FactoryStore {
+  private readonly listeners = new Set<() => void>();
+  private readonly gates = new Map<
+    string,
+    { request: GateRequest; claimed: boolean; settle: (verdict: GateVerdict) => void }
+  >();
+
+  constructor(
+    private readonly db: Database,
+    private readonly chats: ChatStore,
+    // Lets a fork's container go once its turn ends, so the next one starts read-only.
+    private readonly restartFork: (forkId: string) => void,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  activeRun(forkId: string) {
+    const row = this.db.get<FactoryRunRow>(
+      'SELECT * FROM factory_runs WHERE fork_id = ? AND ended_at IS NULL',
+      forkId,
+    );
+    return row ? toFactoryRun(row) : null;
+  }
+
+  latestRun(forkId: string) {
+    const row = this.db.get<FactoryRunRow>(
+      'SELECT * FROM factory_runs WHERE fork_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
+      forkId,
+    );
+    return row ? toFactoryRun(row) : null;
+  }
+
+  start(forkId: string, task: string, options: { fresh?: boolean } = {}) {
+    const fork = this.chats.requireWritableFork(forkId);
+    if (fork.coding !== 1) {
+      throw new StoreError('invalid', 'The factory runs only in a coding fork.');
+    }
+    if (!task.trim()) throw new StoreError('invalid', 'Describe the task for the factory.');
+    if (this.activeRun(forkId)) {
+      throw new StoreError('invalid', 'A factory run is already active in this fork.');
+    }
+    const id = `factory_${newId()}`;
+    const now = this.now();
+    this.db.transaction(() => {
+      if (options.fresh) this.db.run('DELETE FROM factory_sessions WHERE fork_id = ?', forkId);
+      this.db.run(
+        `INSERT INTO factory_runs (id, fork_id, exploration_id, task, state, round, progress,
+           created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'building', 0, ?, ?, ?)`,
+        id,
+        forkId,
+        fork.exploration_id,
+        task.trim(),
+        JSON.stringify(emptyFactoryProgress),
+        now,
+        now,
+      );
+    });
+    this.restartFork(forkId);
+    this.wake();
+    return this.requireRun(id);
+  }
+
+  // A run no runner holds ends at once; one a runner holds ends once it has killed its phase.
+  requestStop(forkId: string, reason: string) {
+    const run = this.activeRun(forkId);
+    if (!run) throw new StoreError('invalid', 'No factory run is active in this fork.');
+    const row = this.requireRow(run.id);
+    if (row.lease_id === null || (row.lease_expires_at ?? 0) <= this.now()) {
+      return this.applyEvent(run.id, { type: 'stop', reason: 'cancelled', detail: reason });
+    }
+    this.db.run(
+      'UPDATE factory_runs SET stop_requested = ? WHERE id = ?',
+      reason.trim() || 'Stopped.',
+      run.id,
+    );
+    this.wake();
+    return run;
+  }
+
+  claimable() {
+    return this.db
+      .all<FactoryRunRow>(
+        `SELECT factory_runs.* FROM factory_runs
+         JOIN explorations ON explorations.id = factory_runs.exploration_id
+         WHERE factory_runs.ended_at IS NULL AND explorations.deleted_at IS NULL
+           AND (factory_runs.lease_id IS NULL OR factory_runs.lease_expires_at <= ?)
+         ORDER BY factory_runs.created_at`,
+        this.now(),
+      )
+      .map(toFactoryRun);
+  }
+
+  claim(runId: string, runnerId: string): FactoryLease | null {
+    const leaseId = randomBytes(12).toString('hex');
+    const changed = this.db.run(
+      `UPDATE factory_runs SET lease_id = ?, runner_id = ?, lease_expires_at = ?
+       WHERE id = ? AND ended_at IS NULL AND (lease_id IS NULL OR lease_expires_at <= ?)`,
+      leaseId,
+      runnerId,
+      this.now() + factoryLeaseMs,
+      runId,
+      this.now(),
+    ).changes;
+    if (changed === 0) return null;
+    const row = this.requireRow(runId);
+    return {
+      leaseId,
+      run: toFactoryRun(row),
+      sessions: this.sessions(row.fork_id),
+      stopRequested: row.stop_requested !== null,
+    };
+  }
+
+  heartbeat(runId: string, leaseId: string) {
+    const row = this.requireLease(runId, leaseId);
+    this.db.run(
+      'UPDATE factory_runs SET lease_expires_at = ? WHERE id = ?',
+      this.now() + factoryLeaseMs,
+      runId,
+    );
+    return { stop: row.stop_requested };
+  }
+
+  recordSession(runId: string, leaseId: string, role: FactoryPhaseRole, sessionId: string) {
+    const row = this.requireLease(runId, leaseId);
+    this.db.run(
+      `INSERT INTO factory_sessions (fork_id, role, session_id) VALUES (?, ?, ?)
+       ON CONFLICT (fork_id, role) DO UPDATE SET session_id = excluded.session_id`,
+      row.fork_id,
+      role,
+      sessionId,
+    );
+  }
+
+  // What the runner saw a phase do. A run that ends here adds its end message to the fork.
+  report(runId: string, leaseId: string, event: FactoryEvent) {
+    this.requireLease(runId, leaseId);
+    return this.applyEvent(runId, event);
+  }
+
+  // The fork's gate question, answered by the runner on the host, which holds the review
+  // credential. Only the newest run counts, and only once it is Done.
+  async requestGate(
+    forkId: string,
+    pullRequest: number,
+    repoPath: string,
+    options: { waitMs?: number; signal?: AbortSignal } = {},
+  ): Promise<GateVerdict> {
+    const fork = this.chats.requireWritableFork(forkId);
+    const run = this.latestRun(forkId);
+    if (!run || run.state !== 'done' || !run.progress.doneScan) {
+      return {
+        posted: false,
+        reason: run?.endedAt
+          ? "The fork's newest factory run didn't end Done, so nothing it built passed the review."
+          : run
+            ? 'The factory run is still active: wait for its end message.'
+            : 'This fork has no factory run.',
+      };
+    }
+    const id = `gate_${newId()}`;
+    const request: GateRequest = {
+      id,
+      forkId,
+      explorationId: fork.exploration_id,
+      pullRequest,
+      repoPath,
+      doneScan: run.progress.doneScan,
+    };
+    return new Promise<GateVerdict>((resolve) => {
+      const finish = (verdict: GateVerdict) => {
+        clearTimeout(timer);
+        options.signal?.removeEventListener('abort', onAbort);
+        this.gates.delete(id);
+        resolve(verdict);
+      };
+      const onAbort = () => finish({ posted: false, reason: 'The call was cancelled.' });
+      const timer = setTimeout(
+        () =>
+          finish({
+            posted: false,
+            reason: 'The runner gave no verdict in time. Check that it runs, then try again.',
+          }),
+        options.waitMs ?? gateWaitMs,
+      );
+      options.signal?.addEventListener('abort', onAbort);
+      this.gates.set(id, { request, claimed: false, settle: finish });
+      this.wake();
+    });
+  }
+
+  claimGate() {
+    for (const gate of this.gates.values()) {
+      if (gate.claimed) continue;
+      gate.claimed = true;
+      return gate.request;
+    }
+    return null;
+  }
+
+  settleGate(gateId: string, verdict: GateVerdict) {
+    const gate = this.gates.get(gateId);
+    if (!gate) throw new StoreError('not_found', 'The gate request is gone.');
+    gate.settle(verdict);
+  }
+
+  // Resolves with the first non-null result of `check`, now or after a change here, or null after
+  // `waitMs`.
+  waitFor<Result>(check: () => Result | null, waitMs: number, signal?: AbortSignal) {
+    const immediate = check();
+    if (immediate !== null) return Promise.resolve(immediate);
+    return new Promise<Result | null>((resolve) => {
+      const finish = (result: Result | null) => {
+        clearTimeout(timer);
+        this.listeners.delete(listener);
+        signal?.removeEventListener('abort', onAbort);
+        resolve(result);
+      };
+      const listener = () => {
+        const result = check();
+        if (result !== null) finish(result);
+      };
+      const onAbort = () => finish(null);
+      const timer = setTimeout(() => finish(null), waitMs);
+      this.listeners.add(listener);
+      signal?.addEventListener('abort', onAbort);
+    });
+  }
+
+  private applyEvent(runId: string, event: FactoryEvent) {
+    const run = toFactoryRun(this.requireRow(runId));
+    let step;
+    try {
+      step = nextFactoryStep(run, event);
+    } catch (error) {
+      if (error instanceof FactoryTransitionError) throw new StoreError('invalid', error.message);
+      throw error;
+    }
+    const ended = !isActiveFactoryState(step.state);
+    const now = this.now();
+    this.db.run(
+      `UPDATE factory_runs SET state = ?, round = ?, stop_reason = ?, progress = ?, updated_at = ?,
+         ended_at = ?, stop_requested = CASE WHEN ? THEN NULL ELSE stop_requested END,
+         lease_id = CASE WHEN ? THEN NULL ELSE lease_id END
+       WHERE id = ?`,
+      step.state,
+      step.round,
+      step.stopReason,
+      JSON.stringify(step.progress),
+      now,
+      ended ? now : null,
+      ended ? 1 : 0,
+      ended ? 1 : 0,
+      runId,
+    );
+    const updated = this.requireRun(runId);
+    if (ended) {
+      this.chats.addFactoryMessage(updated.forkId, endMessage(updated));
+      // The fork's container, read-only during the run, gives way to a writable one.
+      this.restartFork(updated.forkId);
+    }
+    this.wake();
+    return updated;
+  }
+
+  private sessions(forkId: string) {
+    const rows = this.db.all<{ role: FactoryPhaseRole; session_id: string }>(
+      'SELECT role, session_id FROM factory_sessions WHERE fork_id = ?',
+      forkId,
+    );
+    return Object.fromEntries(
+      rows.map((row) => [row.role, row.session_id]),
+    ) as FactoryLease['sessions'];
+  }
+
+  private wake() {
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  private requireRow(runId: string) {
+    const row = this.db.get<FactoryRunRow>('SELECT * FROM factory_runs WHERE id = ?', runId);
+    if (!row) throw new StoreError('not_found', `Factory run ${runId} not found.`);
+    return row;
+  }
+
+  private requireRun(runId: string) {
+    return toFactoryRun(this.requireRow(runId));
+  }
+
+  private requireLease(runId: string, leaseId: string) {
+    const row = this.requireRow(runId);
+    if (row.lease_id !== leaseId || row.ended_at !== null) {
+      throw new StoreError('stale_lease', 'This runner no longer holds the factory run.');
+    }
+    return row;
+  }
+}

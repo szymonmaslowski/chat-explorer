@@ -1,0 +1,136 @@
+import {
+  factoryPhaseRoles,
+  factoryStopReasons,
+  findingAnswerStatuses,
+  findingSeverities,
+} from '@chat-explorer/shared/factory.js';
+import type { Hono } from 'hono';
+import { z } from 'zod';
+import type { FactoryStore } from '../store/factory.js';
+
+const maxWaitMs = 60_000;
+const text = z.string().max(20_000);
+const sha = z.string().regex(/^[0-9a-f]{40,64}$/);
+const repoScan = z.object({
+  path: z.string().max(1_000),
+  head: sha.nullable(),
+  base: sha.nullable(),
+  clean: z.boolean(),
+});
+const workspaceScan = z.object({
+  snapshot: sha,
+  repos: z.array(repoScan).max(500),
+  removed: z.array(z.object({ path: z.string().max(1_000), head: sha.nullable() })).max(500),
+  takenAt: z.number().int(),
+});
+const finding = z.object({
+  id: z.string().min(1).max(100),
+  path: z.string().max(1_000),
+  startLine: z.number().int().nullable(),
+  line: z.number().int().nullable(),
+  severity: z.enum(findingSeverities),
+  body: text,
+  suggestion: text,
+});
+const builderReport = z.object({
+  summary: text,
+  checks: text,
+  answers: z
+    .array(
+      z.object({
+        findingId: z.string().max(100),
+        status: z.enum(findingAnswerStatuses),
+        note: text,
+      }),
+    )
+    .max(200),
+});
+const reviewerReport = z.object({
+  verdict: z.enum(['approved', 'changes_requested']),
+  summary: text,
+  previous: z
+    .array(
+      z.object({
+        findingId: z.string().max(100),
+        status: z.enum(['resolved', 'open']),
+        note: text,
+      }),
+    )
+    .max(200),
+  findings: z.array(finding).max(200),
+});
+const factoryEvent = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('built'), report: builderReport, scan: workspaceScan }),
+  z.object({ type: z.literal('reviewed'), report: reviewerReport }),
+  z.object({ type: z.literal('done-scanned'), scan: workspaceScan }),
+  z.object({
+    type: z.literal('stop'),
+    reason: z.enum(factoryStopReasons),
+    detail: text.optional(),
+  }),
+]);
+const claimBody = z.object({
+  runnerId: z.string().min(1),
+  waitMs: z.number().int().min(0).max(maxWaitMs).default(0),
+});
+const leaseBody = z.object({ leaseId: z.string() });
+const sessionBody = leaseBody.extend({
+  role: z.enum(factoryPhaseRoles),
+  sessionId: z.string().uuid(),
+});
+const reportBody = leaseBody.extend({ event: factoryEvent });
+const gateClaimBody = z.object({ waitMs: z.number().int().min(0).max(maxWaitMs).default(0) });
+const verdictBody = z.object({
+  verdict: z.discriminatedUnion('posted', [
+    z.object({ posted: z.literal(true), sha, repository: z.string().max(200) }),
+    z.object({ posted: z.literal(false), reason: text }),
+  ]),
+});
+
+// The runner's side of factory runs and the review gate. They sit under /api/runner, so they need
+// the machine token like every runner route.
+export function registerFactoryRoutes(app: Hono, factory: FactoryStore) {
+  app.post('/api/runner/factory/claim', async (context) => {
+    const { runnerId, waitMs } = claimBody.parse(await context.req.json());
+    const lease = await factory.waitFor(
+      () => {
+        for (const run of factory.claimable()) {
+          const claimed = factory.claim(run.id, runnerId);
+          if (claimed) return claimed;
+        }
+        return null;
+      },
+      waitMs,
+      context.req.raw.signal,
+    );
+    return context.json({ lease });
+  });
+
+  app.post('/api/runner/factory/:runId/heartbeat', async (context) => {
+    const { leaseId } = leaseBody.parse(await context.req.json());
+    return context.json(factory.heartbeat(context.req.param('runId'), leaseId));
+  });
+
+  app.post('/api/runner/factory/:runId/session', async (context) => {
+    const { leaseId, role, sessionId } = sessionBody.parse(await context.req.json());
+    factory.recordSession(context.req.param('runId'), leaseId, role, sessionId);
+    return context.json({ ok: true });
+  });
+
+  app.post('/api/runner/factory/:runId/report', async (context) => {
+    const { leaseId, event } = reportBody.parse(await context.req.json());
+    return context.json({ run: factory.report(context.req.param('runId'), leaseId, event) });
+  });
+
+  app.post('/api/runner/gates/claim', async (context) => {
+    const { waitMs } = gateClaimBody.parse(await context.req.json());
+    const gate = await factory.waitFor(() => factory.claimGate(), waitMs, context.req.raw.signal);
+    return context.json({ gate });
+  });
+
+  app.post('/api/runner/gates/:gateId/verdict', async (context) => {
+    const { verdict } = verdictBody.parse(await context.req.json());
+    factory.settleGate(context.req.param('gateId'), verdict);
+    return context.json({ ok: true });
+  });
+}
