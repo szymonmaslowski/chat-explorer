@@ -89,11 +89,13 @@ The ruleset on `main` enforces this:
 
 ## 4b. The factory route
 
-A coding fork can hand its work to the factory instead of building it itself: `start_factory(task)` runs a Builder and a Reviewer, bare agents in their own containers, until the review leaves nothing open, nits included. [runner.md](runner.md#factory-runs) has how it runs.
+A change can reach `main` without the owner's approval only when an independent review approved its exact head. That is the `agent-review` check: a pull request that skips the owner's approval must carry it, and it may be posted only on the head the review approved, from a repository that was clean then. Nothing the pull request's author holds can post it. A pull request that touches a CODEOWNERS path still needs the owner.
 
-1. The user asks the fork to build something through the factory. The fork writes the task complete on its own, calls `start_factory`, and ends its turn. Its workspace is read-only until the run ends.
-2. The run ends **Done** or **Stopped**, with a message that wakes the fork. After Stopped, nothing it built passed the review.
-3. After Done, the fork pushes the reviewed branch and opens the pull request as in §2, committing nothing more first. Then it calls `post_review_gate(pr, repoPath)`. The runner posts the `agent-review` check only for the exact head the review approved, from a repository that was clean at Done.
+1. The work goes through the review before the pull request: a builder and an independent reviewer go back and forth until no finding is left open, nits included. Nothing that didn't pass that review gets the check.
+2. The reviewed head is what lands: the pull request is opened from it, with nothing committed after the review.
+3. Only then is `agent-review` posted, on that head. Any later push needs a new review, or the owner's approval.
+
+In Chat Explorer this is the factory: [runner.md](runner.md#factory-runs) has how it runs, and [the review gate](runner.md#the-review-gate) how the check is posted.
 
 **Not yet in the ruleset.** `agent-review` lets a pull request merge without the owner's approval only once the ruleset requires it, pinned to the review App. Until the review App exists, `main.json` stays as it is, and every pull request still needs the owner's approval. The change, in a later pull request once the App's `integration_id` is known:
 
