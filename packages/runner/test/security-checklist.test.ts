@@ -682,12 +682,17 @@ async function probeFactoryContainers() {
     const pass = openEgressPass(paths.egressPath, dockerPort, `probe-${randomId()}`, network, {
       tools,
     });
+    // What the stand-in daemon saw while this container ran, apart from the other probes.
+    const seenBefore = daemon.seen.length;
     try {
       const { stdout } = await run('docker', [...args, ...probeArgs], {
         timeout: 90_000,
         env: { ...process.env, ...pass.environment },
       });
-      return JSON.parse(stdout.trim().split('\n').at(-1)!);
+      return {
+        ...JSON.parse(stdout.trim().split('\n').at(-1)!),
+        daemonSaw: daemon.seen.slice(seenBefore),
+      };
     } finally {
       pass.close();
     }
@@ -709,7 +714,7 @@ async function probeFactoryContainers() {
     });
     writeCredentialFiles(forkFolders(paths, forkSpec).credentials, []);
     const readOnlyFork = await inside(containerArguments(forkSpec, paths), forkSpec.network, true);
-    return { builder, reviewer, readOnlyFork, daemonSaw: daemon.seen, root };
+    return { builder, reviewer, readOnlyFork, root };
   } finally {
     daemon.close();
   }
@@ -741,8 +746,13 @@ describe.runIf(dockerTests)('factory phases: container checklist', () => {
     },
   );
 
-  it('lets no phase reach the daemon at all', () => {
-    expect(probed.daemonSaw).toEqual([]);
+  // The fork's own container runs the same probe with a pass that reaches the job tools, so its
+  // request does reach the stand-in daemon: proof the stand-in counts what gets through.
+  it.each(['builder', 'reviewer'] as const)('lets the %s reach the daemon not at all', (role) => {
+    expect(probed.readOnlyFork.daemonSaw).toMatchObject([
+      { port: dockerPort + 1, method: 'POST', path: '/api/tools/mcp' },
+    ]);
+    expect(probed[role].daemonSaw).toEqual([]);
   });
 
   it.each(['builder', 'reviewer'] as const)('mounts no credential into the %s', (role) => {
