@@ -296,10 +296,10 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     // A new session's digest covers the other forks so far; a resumed one hears from now on.
     if (!resume) runs.markOthersSeen(forkId, leaseId);
     runs.markBriefRulesSeen(forkId, leaseId);
-    return context.json<RunContext>({
-      ...runContext,
-      workspaceReadOnly: runs.factory.activeRun(forkId) !== null,
-    });
+    const workspaceReadOnly = runs.factory.activeRun(forkId) !== null;
+    // Its container starts from this context, so a factory run may claim once it has.
+    if (workspaceReadOnly) runs.markWorkspaceReadOnly(forkId, leaseId);
+    return context.json<RunContext>({ ...runContext, workspaceReadOnly });
   });
 
   app.post('/api/runner/forks/:forkId/written-brief', async (context) => {

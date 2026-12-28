@@ -20,6 +20,7 @@ import {
 import type { Database } from '../db/database.js';
 import { StoreError } from './errors.js';
 import { newId } from './ids.js';
+import type { EventBus } from './event-bus.js';
 import type { ChatStore } from './store.js';
 
 // As long as a fork's lease: a runner that stops heartbeating lets its runs go to the next one.
@@ -121,8 +122,16 @@ export class FactoryStore {
   constructor(
     private readonly db: Database,
     private readonly chats: ChatStore,
-    // Lets a fork's container go once its turn ends, so the next one starts read-only.
-    private readonly restartFork: (forkId: string) => void,
+    // A fork's changes of lease wake the runners waiting to claim its run.
+    private readonly bus: EventBus,
+    private readonly forks: {
+      // Lets a fork's container go once its turn ends, so the next one starts read-only.
+      restart: (forkId: string) => void;
+      // Something holds the fork that can write its workspace: a container started read-write, or
+      // a terminal session, which no mount can make read-only.
+      writing: (forkId: string) => boolean;
+      heldByTerminal: (forkId: string) => boolean;
+    },
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -148,6 +157,12 @@ export class FactoryStore {
       throw new StoreError('invalid', 'The factory runs only in a coding fork.');
     }
     if (!task.trim()) throw new StoreError('invalid', 'Describe the task for the factory.');
+    if (this.forks.heldByTerminal(forkId)) {
+      throw new StoreError(
+        'invalid',
+        "A terminal session answers this fork, and its workspace can't be made read-only for a run. Hand the fork back to the runner first.",
+      );
+    }
     if (this.activeRun(forkId)) {
       throw new StoreError('invalid', 'A factory run is already active in this fork.');
     }
@@ -168,7 +183,7 @@ export class FactoryStore {
         now,
       );
     });
-    this.restartFork(forkId);
+    this.forks.restart(forkId);
     this.wake();
     return this.requireRun(id);
   }
@@ -190,6 +205,8 @@ export class FactoryStore {
     return run;
   }
 
+  // A run waits until nothing that can write holds its fork: the turn that started it has ended,
+  // and the fork's next container, if any, mounts the workspace read-only.
   claimable() {
     return this.db
       .all<FactoryRunRow>(
@@ -200,10 +217,12 @@ export class FactoryStore {
          ORDER BY factory_runs.created_at`,
         this.now(),
       )
-      .map(toFactoryRun);
+      .map(toFactoryRun)
+      .filter((run) => !this.forks.writing(run.forkId));
   }
 
   claim(runId: string, runnerId: string): FactoryLease | null {
+    if (this.forks.writing(this.requireRow(runId).fork_id)) return null;
     const leaseId = randomBytes(12).toString('hex');
     const changed = this.db.run(
       `UPDATE factory_runs SET lease_id = ?, runner_id = ?, lease_expires_at = ?
@@ -334,19 +353,26 @@ export class FactoryStore {
     const immediate = check();
     if (immediate !== null) return Promise.resolve(immediate);
     return new Promise<Result | null>((resolve) => {
+      let finished = false;
       const finish = (result: Result | null) => {
+        if (finished) return;
+        finished = true;
         clearTimeout(timer);
         this.listeners.delete(listener);
+        unsubscribe();
         signal?.removeEventListener('abort', onAbort);
         resolve(result);
       };
       const listener = () => {
+        if (finished) return;
         const result = check();
         if (result !== null) finish(result);
       };
       const onAbort = () => finish(null);
       const timer = setTimeout(() => finish(null), waitMs);
       this.listeners.add(listener);
+      // Deferred, so the check sees a fork's change after every subscriber has handled it.
+      const unsubscribe = this.bus.subscribe(() => queueMicrotask(listener));
       signal?.addEventListener('abort', onAbort);
     });
   }
@@ -381,7 +407,7 @@ export class FactoryStore {
     if (ended) {
       this.chats.addFactoryMessage(updated.forkId, endMessage(updated));
       // The fork's container, read-only during the run, gives way to a writable one.
-      this.restartFork(updated.forkId);
+      this.forks.restart(updated.forkId);
     }
     this.wake();
     return updated;

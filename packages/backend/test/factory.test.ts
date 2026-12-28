@@ -83,6 +83,45 @@ describe('starting a factory run', () => {
   });
 });
 
+describe('claiming a factory run', () => {
+  it('waits until the turn that started it ends and its container lets go', () => {
+    const { factory, runs, store, explorationId, mainForkId } = setup();
+    store.submit(explorationId, mainForkId, 'Use the factory');
+    const forkLease = runs.claim(mainForkId, 'runner-a')!;
+    const run = factory.start(mainForkId, 'Add a button');
+
+    const midTurn = factory.claim(run.id, 'runner-a');
+    runs.release(mainForkId, forkLease.leaseId);
+    const after = factory.claim(run.id, 'runner-a');
+
+    expect(midTurn).toBeNull();
+    expect(after).toMatchObject({ run: { id: run.id } });
+  });
+
+  it("goes ahead while the fork's container mounts the workspace read-only", async () => {
+    const { factory, runner, store, explorationId, mainForkId } = setup();
+    store.submit(explorationId, mainForkId, 'How is it going?');
+    const run = factory.start(mainForkId, 'Add a button');
+    const forkLease = (await runner('claim', { runnerId: 'runner-a' })).body.lease;
+
+    const beforeContext = factory.claim(run.id, 'runner-b');
+    await runner(`forks/${mainForkId}/context`, { leaseId: forkLease.leaseId, resume: false });
+    const afterContext = factory.claim(run.id, 'runner-b');
+
+    expect(beforeContext).toBeNull();
+    expect(afterContext).toMatchObject({ run: { id: run.id } });
+  });
+
+  it('refuses to start in a fork a terminal session answers', () => {
+    const { factory, runs, store, explorationId, mainForkId } = setup();
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    store.submit(explorationId, mainForkId, 'Use the factory');
+    runs.claimForShim(explorationId, 'shim-a');
+
+    expect(() => factory.start(mainForkId, 'Add a button')).toThrow(/terminal session/);
+  });
+});
+
 describe('the end of a factory run', () => {
   it('adds a message under the factory header to the fork once Done, and leaves no run active', () => {
     const context = setup();

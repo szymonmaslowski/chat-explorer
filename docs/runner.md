@@ -90,6 +90,8 @@ stateDiagram-v2
 ```
 
 - **Claims.** The runner claims runs with `factory/claim`, a long poll like `claim`, into the same `maxParallel` slots as forks, taking the slot of the fork idle longest when none is free. A run holds its slot while its phases run, one container at a time, and each phase container waits for memory like a coding fork. `factory/:id/heartbeat` extends the run's 60 s lease and brings the fork's `stop_factory`; `factory/:id/report` sends what a phase did; `factory/:id/session` records a phase's session; `factory/:id/release` gives back a run claimed with no room for it.
+- **Waiting for the fork.** A run is claimable only while nothing that can write holds its fork: the turn that called `start_factory` has ended and its container let go, or the fork's container got its context with `workspaceReadOnly` and mounts the workspace read-only. `start_factory` is refused in a fork a terminal session answers, since no mount can make that read-only.
+- **Done means what was reviewed.** The Done scan must match the scan the approving review saw, in every repository's head, remotes and cleanliness and in the files outside them. Anything that moved stops the run failed. A repository counts as clean only when every file of its head is in the working tree as committed, hashed without filters, whatever the index's flags say.
 - **Restarts.** A run's lease that runs out goes to the next runner, which runs the cut-off phase again, resuming its session. A runner that stops kills its phase and leaves the run as it is.
 - **The end.** Done and Stopped each add a message under `**From the factory:**` to the fork, which wakes it. The fork's own container, read-only during the run, gives way to a writable one at its next turn.
 

@@ -115,6 +115,8 @@ export class RunStore {
 
   // The forks' factory runs, which restart a fork's container when a run starts and ends.
   readonly factory: FactoryStore;
+  // Per fork, the lease whose container mounts the workspace read-only.
+  private readonly readOnlyLeases = new Map<string, string>();
 
   constructor(
     private readonly db: Database,
@@ -122,7 +124,20 @@ export class RunStore {
     private readonly chats: ChatStore,
     private readonly now: () => number = Date.now,
   ) {
-    this.factory = new FactoryStore(db, chats, (forkId) => this.requestRestart(forkId), now);
+    this.factory = new FactoryStore(
+      db,
+      chats,
+      bus,
+      {
+        restart: (forkId) => this.requestRestart(forkId),
+        writing: (forkId) => this.holdsWritableWorkspace(forkId),
+        heldByTerminal: (forkId) => {
+          const row = this.liveLease(forkId);
+          return row !== null && toForkRun(row).heldByTerminal;
+        },
+      },
+      now,
+    );
   }
 
   // In a chat with a live terminal session attached, the session answers the main fork and the
@@ -378,6 +393,26 @@ export class RunStore {
     this.restarts.add(row.lease_id);
     this.bus.publish(row.exploration_id, { type: 'fork-run.updated', run: toForkRun(row) });
     return true;
+  }
+
+  // The lease of a fork whose container got its workspace read-only, for a factory run.
+  markWorkspaceReadOnly(forkId: string, leaseId: string) {
+    this.requireLease(forkId, leaseId);
+    this.readOnlyLeases.set(forkId, leaseId);
+  }
+
+  private liveLease(forkId: string) {
+    const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
+    return row?.lease_id && (row.lease_expires_at ?? 0) > this.now() ? row : null;
+  }
+
+  // Whether something holding the fork now can write its workspace: a terminal session, or a
+  // container started read-write. One whose runner died stops counting when its lease runs out.
+  holdsWritableWorkspace(forkId: string) {
+    const row = this.liveLease(forkId);
+    if (!row) return false;
+    if (toForkRun(row).heldByTerminal) return true;
+    return this.readOnlyLeases.get(forkId) !== row.lease_id;
   }
 
   // Read once: the runner acts on it.
