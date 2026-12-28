@@ -123,9 +123,12 @@ watch(
 async function askForBrief() {
   asking.value = true;
   askError.value = null;
+  const answer = () => [props.brief?.updatedAt, props.tooLongBrief].join();
+  const before = answer();
   try {
     await api.askForBrief(props.fork.id);
-    asked.value = true;
+    // A quick ask may be answered before its request returns: then it is not still asked.
+    asked.value = answer() === before;
   } catch (error) {
     askError.value = error instanceof ApiError ? error.message : 'Could not ask the fork.';
   } finally {

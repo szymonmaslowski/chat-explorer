@@ -4,9 +4,10 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import type { Fork, MessageHead } from '@shared/types';
 import ForkBriefView from '../src/components/ForkBriefView.vue';
 
+const askForBrief = vi.fn(async (_forkId: string) => ({ ok: true }));
 vi.mock('../src/api', () => ({
   ApiError: class extends Error {},
-  api: { askForBrief: vi.fn(async () => ({ ok: true })) },
+  api: { askForBrief: (forkId: string) => askForBrief(forkId) },
 }));
 
 const fork = {
@@ -17,7 +18,8 @@ const fork = {
   briefInstructions: '',
 } as Fork;
 
-it('offers to ask again once a reply to the ask was too long, though no turn was seen', async () => {
+// A fork that has answered and has no Brief yet, so the view offers to ask for one.
+async function mountView() {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', component: {} }],
@@ -30,7 +32,11 @@ it('offers to ask again once a reply to the ask was too long, though no turn was
     working: false,
     tooLongBrief: null as string | null,
   };
-  const view = mount(ForkBriefView, { props, global: { plugins: [router] } });
+  return mount(ForkBriefView, { props, global: { plugins: [router] } });
+}
+
+it('offers to ask again once a reply to the ask was too long, though no turn was seen', async () => {
+  const view = await mountView();
   await view.get('button').trigger('click');
   await flushPromises();
   expect(view.text()).toContain('Asked the fork for a fresh Brief.');
@@ -40,4 +46,18 @@ it('offers to ask again once a reply to the ask was too long, though no turn was
   expect(view.text()).not.toContain('Asked the fork for a fresh Brief.');
   expect(view.get('.out-of-date button').text()).toBe('Write a Brief');
   expect(view.text()).toContain('Brief too long, not saved (3,100 of 3,000 characters)');
+});
+
+it("isn't left asked when the reply comes before the ask's request returns", async () => {
+  let respond = () => {};
+  askForBrief.mockImplementationOnce(
+    () => new Promise((resolve) => (respond = () => resolve({ ok: true }))),
+  );
+  const view = await mountView();
+  await view.get('button').trigger('click');
+  await view.setProps({ tooLongBrief: 'x'.repeat(3_100) });
+  respond();
+  await flushPromises();
+  expect(view.text()).not.toContain('Asked the fork for a fresh Brief.');
+  expect(view.get('.out-of-date button').text()).toBe('Write a Brief');
 });

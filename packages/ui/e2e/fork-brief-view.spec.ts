@@ -446,6 +446,7 @@ test('shows a reply to the Brief ask that was too long folded, and asks again sa
   await expect(brief).toContainText('No brief yet.');
   const askAndReply = async (...replies: string[]) => {
     await brief.getByRole('button', { name: 'Write a Brief' }).click();
+    await expect(brief).toContainText('Asked the fork for a fresh Brief.');
     const { briefAsk } = await runner.call(`${fork}/input`, { leaseId });
     await runner.call(`${fork}/turn/start`, { leaseId });
     for (const content of replies) {
