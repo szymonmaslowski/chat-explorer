@@ -1,6 +1,6 @@
 # How changes reach `main`
 
-Every change reaches `main` through a pull request. A fork writes the change and opens the PR. CI checks it, the owner approves it, and GitHub merges it. Nothing is pushed to `main` directly.
+Every change reaches `main` through a pull request. A fork writes the change and opens the PR. CI checks it, an independent review passes its exact head (§4b), the owner approves it if it touches a CODEOWNERS path, and GitHub merges it. Nothing is pushed to `main` directly.
 
 ## 1. Work on a branch
 
@@ -50,9 +50,9 @@ Open it with `gh pr create` against `main`. The description says:
 - **Runner restart:** whether the change needs one. A restart closes every running fork container.
 - **After deploy:** one concrete step to check that it works.
 
-Then turn on auto-merge with `gh pr merge --auto --merge`, so the PR merges once the owner approves it. Use merge commits: the repository allows no squash or rebase merges.
+Then turn on auto-merge with `gh pr merge --auto --merge`, so the PR merges as soon as its requirements are met (§4). Use merge commits: the repository allows no squash or rebase merges.
 
-**Always turn on auto-merge, with no exceptions,** even when you think the owner should check something first. Auto-merge never skips the owner's approval: the approval is the check. Without it, a PR the owner approved sits unmerged until someone notices. If the owner should check something before approving, say so in the PR description and in your report, and still turn auto-merge on.
+**Always turn on auto-merge, with no exceptions,** even when you think the owner should check something first. Auto-merge never skips a requirement. Without it, a PR that met them sits unmerged until someone notices. If the owner should check something before approving, say so in the PR description and in your report, and still turn auto-merge on.
 
 Then check that it took effect: `gh pr view <number> --json autoMergeRequest` shows a non-null `autoMergeRequest`. Say "auto-merge: on" in your report.
 
@@ -75,18 +75,18 @@ CI doesn't cover two things:
 
 - The owner reviews the PR, or asks a fork to review it. A review comment opens a thread. The author answers and resolves it.
 - Before approving, the owner waits for the report that the container checks passed on the PR's head. A PR that touches nothing the checks cover still gets the run: it's cheap.
-- The owner approves on GitHub. With auto-merge on, GitHub merges once CI passes and every thread is resolved.
+- On a PR that touches a CODEOWNERS path, the owner approves on GitHub. With auto-merge on, GitHub merges once CI and `agent-review` pass and every thread is resolved.
 - A fork never approves or merges, and never merges by hand.
 - **The reviewer also asks:** does the change put instructions for using the app into `AGENTS.md` or `docs/`? Those belong in the app's prompts (see `AGENTS.md`, "What belongs in this file and in docs/").
 
 The ruleset on `main` enforces this:
 
-- A pull request. The `checks` job passes, and review threads are resolved.
+- A pull request. The `checks` job passes, the `agent-review` check passes (§4b), and review threads are resolved.
 - Merge commits only, no force pushes, no deletion.
 - Every commit signed, with a signature GitHub verifies. Auto-merge waits for that like any other rule.
 - Only the repository admin can bypass it, and only for pull requests.
 
-**It asks for 1 approval from a code owner,** including approval of the most recent push, and a new push dismisses an earlier approval. A fork's PR, opened by the GitHub App, merges only once the owner approves it. A PR the owner opens themselves needs the owner's bypass, since GitHub doesn't let an author approve their own PR.
+**It asks for no approval, except from a code owner:** a PR that touches a CODEOWNERS path needs the owner's approval, and a new push dismisses an earlier one. Every PR needs `agent-review`, so a PR that didn't pass the review, a PR the owner opens themselves included, merges only with the owner's bypass.
 
 ## 4b. The factory route
 
@@ -94,18 +94,17 @@ A change can reach `main` without the owner's approval only when an independent 
 
 1. The work goes through the review before the pull request: a builder and an independent reviewer go back and forth until no finding is left open, nits included. Nothing that didn't pass that review gets the check.
 2. The reviewed head is what lands: the pull request is opened from it, with nothing committed after the review.
-3. Only then is `agent-review` posted, on that head. Any later push needs a new review, or the owner's approval.
+3. Only then is `agent-review` posted, on that head. Any later push needs a new review, or the owner's bypass.
 
 In Chat Explorer this is the factory: [runner.md](runner.md#factory-runs) has how it runs, and [the review gate](runner.md#the-review-gate) how the check is posted.
 
-**Not yet in the ruleset.** `agent-review` lets a pull request merge without the owner's approval only once the ruleset requires it, pinned to the review App. Until the review App exists, `main.json` stays as it is, and every pull request still needs the owner's approval. The change, in a later pull request once the App's `integration_id` is known:
+**In the ruleset.** `main.json` requires `agent-review`, pinned to the review App (`integration_id` 6438602), with:
 
 - `required_approving_review_count`: 0;
-- `require_code_owner_review`: stays true, so a pull request touching a CODEOWNERS path still needs the owner;
-- `require_last_push_approval`: false;
-- add `{ "context": "agent-review", "integration_id": <the review App's id> }` to `required_status_checks`.
+- `require_code_owner_review`: true, so a pull request touching a CODEOWNERS path still needs the owner;
+- `require_last_push_approval`: false, since the check is bound to one head and a new push dismisses an approval anyway.
 
-The pin is what makes the check mean anything: unpinned, any App with Checks write, CI included, could post it. Lower the approvals only in the same change that adds the pinned check.
+The pin is what makes the check mean anything: unpinned, any App with Checks write, CI included, could post it. Never lower the approvals without the pinned check.
 
 ## 4a. Repository settings as code
 
