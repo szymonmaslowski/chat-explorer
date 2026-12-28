@@ -307,6 +307,18 @@ describe('the egress proxy', () => {
       );
   });
 
+  it("keeps a factory phase's pass away from the tools host", async () => {
+    writeFileSync(
+      join(policiesPath, 'phase-fork_p.json'),
+      JSON.stringify({ token: 'phase-token', hosts: [], tools: false }),
+    );
+    const auth = { 'proxy-authorization': signIn('phase-fork_p', 'phase-token') };
+
+    const refused = await plain(`http://localhost:${targetPort}/api/tools/mcp`, auth);
+
+    expect(refused.status).toBe(403);
+  });
+
   it("sends the tools host its own Host, and drops the container's cookies", async () => {
     allow('fork_h', []);
     const echoed = await plain(`http://localhost:${targetPort}/api/tools/echo`, {

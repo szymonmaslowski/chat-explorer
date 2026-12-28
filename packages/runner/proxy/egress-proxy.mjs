@@ -203,6 +203,8 @@ export function startEgressProxy(options) {
           .filter((host) => !blocked.has(host) && host !== tools),
       ),
       onPrivateNetwork: new Set(list('privateHosts')),
+      // A factory phase holds no tools token, and its pass doesn't reach the tools host at all.
+      reachesTools: policy.tools !== false,
       hidden: new Set(list('hiddenHosts')),
     };
   }
@@ -267,6 +269,13 @@ export function startEgressProxy(options) {
       refuse(
         `denied plain HTTP to ${shown}: only HTTPS goes out`,
         'Plain HTTP is refused by the sandbox. Use HTTPS.',
+      );
+      return;
+    }
+    if (!fork.reachesTools) {
+      refuse(
+        `denied the daemon's job tools: this container has none`,
+        "Blocked by the sandbox: this container doesn't reach the daemon.",
       );
       return;
     }

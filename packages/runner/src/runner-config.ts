@@ -1,8 +1,10 @@
+import { createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import {
   AccessConfigError,
   checkOwnedFile,
+  expandHome,
   readAccessConfig,
   type AccessConfig,
 } from './access-config.js';
@@ -16,6 +18,15 @@ export interface ContainerLimits {
   processes: number;
   // Left out, the container may use every CPU Docker has, shared with the others when they're busy.
   cpus?: number;
+}
+
+// The git host App that posts the review gate's check. Host-only: it isn't a credential a fork can
+// pick, and the runner never mounts its key into a container.
+export interface ReviewAppConfig {
+  appId: string;
+  installationId: string;
+  // Its private key, readable by its owner only.
+  file: string;
 }
 
 // The runner's own limits, set on this machine. The backend can ask for less, never for more.
@@ -32,6 +43,8 @@ export interface RunnerConfig {
   // How many forks a fork's Claude may start in an hour without the user's approval, under its
   // Autonomous setting. Beyond it, each request waits for approval on a card.
   autonomousForksPerHour: number;
+  // Null without one: post_review_gate then refuses.
+  reviewApp: ReviewAppConfig | null;
 }
 
 export const defaultAutonomousForksPerHour = 5;
@@ -50,6 +63,7 @@ export class RunnerConfigError extends Error {}
 
 interface RunnerConfigFile {
   localBackend?: unknown;
+  reviewApp?: unknown;
   autonomousForksPerHour?: unknown;
   coding?: {
     allowedHosts?: unknown;
@@ -75,6 +89,7 @@ export function readRunnerConfig(runnerPath: string): RunnerConfig {
       coding: { enabled: false, ...defaultCodingLimits, allowedHosts: null, credentials: [] },
       localBackend: true,
       autonomousForksPerHour: defaultAutonomousForksPerHour,
+      reviewApp: null,
     };
   }
   try {
@@ -149,5 +164,35 @@ export function readRunnerConfig(runnerPath: string): RunnerConfig {
     },
     localBackend,
     autonomousForksPerHour,
+    reviewApp: readReviewApp(parsed.reviewApp, path),
   };
+}
+
+function readReviewApp(raw: unknown, path: string): ReviewAppConfig | null {
+  if (raw === undefined) return null;
+  const entry = (raw ?? {}) as Record<string, unknown>;
+  const where = `reviewApp in ${path}`;
+  const id = (field: 'appId' | 'installationId') => {
+    const value = entry[field];
+    if (!/^\d{1,20}$/.test(String(value ?? ''))) {
+      throw new RunnerConfigError(`${where}: "${field}" must be the number GitHub shows.`);
+    }
+    return String(value);
+  };
+  const appId = id('appId');
+  const installationId = id('installationId');
+  if (typeof entry.file !== 'string' || !isAbsolute(expandHome(entry.file))) {
+    throw new RunnerConfigError(`${where}: "file" must be a full path, or start with ~/.`);
+  }
+  const file = expandHome(entry.file);
+  try {
+    checkOwnedFile(file, where, { secret: true });
+    createPrivateKey(readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (error instanceof AccessConfigError) throw new RunnerConfigError(error.message);
+    throw new RunnerConfigError(
+      `${where}: ${file} is not a private key. Use the .pem file GitHub made for the App.`,
+    );
+  }
+  return { appId, installationId, file };
 }

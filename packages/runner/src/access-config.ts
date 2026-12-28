@@ -61,7 +61,7 @@ export const knownHostsName = (hostPort: string) => {
 export const matchesRule = (rule: HostRule, hostPort: string) =>
   matchesHostPattern(rule.pattern, hostPort);
 
-const expandHome = (path: string) =>
+export const expandHome = (path: string) =>
   path.startsWith('~/') ? join(homedir(), path.slice(2)) : path;
 
 // A file only its owner may change, as the ceilings and secrets must be.

@@ -220,6 +220,7 @@ export class FactoryStore {
       leaseId,
       run: toFactoryRun(row),
       sessions: this.sessions(row.fork_id),
+      credentials: this.chats.fork(row.fork_id).network.credentials,
       stopRequested: row.stop_requested !== null,
     };
   }
@@ -232,6 +233,16 @@ export class FactoryStore {
       runId,
     );
     return { stop: row.stop_requested };
+  }
+
+  // A runner that claimed a run it has no room for gives it back for the next claim.
+  release(runId: string, leaseId: string) {
+    this.requireLease(runId, leaseId);
+    this.db.run(
+      'UPDATE factory_runs SET lease_id = NULL, runner_id = NULL, lease_expires_at = NULL WHERE id = ?',
+      runId,
+    );
+    this.wake();
   }
 
   recordSession(runId: string, leaseId: string, role: FactoryPhaseRole, sessionId: string) {

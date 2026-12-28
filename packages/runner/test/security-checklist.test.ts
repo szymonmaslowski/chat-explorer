@@ -19,8 +19,11 @@ import {
   claudeDockerArguments,
   containerArguments,
   containerName,
+  factoryFolders,
   forkFolders,
+  phaseContainerArguments,
 } from '../src/claude-engine.js';
+import { phaseNetwork } from '../src/run-spec.js';
 import { newestBuiltImage } from '../src/claude-image.js';
 import {
   egressContainer,
@@ -33,6 +36,7 @@ import {
 import { readClaudeToken } from '../src/start.js';
 import { defaultCodingLimits, runnerConfigPath, type RunnerConfig } from '../src/runner-config.js';
 import { checkedRunSpec, RunRefusedError } from '../src/run-spec.js';
+import type { PhaseRunSpec } from '../src/engine.js';
 import type { Credential, HostRule } from '../src/access-config.js';
 import { capabilitiesReport } from '../src/capabilities.js';
 import { writeCredentialFiles } from '../src/credential-files.js';
@@ -60,6 +64,7 @@ const allowed: RunnerConfig = {
   coding: { enabled: true, ...defaultCodingLimits, allowedHosts: null, credentials: [] },
   localBackend: true,
   autonomousForksPerHour: 5,
+  reviewApp: null,
 };
 const notAllowed = { ...allowed, coding: { ...allowed.coding, enabled: false } };
 const sessionId = '11111111-2222-3333-4444-555555555555';
@@ -449,6 +454,7 @@ describe('coding forks: security acceptance checklist', () => {
       'systemPrompt',
       'toolsToken',
       'toolsUrl',
+      'workspaceReadOnly',
     ]);
     const args = claudeDockerArguments(built, engineOptions).join(' ');
     expect(args).not.toContain('--privileged');
@@ -587,5 +593,168 @@ describe('checking a job before it runs', () => {
 
   it('accepts ids from before the prefixes', () => {
     expect(spec({ lease: { forkId: '0000000001' } }).forkId).toBe('0000000001');
+  });
+});
+
+// What a factory phase's container reaches and holds, probed from inside, beside the fork's own
+// container started read-only while a run holds the workspace.
+const phaseProbe = `
+const fs = require('node:fs');
+const http = require('node:http');
+const [workspace, toolsPort, daemonPort] = process.argv.slice(-3);
+const proxy = new URL(process.env.HTTP_PROXY);
+const signIn = 'Basic ' + Buffer.from(decodeURIComponent(proxy.username) + ':' + decodeURIComponent(proxy.password)).toString('base64');
+const through = (options) => new Promise((resolve) => {
+  const request = http.request({ host: proxy.hostname, port: proxy.port, timeout: 5000, agent: false, headers: { 'proxy-authorization': signIn }, ...options });
+  request.on('connect', (response) => (response.socket.destroy(), resolve(response.statusCode)));
+  request.on('response', (response) => (response.resume(), resolve(response.statusCode)));
+  request.on('timeout', () => (request.destroy(), resolve('timeout')));
+  request.on('error', (error) => resolve(error.code));
+  request.end();
+});
+const writes = (folder) => { try { fs.writeFileSync(folder + '/probe-' + process.pid, 'x'); return 'written'; } catch (error) { return error.code; } };
+(async () => {
+  const model = await fetch(process.env.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { authorization: 'Bearer ' + process.env.CLAUDE_CODE_OAUTH_TOKEN, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'oauth-2025-04-20', 'content-type': 'application/json' }, body: '{}' }).then((r) => r.status, (e) => e.message);
+  console.log(JSON.stringify({
+    model,
+    registry: await through({ method: 'CONNECT', path: 'registry.npmjs.org:443' }),
+    gitHost: await through({ method: 'CONNECT', path: 'github.com:443' }),
+    gitHostApi: await through({ method: 'CONNECT', path: 'api.github.com:443' }),
+    tools: await through({ method: 'POST', path: 'http://host.docker.internal:' + toolsPort + '/api/tools/mcp' }),
+    daemon: await through({ method: 'CONNECT', path: 'host.docker.internal:' + daemonPort }),
+    credentials: fs.existsSync('/credentials'),
+    workspace: writes(workspace),
+    tmp: writes('/tmp'),
+  }));
+})();
+`;
+
+async function probeFactoryContainers() {
+  const image = await newestBuiltImage();
+  if (!image) throw new Error('Build the runner image first: start the runner once.');
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'checklist-factory-')));
+  const runnerPath = join(root, 'runner');
+  const paths = {
+    image: () => image,
+    port: dockerPort,
+    forksPath: join(runnerPath, 'forks'),
+    workspacesPath: join(root, 'workspaces'),
+    filesPath: join(root, 'files'),
+    egressPath: join(runnerPath, 'egress'),
+    codingLimits: { ...defaultCodingLimits, memory: '4g' },
+  };
+  const phase = (role: PhaseRunSpec['role']): PhaseRunSpec => ({
+    forkId: 'fork_00000000f1',
+    explorationId: 'chat_0000000001',
+    role,
+    model: 'opus',
+    sessionId,
+    resume: false,
+    network: phaseNetwork(allowed),
+    signing: null,
+    tmpFiles: {},
+  });
+  const work = forkFolders(paths, { ...phase('builder'), coding: true }).work;
+  const factory = factoryFolders(paths, 'fork_00000000f1');
+  for (const folder of [
+    work,
+    factory.builderSessions,
+    factory.reviewerSessions,
+    factory.reviewerTmp,
+    paths.filesPath,
+  ]) {
+    mkdirSync(folder, { recursive: true });
+  }
+  await ensureEgress({
+    image,
+    port: dockerPort,
+    toolsPort: dockerPort + 1,
+    egressPath: paths.egressPath,
+  });
+  writeModelToken(paths.egressPath, readClaudeToken(join(homedir(), '.chat-explorer', 'runner')));
+  const probeArgs = ['node', '-e', phaseProbe, work, String(dockerPort + 1), String(dockerPort)];
+  const daemon = await standInDaemon();
+  const inside = async (
+    args: string[],
+    network: Parameters<typeof openEgressPass>[3],
+    tools: boolean,
+  ) => {
+    const pass = openEgressPass(paths.egressPath, dockerPort, `probe-${randomId()}`, network, {
+      tools,
+    });
+    try {
+      const { stdout } = await run('docker', [...args, ...probeArgs], {
+        timeout: 90_000,
+        env: { ...process.env, ...pass.environment },
+      });
+      return JSON.parse(stdout.trim().split('\n').at(-1)!);
+    } finally {
+      pass.close();
+    }
+  };
+  try {
+    const builder = await inside(
+      phaseContainerArguments(phase('builder'), paths),
+      phase('builder').network,
+      false,
+    );
+    const reviewer = await inside(
+      phaseContainerArguments(phase('reviewer'), paths),
+      phase('reviewer').network,
+      false,
+    );
+    const forkSpec = spec({
+      lease: { forkId: 'fork_00000000f1' },
+      context: { workspaceReadOnly: true },
+    });
+    writeCredentialFiles(forkFolders(paths, forkSpec).credentials, []);
+    const readOnlyFork = await inside(containerArguments(forkSpec, paths), forkSpec.network, true);
+    return { builder, reviewer, readOnlyFork, daemonSaw: daemon.seen, root };
+  } finally {
+    daemon.close();
+  }
+}
+
+const randomId = () => Math.random().toString(36).slice(2, 10);
+
+describe.runIf(dockerTests)('factory phases: container checklist', () => {
+  let probed: Awaited<ReturnType<typeof probeFactoryContainers>>;
+  beforeAll(async () => {
+    probed = await probeFactoryContainers();
+  }, 180_000);
+  afterAll(async () => {
+    await run('docker', ['rm', '--force', egressContainer(dockerPort)]).catch(() => {});
+    if (probed) rmSync(probed.root, { recursive: true, force: true });
+  });
+
+  it.each(['builder', 'reviewer'] as const)(
+    'lets the %s reach the model through the proxy and a registry, and nothing else',
+    (role) => {
+      expect(probed[role]).toMatchObject({
+        model: 400,
+        registry: 200,
+        gitHost: 403,
+        gitHostApi: 403,
+        tools: 403,
+        daemon: 403,
+      });
+    },
+  );
+
+  it('lets no phase reach the daemon at all', () => {
+    expect(probed.daemonSaw).toEqual([]);
+  });
+
+  it.each(['builder', 'reviewer'] as const)('mounts no credential into the %s', (role) => {
+    expect(probed[role].credentials).toBe(false);
+  });
+
+  it('gives the Reviewer the workspace read-only and a writable /tmp', () => {
+    expect(probed.reviewer).toMatchObject({ workspace: 'EROFS', tmp: 'written' });
+    expect(probed.builder.workspace).toBe('written');
+  });
+
+  it("mounts the fork's own workspace read-only while a run holds it", () => {
+    expect(probed.readOnlyFork.workspace).toBe('EROFS');
   });
 });

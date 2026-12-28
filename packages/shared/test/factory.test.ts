@@ -50,7 +50,7 @@ const building: FactoryStep = {
   state: 'building',
   round: 0,
   stopReason: null,
-  progress: emptyFactoryProgress,
+  progress: { ...emptyFactoryProgress, startScan: scan('start') },
 };
 
 const reviewingWithFinding = () =>
@@ -66,7 +66,7 @@ describe('a factory run', () => {
     expect(step).toMatchObject({
       state: 'reviewing',
       round: 1,
-      progress: { startScan: scan('head-0'), builtScan: scan('head-0'), approved: false },
+      progress: { startScan: scan('start'), builtScan: scan('head-0'), approved: false },
     });
   });
 
@@ -170,6 +170,20 @@ describe('a factory run', () => {
     ['anything once done', { ...building, state: 'done' as const }, review({})],
   ])('refuses %s', (_case, step, event) => {
     expect(() => nextFactoryStep(step, event)).toThrow(FactoryTransitionError);
+  });
+});
+
+describe('the start scan of a factory run', () => {
+  it('is taken once, before the Builder reports', () => {
+    const fresh = { ...building, progress: emptyFactoryProgress };
+
+    const scanned = nextFactoryStep(fresh, { type: 'start-scanned', scan: scan('start') });
+
+    expect(() => nextFactoryStep(fresh, built())).toThrow(FactoryTransitionError);
+    expect(scanned).toMatchObject({ state: 'building', progress: { startScan: scan('start') } });
+    expect(() => nextFactoryStep(scanned, { type: 'start-scanned', scan: scan('again') })).toThrow(
+      FactoryTransitionError,
+    );
   });
 });
 

@@ -12,6 +12,13 @@ import type { DiskGuard } from './disk-guard.js';
 import type { MemoryGate } from './memory-gate.js';
 import type { RunnerConfig } from './runner-config.js';
 import { checkedAccess, checkedRunSpec, RunRefusedError } from './run-spec.js';
+import type { FactoryLease, FactoryRun } from '@chat-explorer/shared/factory.js';
+import {
+  defaultFactoryTimings,
+  FactoryWorker,
+  type FactoryTimings,
+} from './factory/factory-worker.js';
+import type { ReviewGate } from './factory/review-gate.js';
 
 export interface RunnerTimings {
   heartbeatMs: number;
@@ -44,6 +51,10 @@ export interface RunnerOptions {
   onError?: (error: unknown) => void;
   // The backend refused this runner because another one works for it now.
   onReplaced?: (reason: string) => void;
+  // Factory runs, for an engine that runs phases: where a run's phases see the workspace.
+  factory?: { workspaceOf: (run: FactoryRun) => string; timings?: Partial<FactoryTimings> };
+  // Answers post_review_gate; none without the review credential in the runner's config.
+  reviewGate?: ReviewGate;
 }
 
 const defaultTimings: RunnerTimings = {
@@ -88,12 +99,18 @@ const shortTopic = (topic: string) => {
 // takes the slot of the fork idle longest, so idle containers never keep work waiting.
 export class Runner {
   private readonly workers = new Map<string, { worker: ForkWorker; done: Promise<void> }>();
+  // Factory runs take slots like forks: each runs one phase container at a time.
+  private readonly factoryWorkers = new Map<
+    string,
+    { worker: FactoryWorker; done: Promise<void> }
+  >();
   private readonly abort = new AbortController();
   private readonly timings: RunnerTimings;
-  // Wakes the claim loop when a slot frees or a fork goes idle.
-  private wakeClaimLoop: (() => void) | null = null;
+  // Wake the claim loops when a slot frees or a fork goes idle.
+  private wakers: (() => void)[] = [];
   private stopped = false;
   private claiming: Promise<void> = Promise.resolve();
+  private claimingFactory: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: RunnerOptions) {
     this.timings = { ...defaultTimings, ...options.timings };
@@ -102,15 +119,25 @@ export class Runner {
   start() {
     this.claiming = this.claimLoop();
     void this.noteTopicLoop();
+    if (this.options.factory && this.options.engine.startPhase) {
+      this.claimingFactory = this.factoryLoop();
+    }
+    if (this.options.reviewGate) void this.gateLoop(this.options.reviewGate);
   }
 
   async stop() {
     this.stopped = true;
     this.abort.abort();
     this.wake();
-    await Promise.all([...this.workers.values()].map(({ worker }) => worker.close()));
+    // A factory run in progress is left as it is: the next runner resumes its phase.
+    for (const { worker } of this.factoryWorkers.values()) worker.close();
+    await Promise.all([
+      ...[...this.workers.values()].map(({ worker }) => worker.close()),
+      ...[...this.factoryWorkers.values()].map(({ done }) => done),
+    ]);
     // A fork claimed while an idle one closed for it is given back before the process exits.
     await this.claiming;
+    await this.claimingFactory;
   }
 
   // For a stop that took too long: every engine ends at once, without waiting for reports.
@@ -118,6 +145,88 @@ export class Runner {
     this.stopped = true;
     this.abort.abort();
     for (const { worker } of this.workers.values()) worker.kill();
+    for (const { worker } of this.factoryWorkers.values()) worker.close();
+  }
+
+  private get busySlots() {
+    return this.workers.size + this.factoryWorkers.size;
+  }
+
+  private waitForWake() {
+    return new Promise<void>((resolve) => this.wakers.push(resolve));
+  }
+
+  // Claims factory runs while a slot is free, taking the slot of the fork idle longest when none
+  // is, as forks do.
+  private async factoryLoop() {
+    const { client, maxParallel } = this.options;
+    while (!this.stopped) {
+      if (this.busySlots >= maxParallel && !this.longestIdle()) {
+        await this.waitForWake();
+        continue;
+      }
+      try {
+        const lease = await client.claimFactoryRun(this.timings.claimWaitMs, this.abort.signal);
+        if (!lease || this.stopped) continue;
+        const room = this.busySlots < maxParallel || (await this.freeIdleSlot());
+        if (!room || this.stopped) {
+          await client
+            .releaseFactoryRun(lease.run.id, lease.leaseId)
+            .catch((error: unknown) => this.options.onError?.(error));
+          continue;
+        }
+        this.startFactoryWorker(lease);
+      } catch (error) {
+        if (this.stopped) return;
+        if (error instanceof RunnerReplacedError) return this.options.onReplaced?.(error.message);
+        this.options.onError?.(error);
+        await sleep(this.timings.retryMs);
+      }
+    }
+  }
+
+  private startFactoryWorker(lease: FactoryLease) {
+    const factory = this.options.factory!;
+    const worker = new FactoryWorker(lease, {
+      client: this.options.client,
+      engine: this.options.engine,
+      config: this.options.config,
+      workspaceOf: factory.workspaceOf,
+      memoryGate: this.options.memoryGate,
+      timings: {
+        ...defaultFactoryTimings,
+        heartbeatMs: this.timings.heartbeatMs,
+        ...factory.timings,
+      },
+      onError: this.options.onError,
+      onReplaced: this.options.onReplaced,
+    });
+    const done = worker.drive().finally(() => {
+      this.factoryWorkers.delete(lease.run.id);
+      this.wake();
+    });
+    this.factoryWorkers.set(lease.run.id, { worker, done });
+  }
+
+  // Answers the forks' post_review_gate, one at a time, on this machine.
+  private async gateLoop(gate: ReviewGate) {
+    const { client } = this.options;
+    while (!this.stopped) {
+      try {
+        const request = await client.claimGate(this.timings.claimWaitMs, this.abort.signal);
+        if (!request || this.stopped) continue;
+        const verdict = await gate.check(request).catch((error: unknown) => ({
+          posted: false as const,
+          reason: error instanceof Error ? error.message : String(error),
+        }));
+        await client.gateVerdict(request.id, verdict);
+      } catch (error) {
+        if (this.stopped) return;
+        if (error instanceof RunnerReplacedError) return this.options.onReplaced?.(error.message);
+        this.options.onError?.(error);
+        await sleep(this.timings.retryMs);
+      }
+    }
   }
 
   get activeForks() {
@@ -127,14 +236,14 @@ export class Runner {
   private async claimLoop() {
     const { client, maxParallel } = this.options;
     while (!this.stopped) {
-      if (this.workers.size >= maxParallel && !this.longestIdle()) {
-        await new Promise<void>((resolve) => (this.wakeClaimLoop = resolve));
+      if (this.busySlots >= maxParallel && !this.longestIdle()) {
+        await this.waitForWake();
         continue;
       }
       try {
         const lease = await client.claim(this.timings.claimWaitMs, this.abort.signal);
         if (!lease || this.stopped) continue;
-        const room = this.workers.size < maxParallel || (await this.freeIdleSlot());
+        const room = this.busySlots < maxParallel || (await this.freeIdleSlot());
         // Without room, the idle fork got a message meanwhile; and a runner that stopped while an
         // idle fork closed starts nothing more. Either way the claimed fork goes back unanswered.
         if (!room || this.stopped) {
@@ -181,8 +290,9 @@ export class Runner {
   }
 
   private wake() {
-    this.wakeClaimLoop?.();
-    this.wakeClaimLoop = null;
+    const wakers = this.wakers;
+    this.wakers = [];
+    for (const wakeOne of wakers) wakeOne();
   }
 
   private longestIdle() {

@@ -1,4 +1,6 @@
+import type { FactoryPhaseRole } from '@chat-explorer/shared/factory.js';
 import type { ClaudeModel, CompletionModel } from '@chat-explorer/shared/models.js';
+import type { ScanResult } from '../scan/workspace-scan.mjs';
 import type { Credential } from './access-config.js';
 
 // What any engine reports while it works, in the runner's own terms, whatever its wire format.
@@ -45,6 +47,31 @@ export interface EngineRunSpec {
   toolsToken: string;
 }
 
+// A factory phase: a bare agent on a coding fork's workspace, with no job tools, no token for them
+// and no credentials, save the fork's signing key for the Builder.
+export interface PhaseRunSpec {
+  forkId: string;
+  explorationId: string;
+  role: FactoryPhaseRole;
+  model: ClaudeModel;
+  sessionId: string;
+  resume: boolean;
+  network: HostPolicy;
+  // The fork's signing key, for the Builder's commits; never given to the Reviewer.
+  signing: Credential | null;
+  // Files written into the Reviewer's /tmp before it starts, by path under /tmp.
+  tmpFiles: Record<string, string>;
+}
+
+// A scan of a coding fork's workspace for its factory run. `previous`: the repositories the run's
+// last scan recorded, null for its first.
+export interface ScanRequest {
+  forkId: string;
+  explorationId: string;
+  previous: { path: string; head: string | null; base: string | null }[] | null;
+  startSnapshot: string | null;
+}
+
 // One live engine process for one fork. Messages can be sent while it works; it reads them at its
 // next step.
 export interface EngineRun {
@@ -65,4 +92,8 @@ export interface Engine {
   // started, and, given the run about to start, gets what its credentials need. Awaited before each
   // start and completion.
   ready?(spec?: EngineRunSpec): Promise<void>;
+  // A factory phase, answered like a turn: the runner sends its message and reads its reply.
+  startPhase?(spec: PhaseRunSpec): EngineRun;
+  // What changed in a fork's workspace, read where nothing the workspace holds can reach the host.
+  scanWorkspace?(request: ScanRequest): Promise<ScanResult>;
 }

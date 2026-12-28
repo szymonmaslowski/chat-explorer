@@ -46,6 +46,7 @@ function doneRun(context: ReturnType<typeof setup>, doneScan = scan()) {
   const { factory, mainForkId } = context;
   const run = factory.start(mainForkId, 'Add a button');
   const lease = factory.claim(run.id, 'runner-a')!;
+  factory.report(run.id, lease.leaseId, { type: 'start-scanned', scan: scan() });
   factory.report(run.id, lease.leaseId, builtEvent);
   factory.report(run.id, lease.leaseId, approvingReview);
   return factory.report(run.id, lease.leaseId, { type: 'done-scanned', scan: doneScan });
@@ -98,6 +99,7 @@ describe('the end of a factory run', () => {
     const { factory, mainForkId, lastMessage } = setup();
     const run = factory.start(mainForkId, 'Add a button');
     const { leaseId } = factory.claim(run.id, 'runner-a')!;
+    factory.report(run.id, leaseId, { type: 'start-scanned', scan: scan() });
     const finding = {
       id: 'f1',
       path: 'app/a.ts',
@@ -160,6 +162,7 @@ describe('a runner restart during a factory run', () => {
     const { factory, mainForkId, clock } = setup();
     const run = factory.start(mainForkId, 'Add a button');
     const first = factory.claim(run.id, 'runner-a')!;
+    factory.report(run.id, first.leaseId, { type: 'start-scanned', scan: scan() });
     factory.report(run.id, first.leaseId, builtEvent);
 
     const whileHeld = factory.claim(run.id, 'runner-b');

@@ -77,17 +77,21 @@ export interface EgressPass {
   close(): void;
 }
 
+// `tools: false` keeps the pass away from the daemon's tools host, for a container with no job.
 export function openEgressPass(
   egressPath: string,
   port: number,
   id: string,
   network: HostPolicy,
+  options: { tools?: boolean } = {},
 ): EgressPass {
   const { policies } = egressFolders(egressPath);
   mkdirSync(policies, { recursive: true });
   const token = randomBytes(24).toString('hex');
   const file = join(policies, `${id}.json`);
-  const allow = (allowed: HostPolicy) => writeWhole(file, JSON.stringify({ token, ...allowed }));
+  const tools = options.tools ?? true;
+  const allow = (allowed: HostPolicy) =>
+    writeWhole(file, JSON.stringify({ token, ...allowed, ...(tools ? {} : { tools: false }) }));
   allow(network);
   const url = `http://${id}:${token}@${proxyAddress(port)}`;
   // The model is reached on the proxy's own port, directly, not through the forward proxy, and so

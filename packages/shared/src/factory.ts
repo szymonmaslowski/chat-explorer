@@ -135,6 +135,8 @@ export interface FactoryLease {
   leaseId: string;
   run: FactoryRun;
   sessions: Partial<Record<FactoryPhaseRole, string>>;
+  // The credentials the fork picked, by name: the runner gives the Builder its signing key.
+  credentials: string[];
   // The fork asked to stop it while no runner held it.
   stopRequested: boolean;
 }
@@ -179,6 +181,7 @@ export const reviewApproves = (report: ReviewerReport, before: OpenFinding[]) =>
   report.verdict === 'approved' && openAfterReview(before, report).length === 0;
 
 export type FactoryEvent =
+  | { type: 'start-scanned'; scan: WorkspaceScan }
   | { type: 'built'; report: BuilderReport; scan: WorkspaceScan }
   | { type: 'reviewed'; report: ReviewerReport }
   | { type: 'done-scanned'; scan: WorkspaceScan }
@@ -203,9 +206,18 @@ export function nextFactoryStep(run: FactoryStep, event: FactoryEvent): FactoryS
       progress: { ...progress, stopDetail: event.detail ?? null },
     };
   }
+  if (event.type === 'start-scanned') {
+    if (state !== 'building' || progress.startScan !== null) {
+      throw new FactoryTransitionError('Only a run about to build takes its start scan.');
+    }
+    return { state, round, stopReason: null, progress: { ...progress, startScan: event.scan } };
+  }
   if (event.type === 'built') {
     if (phaseOf(state) !== 'builder') {
       throw new FactoryTransitionError(`The Builder reported while the run is ${state}.`);
+    }
+    if (progress.startScan === null) {
+      throw new FactoryTransitionError('The Builder reported before the start scan.');
     }
     const answers = new Map(event.report.answers.map((answer) => [answer.findingId, answer]));
     return {
@@ -214,7 +226,6 @@ export function nextFactoryStep(run: FactoryStep, event: FactoryEvent): FactoryS
       stopReason: null,
       progress: {
         ...progress,
-        startScan: progress.startScan ?? event.scan,
         builtScan: event.scan,
         builderReport: event.report,
         approved: false,

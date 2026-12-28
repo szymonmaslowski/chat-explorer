@@ -60,6 +60,7 @@ const reviewerReport = z.object({
   findings: z.array(finding).max(200),
 });
 const factoryEvent = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('start-scanned'), scan: workspaceScan }),
   z.object({ type: z.literal('built'), report: builderReport, scan: workspaceScan }),
   z.object({ type: z.literal('reviewed'), report: reviewerReport }),
   z.object({ type: z.literal('done-scanned'), scan: workspaceScan }),
@@ -109,6 +110,12 @@ export function registerFactoryRoutes(app: Hono, factory: FactoryStore) {
   app.post('/api/runner/factory/:runId/heartbeat', async (context) => {
     const { leaseId } = leaseBody.parse(await context.req.json());
     return context.json(factory.heartbeat(context.req.param('runId'), leaseId));
+  });
+
+  app.post('/api/runner/factory/:runId/release', async (context) => {
+    const { leaseId } = leaseBody.parse(await context.req.json());
+    factory.release(context.req.param('runId'), leaseId);
+    return context.json({ ok: true });
   });
 
   app.post('/api/runner/factory/:runId/session', async (context) => {
