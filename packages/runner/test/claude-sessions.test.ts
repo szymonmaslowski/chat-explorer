@@ -1,6 +1,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   symlinkSync,
@@ -47,13 +48,14 @@ describe("a fork's session files", () => {
     expect(sessionFile(projectsPath, sessionId)).toBeNull();
   });
 
-  it("reads the newest conversation entry, skipping bookkeeping, a subagent's entries and a line still being written", () => {
+  it("reads the newest answer entry, skipping bookkeeping, a subagent's entries and a line still being written", () => {
     const path = writeSession(
       projects(),
       '-work',
       line({ type: 'user', uuid: 'question' }) +
         line({ type: 'assistant', uuid: 'answer' }) +
         line({ type: 'assistant', uuid: 'subagent', isSidechain: true }) +
+        line({ type: 'system', uuid: 'turn-duration' }) +
         line({ type: 'last-prompt', lastPrompt: 'hi' }) +
         line({ type: 'api-request', id: 'request', uuid: 'not-an-entry' }) +
         '{"type":"assistant","uu',
@@ -61,8 +63,31 @@ describe("a fork's session files", () => {
     expect(lastEntryId(path)).toBe('answer');
   });
 
+  it('ends the turn before a message sent meanwhile, which the engine wrote already', () => {
+    const path = writeSession(
+      projects(),
+      '-work',
+      line({ type: 'user', uuid: 'question' }) +
+        line({ type: 'assistant', uuid: 'answer' }) +
+        line({ type: 'user', uuid: 'sent-meanwhile' }) +
+        line({ type: 'attachment', uuid: 'its-context' }),
+    );
+    expect(lastEntryId(path)).toBe('answer');
+  });
+
+  it('finds the answer before a tail longer than it reads at first', () => {
+    const bookkeeping = line({ type: 'progress', data: 'x'.repeat(1000) }).repeat(600);
+    const path = writeSession(
+      projects(),
+      '-work',
+      line({ type: 'assistant', uuid: 'answer' }) + bookkeeping,
+    );
+    expect(lastEntryId(path)).toBe('answer');
+  });
+
   it('has no entry to read in a session without one', () => {
-    expect(lastEntryId(writeSession(projects(), '-work', line({ type: 'mode' })))).toBeNull();
+    const path = writeSession(projects(), '-work', line({ type: 'user', uuid: 'question' }));
+    expect(lastEntryId(path)).toBeNull();
   });
 
   it('copies a session to another fork as a file of its own, in a folder of the same name', () => {
@@ -79,10 +104,32 @@ describe("a fork's session files", () => {
   it('keeps the copy a fork already has', () => {
     const source = projects();
     const target = projects();
-    writeSession(source, '-work', line({ type: 'user', uuid: 'newer' }));
-    const kept = writeSession(target, '-work', line({ type: 'user', uuid: 'own' }));
+    writeSession(source, '-work', line({ type: 'assistant', uuid: 'newer' }));
+    const kept = writeSession(target, '-work', line({ type: 'assistant', uuid: 'own' }));
     copySessionFile(source, target, sessionId);
     expect(lastEntryId(kept)).toBe('own');
+  });
+
+  it("copies into a fork's folder that doesn't exist yet", () => {
+    const source = projects();
+    writeSession(source, '-work', line({ type: 'user', uuid: 'question' }));
+    const target = join(projects(), 'new-fork', 'claude-projects');
+    copySessionFile(source, target, sessionId);
+    expect(sessionFile(target, sessionId)).not.toBeNull();
+  });
+
+  it("never writes through a link in the target fork's folder", () => {
+    const source = projects();
+    writeSession(source, '-work', line({ type: 'user', uuid: 'question' }));
+    const outside = projects();
+    const linkedFolder = projects();
+    symlinkSync(outside, join(linkedFolder, '-work'));
+    expect(() => copySessionFile(source, linkedFolder, sessionId)).toThrow('is not a real folder');
+    const linkedFile = projects();
+    mkdirSync(join(linkedFile, '-work'));
+    symlinkSync(join(outside, 'target.jsonl'), join(linkedFile, '-work', `${sessionId}.jsonl`));
+    expect(() => copySessionFile(source, linkedFile, sessionId)).toThrow();
+    expect(readdirSync(outside)).toEqual([]);
   });
 
   it('refuses to copy a session the source fork does not have', () => {
