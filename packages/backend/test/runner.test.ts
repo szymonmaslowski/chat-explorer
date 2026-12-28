@@ -1406,6 +1406,19 @@ describe('the runner', () => {
         sessionId,
       );
 
+    const giveEntry = (
+      database: ReturnType<typeof setup>['database'],
+      messageId: string,
+      session: string,
+    ) =>
+      database.run(
+        `INSERT INTO message_session_entries (message_id, session_id, entry_id, recorded_at)
+         VALUES (?, ?, ?, 0)`,
+        messageId,
+        session,
+        entryId,
+      );
+
     it("keeps the turn's last session entry on the answer that ended it", async () => {
       const { runner, runs, engineRuns, store, explorationId, mainForkId, messages, lastEntries } =
         setup();
@@ -1477,6 +1490,40 @@ describe('the runner', () => {
       await runner.stop();
     });
 
+    it('records no entry for a turn the engine follows at once with the messages sent meanwhile', async () => {
+      const { runner, runs, engineRuns, store, explorationId, mainForkId, messages, lastEntries } =
+        setup({ followUpMs: 60_000 });
+      lastEntries.set(sessionId, entryId);
+      runner.start();
+      store.submit(explorationId, mainForkId, 'Long question');
+      await until(() => engineRuns[0]?.sent.length === 1);
+      engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
+      engineRuns[0]!.emit({ type: 'tool', name: 'Bash', summary: 'Running' });
+      store.submit(explorationId, mainForkId, 'Quick one');
+      await until(() => engineRuns[0]!.sent.length === 2);
+      engineRuns[0]!.emit({
+        type: 'turn-finished',
+        answer: 'First.',
+        failed: false,
+        contextWindow: 1e6,
+      });
+      await until(() => messages().some((message) => message.text.startsWith('First.')));
+      const first = messages().find((message) => message.text.startsWith('First.'))!;
+
+      engineRuns[0]!.emit({ type: 'tool', name: 'Bash', summary: 'Running' });
+      engineRuns[0]!.emit({
+        type: 'turn-finished',
+        answer: 'Second.',
+        failed: false,
+        contextWindow: 1e6,
+      });
+      await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+      const second = messages().find((message) => message.text.startsWith('Second.'))!;
+      expect(runs.sessionEntry(first.id)).toBeNull();
+      expect(runs.sessionEntry(second.id)).toEqual({ sessionId, entryId });
+      await runner.stop();
+    });
+
     it('copies the session from the other fork before it resumes it', async () => {
       const {
         runner,
@@ -1540,9 +1587,20 @@ describe('the runner', () => {
       await runner.stop();
     });
 
-    it('cuts the session at the entry, and goes on with the cut session', async () => {
-      const { runner, makeRunner, runs, database, engineRuns, store, explorationId, mainForkId } =
-        setup();
+    it('cuts the session where a turn ended, and goes on with the cut session', async () => {
+      const {
+        runner,
+        makeRunner,
+        runs,
+        database,
+        engineRuns,
+        store,
+        explorationId,
+        mainForkId,
+        messages,
+        lastEntries,
+      } = setup();
+      lastEntries.set(sessionId, entryId);
       runner.start();
       store.submit(explorationId, mainForkId, 'First');
       await until(() => engineRuns[0]?.sent.length === 1);
@@ -1556,7 +1614,7 @@ describe('the runner', () => {
       await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
       await runner.stop();
 
-      runs.cutSessionAt(mainForkId, entryId);
+      runs.cutSessionAt(mainForkId, messages().at(-1)!.id);
       store.submit(explorationId, mainForkId, 'After the cut');
       const next = makeRunner();
       next.start();
@@ -1570,9 +1628,11 @@ describe('the runner', () => {
     });
 
     it('starts a new session when the cut fails, without failing the fork', async () => {
-      const { runner, runs, database, engineRuns, store, explorationId, mainForkId } = setup();
+      const { runner, runs, database, engineRuns, store, explorationId, mainForkId, answer } =
+        setup();
       giveSession(database, explorationId, mainForkId);
-      runs.cutSessionAt(mainForkId, entryId);
+      giveEntry(database, answer.id, sessionId);
+      runs.cutSessionAt(mainForkId, answer.id);
       store.submit(explorationId, mainForkId, 'After the cut');
       runner.start();
       await until(() => engineRuns[0]?.sent.length === 1);
@@ -1594,11 +1654,40 @@ describe('the runner', () => {
     });
 
     it("refuses a cut while the fork's engine runs", () => {
-      const { runs, database, store, explorationId, mainForkId } = setup();
+      const { runs, database, store, explorationId, mainForkId, answer } = setup();
       giveSession(database, explorationId, mainForkId);
+      giveEntry(database, answer.id, sessionId);
       store.submit(explorationId, mainForkId, 'Busy');
       runs.claim(mainForkId, 'runner-test');
-      expect(() => runs.cutSessionAt(mainForkId, entryId)).toThrow('close it before the cut');
+      expect(() => runs.cutSessionAt(mainForkId, answer.id)).toThrow('close it before the cut');
+    });
+
+    it("cuts only where a turn of the fork's current session ended", () => {
+      const { runs, database, store, explorationId, mainForkId, answer, question } = setup();
+      giveSession(database, explorationId, mainForkId);
+      expect(() => runs.cutSessionAt(mainForkId, answer.id)).toThrow(
+        "No turn of the fork's engine ended at that message.",
+      );
+      giveEntry(database, answer.id, cutSessionId);
+      expect(() => runs.cutSessionAt(mainForkId, answer.id)).toThrow('an earlier session');
+      const child = store.forkAtAnswer(answer.id);
+      expect(() => runs.cutSessionAt(child.id, answer.id)).toThrow('is not a message of this fork');
+      giveEntry(database, question.id, sessionId);
+      runs.cutSessionAt(mainForkId, question.id);
+      expect(runRow(database, mainForkId)).toMatchObject({ cut_at_entry_id: entryId });
+    });
+
+    it('copies a session only from another fork of the same chat', () => {
+      const { runs, store, mainForkId, answer } = setup();
+      const child = store.forkAtAnswer(answer.id);
+      const otherChat = store.createExploration({ title: 'Elsewhere' });
+      const message = 'A session is copied only from another fork of the same chat.';
+      expect(() => runs.copySessionFrom(child.id, child.id, sessionId)).toThrow(message);
+      expect(() => runs.copySessionFrom(child.id, 'fork_missing00', sessionId)).toThrow(message);
+      expect(() => runs.copySessionFrom(child.id, otherChat.mainFork.id, sessionId)).toThrow(
+        message,
+      );
+      runs.copySessionFrom(child.id, mainForkId, sessionId);
     });
   });
 });

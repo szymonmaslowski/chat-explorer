@@ -8,7 +8,7 @@ An **engine** is the agent harness that answers a fork: Claude Code today. The r
 |---|---|
 | `Engine.start(spec)` | Starts one live engine process for a fork: a new session (`sessionId`, `resume: false`), the session resumed (`resume: true`), or the session resumed **cut after an entry** into a new session (`cutAtEntryId`). |
 | `Engine.complete(prompt)` | One answer without tools or a session: note topics, the Brief writer. |
-| `Engine.sessions.lastEntryId(forkId, sessionId)` | The id of the session's newest entry. Read after each turn: it is where a later run can cut the session. |
+| `Engine.sessions.lastEntryId(forkId, sessionId)` | The id of the session's newest answer entry. Read after each turn: it is where a later run can cut the session. |
 | `Engine.sessions.copy(fromForkId, toForkId, sessionId)` | Gives another fork the session under the **same id**. Does nothing when the fork has it already. |
 
 `Engine.sessions` is optional: an engine without it records no entries, and a copy or a cut asked of it falls back to a new session (see [When an operation fails](#when-an-operation-fails)).
@@ -26,17 +26,22 @@ The Claude Code adapter is `claude-engine.ts`, with its session files in `claude
 
 ### 1. Recording where a turn ended
 
-After each turn, the runner reads the session file for the uuid of its newest conversation entry (`lastEntryId`). The stream isn't used for this: an answer of several blocks streams ids derived from the entry's, and the cut refuses those.
+After each turn, the runner reads the session file for the uuid of its newest **answer** entry (`lastEntryId`): the newest `assistant` line outside a subagent. It reads the file's last 256 KB first, and more only when that holds no answer. The stream isn't used for this: an answer of several blocks streams ids derived from the entry's, and the cut refuses those.
+
+A turn ends with an answer, so this is the turn's end even when the file already holds what came after it: a message sent meanwhile is written as a `user` entry, with its context, once the engine takes it.
 
 The runner sends it with the end of the turn (`turn/finish`, `sessionEntry: { sessionId, entryId }`). The daemon keeps it in `message_session_entries`, on **the message that ended the turn**: the answer the turn posted last, or, for a turn that posted nothing, the newest user message it answered. The session id is kept with it, since a fork's history can span several sessions, for example after an engine switch. `RunStore.sessionEntry(messageId)` reads it back.
 
 - **The Brief ask's turn records nothing.** A cut at the turn before it leaves the ask out of the cut session.
+- **A turn the engine follows at once records nothing either:** when messages were sent during the turn (`turn/finish` with `more`), the engine goes straight on to them, and its file may already hold the next turn's answer when it is read. A cut there falls back to a new session.
 - **Messages from before** this was built, and turns the terminal answered, have no entry.
 - **A split moves messages with their entries**, so the new half's messages still name the session it copied.
 
 ### 2. Copying a session to another fork
 
-`RunStore.copySessionFrom(forkId, fromForkId, sessionId)` gives the fork that session id and stores the source in `fork_runs.session_copy_from`. The fork's next lease carries it as `sessionCopyFrom`. Before the engine starts, the runner copies the file into the fork's projects folder, under the same folder name and id, then reports the session (`session`), which clears the column.
+`RunStore.copySessionFrom(forkId, fromForkId, sessionId)` gives the fork that session id and stores the source in `fork_runs.session_copy_from`. The source must be another fork of the same chat. The fork's next lease carries it as `sessionCopyFrom`. Before the engine starts, the runner copies the file into the fork's projects folder, under the same folder name and id, then reports the session (`session`), which clears the column.
+
+The fork's projects folder is its agent's `~/.claude/projects`, which the agent can write, so the copy goes only into real folders, and creates its file new (`COPYFILE_EXCL`): a link there fails the copy rather than take it elsewhere.
 
 **One writer at a time:** a fork waiting for a copy isn't claimable while the source fork's engine holds a lease, so the file can't change while it is copied.
 
@@ -53,7 +58,12 @@ claude -p --resume <session id> --fork-session --resume-session-at=<entry id> â€
 - The `=` form keeps an entry id from being read as an option of its own.
 - The flag is hidden from `--help`. The Agent SDK documents the same feature as `resumeSessionAt` with `forkSession`.
 
-`RunStore.cutSessionAt(forkId, entryId)` stores the entry in `fork_runs.cut_at_entry_id`. It refuses while the fork's engine holds a lease: a running engine would go on with the whole session, so its container must go first. The fork's next lease carries it as `cutAtEntryId`, and the run starts with the cut. Its first message is the run's prompt: the user's message, or the Brief ask. The runner records the new session id from the run's first line (`system/init`), as for any session, and that clears the column.
+`RunStore.cutSessionAt(forkId, messageId)` cuts where the turn that ended at that message ended. It stores that turn's entry in `fork_runs.cut_at_entry_id`, and refuses:
+
+- a message of another fork;
+- a message no turn of the fork's engine ended at;
+- an entry of an earlier session of the fork, such as one from before an engine switch;
+- while the fork's engine holds a lease: a running engine would go on with the whole session, so its container must go first. The fork's next lease carries it as `cutAtEntryId`, and the run starts with the cut. Its first message is the run's prompt: the user's message, or the Brief ask. The runner records the new session id from the run's first line (`system/init`), as for any session, and that clears the column.
 
 ## When an operation fails
 

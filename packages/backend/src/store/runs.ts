@@ -762,22 +762,49 @@ export class RunStore {
   // for the new half of a split. It waits while that fork's engine runs.
   copySessionFrom(forkId: string, fromForkId: string, sessionId: string) {
     const fork = this.chats.requireWritableFork(forkId);
+    const source = this.db.get<{ exploration_id: string }>(
+      'SELECT exploration_id FROM forks WHERE id = ?',
+      fromForkId,
+    );
+    if (fromForkId === forkId || source?.exploration_id !== fork.exploration_id) {
+      throw new StoreError(
+        'invalid',
+        'A session is copied only from another fork of the same chat.',
+      );
+    }
     this.ensureRow(forkId, fork.exploration_id);
     this.update(forkId, { session_id: sessionId, session_copy_from: fromForkId });
     this.publishRun(forkId);
   }
 
-  // The fork's next run cuts its session after this entry, into a new session, as for the half of a
-  // split that keeps the fork. A running engine would go on with the whole session, so the fork's
-  // container must have gone first.
-  cutSessionAt(forkId: string, entryId: string) {
+  // The fork's next run cuts its session where the turn that ended at this message ended, into a
+  // new session, as for the half of a split that keeps the fork. A running engine would go on with
+  // the whole session, so the fork's container must have gone first.
+  cutSessionAt(forkId: string, messageId: string) {
     this.chats.requireWritableFork(forkId);
+    const message = this.db.get<{ fork_id: string }>(
+      'SELECT fork_id FROM messages WHERE id = ?',
+      messageId,
+    );
+    if (message?.fork_id !== forkId) {
+      throw new StoreError('invalid', `Message ${messageId} is not a message of this fork.`);
+    }
     const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
     if (!row?.session_id) throw new StoreError('invalid', 'This fork has no session to cut.');
+    const entry = this.sessionEntry(messageId);
+    if (!entry) {
+      throw new StoreError('invalid', "No turn of the fork's engine ended at that message.");
+    }
+    if (entry.sessionId !== row.session_id) {
+      throw new StoreError(
+        'invalid',
+        "That message ended a turn of an earlier session, not the fork's current one.",
+      );
+    }
     if (row.lease_id !== null && (row.lease_expires_at ?? 0) > this.now()) {
       throw new StoreError('invalid', "The fork's engine is running: close it before the cut.");
     }
-    this.update(forkId, { cut_at_entry_id: entryId });
+    this.update(forkId, { cut_at_entry_id: entry.entryId });
     this.publishRun(forkId);
   }
 

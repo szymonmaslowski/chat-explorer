@@ -763,11 +763,10 @@ class ForkWorker {
     const { client } = this.options;
     this.clearFollowUpTimer();
     const covered = this.coveredId ?? this.newestSentId!;
+    // The engine goes straight on to the messages sent meanwhile, so its file may already hold the
+    // next turn's answer when it is read: this turn records no entry, and a cut here falls back.
     if (covered !== this.newestSentId) {
-      await client.finishTurn(this.lease, covered, {
-        more: true,
-        sessionEntry: this.askingBrief ? undefined : this.sessionEntry(),
-      });
+      await client.finishTurn(this.lease, covered, { more: true });
       this.coveredId = this.newestSentId;
       this.turnActive = false;
       this.lastEventAt = Date.now();
