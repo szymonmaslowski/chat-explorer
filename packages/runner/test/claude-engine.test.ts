@@ -107,6 +107,7 @@ describe('starting Claude Code in Docker', () => {
     sessionId: 'session-1',
     resume: true,
     coding: false,
+    workspaceReadOnly: false,
     network: noHosts,
     credentials: [],
     systemPrompt: 'Be brief.',
@@ -192,6 +193,17 @@ describe('starting Claude Code in Docker', () => {
     expect(args).not.toContain('CHAT_EXPLORER_DOCKER_TESTS=0');
     expect(args).not.toContain('NODE_USE_ENV_PROXY=1');
     expect(coding.join(' ')).not.toContain('/home/me/.chat-explorer/runner/config.json');
+  });
+
+  it("mounts a coding fork's workspace read-only while a factory run holds it", () => {
+    const workspace = '/home/me/.chat-explorer/workspaces/chat000001/fork000001';
+    const mounts = (workspaceReadOnly: boolean) =>
+      claudeDockerArguments({ ...spec, coding: true, workspaceReadOnly }, options).filter(
+        (argument) => argument.startsWith(`${workspace}:`),
+      );
+
+    expect(mounts(true)).toEqual([`${workspace}:${workspace}:ro`]);
+    expect(mounts(false)).toEqual([`${workspace}:${workspace}`]);
   });
 
   it('tells a fork with a signing key to commit as the user and credit itself in a trailer', () => {

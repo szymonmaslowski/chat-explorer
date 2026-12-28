@@ -120,7 +120,7 @@ export function containerArguments(spec: EngineRunSpec, options: ContainerOption
         ]
       : []),
     '--volume',
-    `${folders.work}:${folders.work}`,
+    `${folders.work}:${folders.work}${spec.workspaceReadOnly ? ':ro' : ''}`,
     '--workdir',
     folders.work,
     '--volume',

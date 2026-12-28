@@ -53,6 +53,7 @@ const context: RunContext = {
   network: { hosts: [], registries: [], credentials: [] },
   systemPrompt: 'Be brief.',
   history: null,
+  workspaceReadOnly: false,
 };
 const allowed: RunnerConfig = {
   path: '/runner/config.json',

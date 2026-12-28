@@ -34,6 +34,8 @@ export interface EngineRunSpec {
   resume: boolean;
   // Commands and file writes in the fork's workspace; the runner's config allowed it.
   coding: boolean;
+  // A factory run holds the workspace: the fork's own container gets it read-only.
+  workspaceReadOnly: boolean;
   network: HostPolicy;
   // Credentials of the runner's config the fork picked, for a coding container only.
   credentials: Credential[];

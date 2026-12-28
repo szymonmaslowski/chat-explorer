@@ -114,6 +114,7 @@ export function checkedRunSpec(input: {
     sessionId,
     resume: lease.sessionId !== null,
     coding: context.coding,
+    workspaceReadOnly: context.coding && context.workspaceReadOnly === true,
     ...(context.coding
       ? checkedAccess(context.network, config)
       : { network: noHosts, credentials: [] }),

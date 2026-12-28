@@ -245,6 +245,7 @@ class ForkWorker {
   private closing = false;
   private stopping = false;
   private coding = false;
+  private workspaceReadOnly = false;
   private model: ClaudeModel | null = null;
   private credentials = '';
   private diskChecks: NodeJS.Timeout | undefined;
@@ -306,6 +307,7 @@ class ForkWorker {
       this.history = context.history;
       this.coding = context.coding;
       this.model = context.model;
+      this.workspaceReadOnly = context.coding && context.workspaceReadOnly === true;
       this.credentials = JSON.stringify(context.network.credentials);
       this.hosts = JSON.stringify(context.network);
       const spec = checkedRunSpec({
@@ -398,13 +400,14 @@ class ForkWorker {
         this.stopTurn();
         return;
       }
-      // A container keeps the coding switch, model and credentials it started with, so a change
-      // lets this one go between turns. The fork is claimed again for the message, into a container
-      // started with the new settings, and resumes the same session.
+      // A container keeps the coding switch, model, credentials and workspace mount it started
+      // with, so a change lets this one go between turns. The fork is claimed again for the
+      // message, into a container started with the new settings, and resumes the same session.
       const containerChanged =
         input.coding !== this.coding ||
         input.model !== this.model ||
-        (this.coding && JSON.stringify(input.network.credentials) !== this.credentials);
+        (this.coding && JSON.stringify(input.network.credentials) !== this.credentials) ||
+        (this.coding && input.workspaceReadOnly !== this.workspaceReadOnly);
       if (input.messages.length > 0 && !this.turnOpen && containerChanged) {
         await this.close();
         return;
