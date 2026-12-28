@@ -8,7 +8,16 @@ const sha = (digit: string) => digit.repeat(40);
 
 const scan = (clean = true): WorkspaceScan => ({
   snapshot: sha('a'),
-  repos: [{ path: 'app', head: sha('b'), base: sha('c'), clean, remotes: [] }],
+  repos: [
+    {
+      path: 'app',
+      head: sha('b'),
+      base: sha('c'),
+      clean,
+      uncommitted: clean ? null : 'f'.repeat(64),
+      remotes: [],
+    },
+  ],
   removed: [],
   takenAt: 1,
 });

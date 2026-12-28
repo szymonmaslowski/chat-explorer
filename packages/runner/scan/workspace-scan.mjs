@@ -225,13 +225,14 @@ function headOf(cwd) {
 // and mode. Git's own status trusts the index's flags (skip-worktree, assume-unchanged) and the
 // clean filters the repository's config names, all of which an agent can set, so the files are
 // hashed here the way git hashes a blob, with no filter.
-function matchesHead(cwd, head) {
-  if (head === null) return true;
+function headMismatches(cwd, head) {
+  if (head === null) return [];
   const format = git(['rev-parse', '--show-object-format'], { cwd, allowFailure: true });
   const algorithm = format.ok && format.output.trim() === 'sha256' ? 'sha256' : 'sha1';
   const blobHash = (content) =>
     createHash(algorithm).update(`blob ${content.length}\0`).update(content).digest('hex');
   const entries = splitZ(git(['ls-tree', '-r', '-z', '--full-tree', head], { cwd }).output);
+  const mismatches = [];
   for (const entry of entries) {
     const [meta, path] = [
       entry.slice(0, entry.indexOf('\t')),
@@ -245,19 +246,40 @@ function matchesHead(cwd, head) {
     try {
       stat = lstatSync(file);
     } catch {
-      return false;
-    }
-    if (mode === '120000') {
-      if (!stat.isSymbolicLink() || blobHash(Buffer.from(readlinkSync(file))) !== hash)
-        return false;
+      mismatches.push(`${path}\0missing`);
       continue;
     }
-    if (!stat.isFile()) return false;
-    const executable = (stat.mode & 0o111) !== 0;
-    if (executable !== (mode === '100755')) return false;
-    if (blobHash(readFileSync(file)) !== hash) return false;
+    // What the file is now, as git would hash it: a symlink by its target, a file by its content.
+    const now = stat.isSymbolicLink()
+      ? `120000 ${blobHash(Buffer.from(readlinkSync(file)))}`
+      : stat.isFile()
+        ? `${(stat.mode & 0o111) !== 0 ? '100755' : '100644'} ${blobHash(readFileSync(file))}`
+        : 'other';
+    if (now !== `${mode} ${hash}`) mismatches.push(`${path}\0${now}`);
   }
-  return true;
+  return mismatches;
+}
+
+// A fingerprint of a repository's uncommitted state: what status lists, every file of its head that
+// differs and how, and the content of every untracked file. Null for a clean repository. Two scans
+// of a dirty repository then compare equal only if its uncommitted content didn't move.
+function uncommittedDigest(cwd, status, mismatches) {
+  if (status === '' && mismatches.length === 0) return null;
+  const digest = createHash('sha256').update(status).update('\0\0');
+  for (const mismatch of mismatches) digest.update(mismatch).update('\0\0');
+  const untracked = splitZ(
+    git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd }).output,
+  );
+  for (const path of untracked.sort()) {
+    let content;
+    try {
+      content = readFileSync(join(cwd, path));
+    } catch {
+      content = Buffer.from('unreadable');
+    }
+    digest.update(path).update('\0').update(createHash('sha256').update(content).digest('hex'));
+  }
+  return digest.digest('hex');
 }
 
 // The repository's remote URLs, read here, where nothing its config names can reach the host.
@@ -354,11 +376,18 @@ export function scanWorkspace(options) {
     if (replaced) removed.push({ path, head: earlier.head });
     const base =
       previous === null ? head : earlier && !replaced ? earlier.base : baseOfNewRepo(cwd, head);
-    const clean =
-      git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], { cwd }).output === '' &&
-      matchesHead(cwd, head);
+    const status = git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], { cwd }).output;
+    const uncommitted = uncommittedDigest(cwd, status, headMismatches(cwd, head));
     const changes = repoChanges(cwd, base, path === '.' ? '' : path);
-    return { path, head, base, clean, changes, remotes: remotesOf(cwd) };
+    return {
+      path,
+      head,
+      base,
+      clean: uncommitted === null,
+      uncommitted,
+      changes,
+      remotes: remotesOf(cwd),
+    };
   });
   for (const earlier of before.values()) removed.push({ path: earlier.path, head: earlier.head });
   const shadowHead = snapshot(options, repos);

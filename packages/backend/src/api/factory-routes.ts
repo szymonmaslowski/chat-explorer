@@ -16,6 +16,10 @@ const repoScan = z.object({
   head: sha.nullable(),
   base: sha.nullable(),
   clean: z.boolean(),
+  uncommitted: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable(),
   remotes: z.array(z.string().max(1_000)).max(50),
 });
 const workspaceScan = z.object({

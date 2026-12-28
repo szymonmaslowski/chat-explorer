@@ -10,6 +10,7 @@ export interface ScannedRepo {
   head: string | null;
   base: string | null;
   clean: boolean;
+  uncommitted: string | null;
   changes: ScanChange[];
   remotes: string[];
   moreChanges: number;

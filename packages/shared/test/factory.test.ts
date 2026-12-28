@@ -14,7 +14,7 @@ import {
 
 const scan = (head: string): WorkspaceScan => ({
   snapshot: `snapshot-${head}`,
-  repos: [{ path: 'app', head, base: 'start', clean: true, remotes: [] }],
+  repos: [{ path: 'app', head, base: 'start', clean: true, uncommitted: null, remotes: [] }],
   removed: [],
   takenAt: 1,
 });
@@ -141,6 +141,37 @@ describe('a factory run', () => {
       state: 'stopped',
       stopReason: 'failed',
       progress: { doneScan: null, stopDetail: expect.stringMatching(/app moved to unreviewed/) },
+    });
+  });
+
+  it('stops failed when a repository dirty in both scans has other uncommitted changes', () => {
+    const dirty = (fingerprint: string): WorkspaceScan => ({
+      ...scan('same'),
+      repos: [
+        {
+          path: 'app',
+          head: 'same',
+          base: 'start',
+          clean: false,
+          uncommitted: fingerprint,
+          remotes: [],
+        },
+      ],
+    });
+    const approved = nextFactoryStep(
+      nextFactoryStep(building, { ...built(), scan: dirty('a'.repeat(64)) }),
+      review({ verdict: 'approved' }),
+    );
+
+    const step = nextFactoryStep(approved, { type: 'done-scanned', scan: dirty('b'.repeat(64)) });
+
+    expect(step).toMatchObject({
+      state: 'stopped',
+      stopReason: 'failed',
+      progress: {
+        doneScan: null,
+        stopDetail: expect.stringMatching(/uncommitted changes changed/),
+      },
     });
   });
 

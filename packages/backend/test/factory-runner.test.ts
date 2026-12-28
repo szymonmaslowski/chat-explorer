@@ -45,6 +45,7 @@ function fakeFactoryEngine(replies: Reply[]) {
             head,
             base: request.previous?.[0]?.base ?? head,
             clean: true,
+            uncommitted: null,
             remotes: [],
             changes: [{ path: 'app/a.ts', ranges: [[1, 2]], nameOnly: false, untracked: false }],
             moreChanges: 0,

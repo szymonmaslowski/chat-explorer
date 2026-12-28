@@ -265,4 +265,23 @@ describe.skipIf(!hasGit)('scanning a workspace (needs git)', () => {
 
     expect(scan().repos[0]!.remotes).toEqual(['https://github.com/owner/app.git']);
   });
+
+  it("fingerprints a dirty repository's uncommitted content, which moves only when it does", () => {
+    const { workspace, scan } = setup();
+    const app = repoWith(workspace, 'app', { 'a.txt': 'a\n' });
+    write(join(app, 'a.txt'), 'first edit\n');
+    write(join(app, 'new.txt'), 'new\n');
+
+    const first = scan().repos[0]!;
+    const unchanged = scan().repos[0]!;
+    write(join(app, 'new.txt'), 'other new\n');
+    const moved = scan().repos[0]!;
+
+    expect(first).toMatchObject({
+      clean: false,
+      uncommitted: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(unchanged.uncommitted).toBe(first.uncommitted);
+    expect(moved.uncommitted).not.toBe(first.uncommitted);
+  });
 });

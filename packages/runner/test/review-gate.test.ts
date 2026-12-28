@@ -40,7 +40,16 @@ const request = (
   repoPath: 'app',
   doneScan: {
     snapshot: 'b'.repeat(40),
-    repos: [{ path: 'app', head: reviewed, base: null, clean, remotes }],
+    repos: [
+      {
+        path: 'app',
+        head: reviewed,
+        base: null,
+        clean,
+        uncommitted: clean ? null : 'f'.repeat(64),
+        remotes,
+      },
+    ],
     removed: [],
     takenAt: 0,
   },

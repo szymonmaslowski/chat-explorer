@@ -55,11 +55,12 @@ class InterruptedError extends Error {}
 
 const toWorkspaceScan = (result: ScanResult): WorkspaceScan => ({
   snapshot: result.snapshot,
-  repos: result.repos.map(({ path, head, base, clean, remotes }) => ({
+  repos: result.repos.map(({ path, head, base, clean, uncommitted, remotes }) => ({
     path,
     head,
     base,
     clean,
+    uncommitted,
     remotes,
   })),
   removed: result.removed,

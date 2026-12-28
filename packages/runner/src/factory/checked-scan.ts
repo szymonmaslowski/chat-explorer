@@ -58,6 +58,11 @@ function remotes(value: unknown) {
   });
 }
 
+function digest(value: unknown) {
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) fail('a bad fingerprint');
+  return value;
+}
+
 const count = (value: unknown) =>
   Number.isInteger(value) && Number(value) >= 0 ? Number(value) : 0;
 
@@ -75,6 +80,7 @@ export function checkedScan(value: unknown): ScanResult {
         head: sha(repo.head, true),
         base: sha(repo.base, true),
         clean: repo.clean === true,
+        uncommitted: repo.uncommitted === null ? null : digest(repo.uncommitted),
         remotes: remotes(repo.remotes),
         changes: changes(repo.changes),
         moreChanges: count(repo.moreChanges),

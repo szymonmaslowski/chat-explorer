@@ -70,6 +70,9 @@ export interface RepoScan {
   // No uncommitted change, untracked files included, that its ignore rules don't exclude, and
   // every tracked file's content and mode exactly as committed, whatever the index flags say.
   clean: boolean;
+  // A fingerprint of its uncommitted content when it isn't clean, so two scans of a dirty
+  // repository compare equal only when nothing uncommitted moved; null when clean.
+  uncommitted: string | null;
   // Its remotes' URLs as the scan read them, which the gate checks rather than the live config.
   remotes: string[];
 }
@@ -203,7 +206,9 @@ export function scanDifference(before: WorkspaceScan, after: WorkspaceScan) {
     else if (was.head !== now.head) differences.push(`${path} moved to ${now.head ?? 'no commit'}`);
     else if (was.clean !== now.clean)
       differences.push(`${path} is ${now.clean ? 'clean' : 'not clean'} now`);
-    else if (JSON.stringify(was.remotes) !== JSON.stringify(now.remotes)) {
+    else if (was.uncommitted !== now.uncommitted) {
+      differences.push(`${path}'s uncommitted changes changed`);
+    } else if (JSON.stringify(was.remotes) !== JSON.stringify(now.remotes)) {
       differences.push(`${path} has other remotes`);
     }
   }
