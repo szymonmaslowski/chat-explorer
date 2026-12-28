@@ -184,7 +184,7 @@ export class FactoryWorker {
         startSnapshot,
       }),
     );
-    // A repository the Builder removed stays reported until the review has seen it.
+    // A repository removed earlier in the run stays reported, since the review covers the whole run.
     const removed = [...result.removed];
     for (const earlier of previous?.removed ?? []) {
       if (!removed.some((repo) => repo.path === earlier.path)) removed.push(earlier);
@@ -282,6 +282,10 @@ export class FactoryWorker {
     );
     phase.onEvent((event: EngineEvent) => {
       lastEventAt = Date.now();
+      // A phase waiting for the usage limit isn't stuck until well after it resets.
+      if (event.type === 'rate-limited' && event.resetsAt) {
+        lastEventAt = Math.max(lastEventAt, event.resetsAt * 1000);
+      }
       if (event.type === 'session') {
         void onSession(event.sessionId).catch((error: unknown) => this.onReportError(error));
       }
