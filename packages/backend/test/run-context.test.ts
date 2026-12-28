@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { briefForm } from '@chat-explorer/shared/brief.js';
 import type { ForkNetwork } from '@chat-explorer/shared/network.js';
-import { buildRunContext, historyBudget } from '../src/store/run-context.js';
+import { buildRunContext, factoryPrompt, historyBudget } from '../src/store/run-context.js';
 import { createTestStore } from './helpers.js';
 
 describe('the context of a new engine session', () => {
@@ -204,5 +204,21 @@ describe("hearing about the chat's other forks", () => {
       `Meanwhile in this chat's other forks (read one with read_fork if it matters here):\n- [${side.id}] Side topic: 1 new message`,
     );
     expect(runs.othersUpdate(mainFork.id, lease.leaseId)).toBeNull();
+  });
+});
+
+describe('the factory section of the system prompt', () => {
+  it('goes to a coding fork, which has the factory tools, and to no other', () => {
+    const { store } = createTestStore();
+    const { mainFork } = store.createExploration({ messages: [{ role: 'user', content: 'Hi' }] });
+    const prompt = () =>
+      buildRunContext(store, mainFork.id, { resume: true, pendingIds: new Set() }).systemPrompt;
+
+    const chatFork = prompt();
+    store.setForkCoding(mainFork.id, true);
+    const codingFork = prompt();
+
+    expect(codingFork).toContain(factoryPrompt);
+    expect(chatFork).not.toContain(factoryPrompt);
   });
 });
