@@ -39,7 +39,10 @@ describe("the terminal's Brief ask", () => {
       {
         forkId: mainForkId,
         inReplyTo: messageId,
-        text: "Reply with only this fork's Brief in a <brief> block: it has none yet.",
+        // The ask a runner fork gets; its exact wording is tested there.
+        text: expect.stringMatching(
+          /^Reply with only this fork's Brief in a <brief> block\b.*: it has none yet\.$/,
+        ),
       },
     ]);
     expect(await feedback()).toEqual({ status: 'timeout' });
