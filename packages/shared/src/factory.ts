@@ -1,0 +1,277 @@
+// The factory: a coding fork hands a task to two bare agents, a Builder and a Reviewer, that take
+// turns on its workspace until the Reviewer has nothing left open. The runner drives a run through
+// these states and the daemon stores them, so a restart of either resumes it.
+
+// How many reviews a run gets before it stops with what is still open.
+export const factoryRoundLimit = 5;
+
+// Idle is no active run at all; Done and Stopped are where a run ends, and the fork's next turn
+// finds it idle again.
+export const factoryStates = ['building', 'reviewing', 'fixing', 'done', 'stopped'] as const;
+export type FactoryState = (typeof factoryStates)[number];
+export type ActiveFactoryState = Extract<FactoryState, 'building' | 'reviewing' | 'fixing'>;
+
+export const factoryStopReasons = ['round_limit', 'failed', 'cancelled'] as const;
+export type FactoryStopReason = (typeof factoryStopReasons)[number];
+
+export const factoryPhaseRoles = ['builder', 'reviewer'] as const;
+export type FactoryPhaseRole = (typeof factoryPhaseRoles)[number];
+
+export const isActiveFactoryState = (state: FactoryState): state is ActiveFactoryState =>
+  state === 'building' || state === 'reviewing' || state === 'fixing';
+
+// Which phase runs in a state: the Builder builds and fixes, the Reviewer reviews.
+export const phaseOf = (state: ActiveFactoryState): FactoryPhaseRole =>
+  state === 'reviewing' ? 'reviewer' : 'builder';
+
+export const findingSeverities = ['blocker', 'major', 'nit'] as const;
+export type FindingSeverity = (typeof findingSeverities)[number];
+
+export interface Finding {
+  id: string;
+  path: string;
+  startLine: number | null;
+  line: number | null;
+  severity: FindingSeverity;
+  body: string;
+  suggestion: string;
+}
+
+export const findingAnswerStatuses = ['fixed', 'declined', 'question'] as const;
+export type FindingAnswerStatus = (typeof findingAnswerStatuses)[number];
+
+export interface FindingAnswer {
+  findingId: string;
+  status: FindingAnswerStatus;
+  note: string;
+}
+
+export interface BuilderReport {
+  summary: string;
+  checks: string;
+  answers: FindingAnswer[];
+}
+
+export interface ReviewerReport {
+  verdict: 'approved' | 'changes_requested';
+  summary: string;
+  previous: { findingId: string; status: 'resolved' | 'open'; note: string }[];
+  findings: Finding[];
+}
+
+// One git repository found in the workspace, by its path relative to the workspace.
+export interface RepoScan {
+  path: string;
+  // Null for a repository with no commit yet.
+  head: string | null;
+  // Where the whole run's diff starts: the head at the run's start, or for a repository first seen
+  // later, the newest commit a remote has; null when every commit is new.
+  base: string | null;
+  // No uncommitted change, untracked files included, that its ignore rules don't exclude.
+  clean: boolean;
+}
+
+// What a scan of the workspace found: its git repositories, and a snapshot of every file outside
+// them in the runner's own shadow repository, which no container sees.
+export interface WorkspaceScan {
+  snapshot: string;
+  repos: RepoScan[];
+  // Repositories an earlier scan of the run had that are gone now, at their last head.
+  removed: { path: string; head: string | null }[];
+  takenAt: number;
+}
+
+// The Reviewer's findings still open, with the Builder's answers once it has given them.
+export interface OpenFinding extends Finding {
+  answer: FindingAnswer | null;
+}
+
+export interface FactoryProgress {
+  startScan: WorkspaceScan | null;
+  // After the newest Builder phase.
+  builtScan: WorkspaceScan | null;
+  // What the newest review saw, so the next one reads only what changed since.
+  reviewedScan: WorkspaceScan | null;
+  // Taken once the Reviewer approves: the state the gate may let through.
+  doneScan: WorkspaceScan | null;
+  builderReport: BuilderReport | null;
+  reviewSummary: string | null;
+  findings: OpenFinding[];
+  // The newest review approved, and the run waits for its Done scan.
+  approved: boolean;
+  // Set when the run stopped for a reason worth more than its code, such as a failure's message.
+  stopDetail: string | null;
+}
+
+export const emptyFactoryProgress: FactoryProgress = {
+  startScan: null,
+  builtScan: null,
+  reviewedScan: null,
+  doneScan: null,
+  builderReport: null,
+  reviewSummary: null,
+  findings: [],
+  approved: false,
+  stopDetail: null,
+};
+
+export interface FactoryRun {
+  id: string;
+  forkId: string;
+  explorationId: string;
+  task: string;
+  state: FactoryState;
+  // How many reviews have started.
+  round: number;
+  stopReason: FactoryStopReason | null;
+  progress: FactoryProgress;
+  createdAt: number;
+  updatedAt: number;
+  endedAt: number | null;
+}
+
+// What the runner gets when it claims a run: the run, and the fork's phase sessions to resume.
+export interface FactoryLease {
+  leaseId: string;
+  run: FactoryRun;
+  sessions: Partial<Record<FactoryPhaseRole, string>>;
+  // The fork asked to stop it while no runner held it.
+  stopRequested: boolean;
+}
+
+// The gate's question to the runner: may this pull request carry the review's pass?
+export interface GateRequest {
+  id: string;
+  forkId: string;
+  explorationId: string;
+  pullRequest: number;
+  repoPath: string;
+  // The state the newest run of the fork reached Done with.
+  doneScan: WorkspaceScan;
+}
+
+export type GateVerdict =
+  { posted: true; sha: string; repository: string } | { posted: false; reason: string };
+
+const resolvedIds = (report: ReviewerReport) =>
+  new Set(
+    report.previous
+      .filter((previous) => previous.status === 'resolved')
+      .map((previous) => previous.findingId),
+  );
+
+// The findings that stay open after a review: every earlier one it didn't mark resolved, an
+// earlier one it forgot to mention included, and its new ones.
+export function openAfterReview(before: OpenFinding[], report: ReviewerReport): OpenFinding[] {
+  const resolved = resolvedIds(report);
+  const keptFromBefore = before.filter((finding) => !resolved.has(finding.id));
+  const known = new Set(keptFromBefore.map((finding) => finding.id));
+  const fresh = report.findings
+    .filter((finding) => !known.has(finding.id))
+    .map((finding) => ({ ...finding, answer: null }));
+  // An earlier finding kept open waits for the Builder's next answer.
+  return [...keptFromBefore.map((finding) => ({ ...finding, answer: null })), ...fresh];
+}
+
+// A review approves only with nothing open: an "approved" that leaves findings open, new or old,
+// counts as changes requested.
+export const reviewApproves = (report: ReviewerReport, before: OpenFinding[]) =>
+  report.verdict === 'approved' && openAfterReview(before, report).length === 0;
+
+export type FactoryEvent =
+  | { type: 'built'; report: BuilderReport; scan: WorkspaceScan }
+  | { type: 'reviewed'; report: ReviewerReport }
+  | { type: 'done-scanned'; scan: WorkspaceScan }
+  | { type: 'stop'; reason: FactoryStopReason; detail?: string };
+
+export type FactoryStep = Pick<FactoryRun, 'state' | 'round' | 'stopReason' | 'progress'>;
+
+export class FactoryTransitionError extends Error {}
+
+// The one place a run moves: from its state, on what a phase reported. A review that approves
+// waits in `reviewing` for the Done scan, so Done always carries the state it was reached with.
+export function nextFactoryStep(run: FactoryStep, event: FactoryEvent): FactoryStep {
+  const { state, round, progress } = run;
+  if (!isActiveFactoryState(state)) {
+    throw new FactoryTransitionError(`A run that is ${state} doesn't move any more.`);
+  }
+  if (event.type === 'stop') {
+    return {
+      state: 'stopped',
+      round,
+      stopReason: event.reason,
+      progress: { ...progress, stopDetail: event.detail ?? null },
+    };
+  }
+  if (event.type === 'built') {
+    if (phaseOf(state) !== 'builder') {
+      throw new FactoryTransitionError(`The Builder reported while the run is ${state}.`);
+    }
+    const answers = new Map(event.report.answers.map((answer) => [answer.findingId, answer]));
+    return {
+      state: 'reviewing',
+      round: round + 1,
+      stopReason: null,
+      progress: {
+        ...progress,
+        startScan: progress.startScan ?? event.scan,
+        builtScan: event.scan,
+        builderReport: event.report,
+        approved: false,
+        findings: progress.findings.map((finding) => ({
+          ...finding,
+          answer: answers.get(finding.id) ?? null,
+        })),
+      },
+    };
+  }
+  if (state !== 'reviewing') {
+    throw new FactoryTransitionError(`A review result came while the run is ${state}.`);
+  }
+  if (event.type === 'done-scanned') {
+    if (!progress.approved) {
+      throw new FactoryTransitionError('The run has no approving review to be done with.');
+    }
+    return {
+      state: 'done',
+      round,
+      stopReason: null,
+      progress: { ...progress, doneScan: event.scan },
+    };
+  }
+  if (progress.approved) {
+    throw new FactoryTransitionError('The run already has an approving review.');
+  }
+  const approves = reviewApproves(event.report, progress.findings);
+  const reviewed = {
+    ...progress,
+    reviewedScan: progress.builtScan,
+    reviewSummary: event.report.summary,
+    approved: approves,
+    findings: approves ? [] : openAfterReview(progress.findings, event.report),
+  };
+  if (approves) {
+    return { state: 'reviewing', round, stopReason: null, progress: reviewed };
+  }
+  if (round >= factoryRoundLimit) {
+    return { state: 'stopped', round, stopReason: 'round_limit', progress: reviewed };
+  }
+  return { state: 'fixing', round, stopReason: null, progress: reviewed };
+}
+
+// An approving review that still waits for its Done scan, as after a restart in between.
+export const awaitsDoneScan = (run: FactoryStep) =>
+  run.state === 'reviewing' && run.progress.approved;
+
+const stateNames: Record<ActiveFactoryState, string> = {
+  building: 'Building',
+  reviewing: 'Reviewing',
+  fixing: 'Fixing',
+};
+
+// The one line every turn of a fork with an active run gets in its context.
+export function factoryStatusLine(run: Pick<FactoryRun, 'state' | 'round'>) {
+  if (!isActiveFactoryState(run.state)) return null;
+  const where = run.state === 'building' ? '' : `, round ${run.round} of ${factoryRoundLimit}`;
+  return `Factory: ${stateNames[run.state]}${where}. The workspace is read-only until it ends, or until you call stop_factory.`;
+}
