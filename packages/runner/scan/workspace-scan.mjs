@@ -93,11 +93,29 @@ function git(args, options = {}) {
 
 const splitZ = (output) => output.split('\0').filter(Boolean);
 
-// Only tracked ignore files count: an agent can write the info exclude file and an excludes file
-// named in config without a commit, to hide untracked files from the clean check and fingerprint.
-function untrackedFiles(cwd) {
-  const args = ['ls-files', '--others', '--exclude-per-directory=.gitignore', '-z'];
-  return splitZ(git(['-c', 'core.excludesFile=', ...args], { cwd }).output);
+const isIgnoreFile = (path) => path === '.gitignore' || path.endsWith('/.gitignore');
+
+// Only ignore files committed at the head and unchanged count: an agent can write the info exclude
+// file, an excludes file named in config, or an uncommitted .gitignore, to hide untracked files from
+// the clean check and fingerprint. Git can't read ignore rules from the head alone, so while any
+// uncommitted .gitignore is there, nothing is ignored.
+function untrackedFiles(cwd, head, mismatches) {
+  const listOthers = (...excludes) =>
+    splitZ(
+      git(['-c', 'core.excludesFile=', 'ls-files', '--others', ...excludes, '-z'], { cwd }).output,
+    );
+  const everything = listOthers();
+  const committed = new Set(
+    head === null
+      ? []
+      : splitZ(git(['ls-tree', '-r', '-z', '--name-only', '--full-tree', head], { cwd }).output),
+  );
+  const indexed = splitZ(git(['ls-files', '--cached', '-z'], { cwd }).output);
+  const uncommittedIgnoreFile =
+    everything.some(isIgnoreFile) ||
+    indexed.some((path) => isIgnoreFile(path) && !committed.has(path)) ||
+    mismatches.some((mismatch) => isIgnoreFile(mismatch.slice(0, mismatch.indexOf('\0'))));
+  return uncommittedIgnoreFile ? everything : listOthers('--exclude-per-directory=.gitignore');
 }
 
 // The new side's changed lines of a unified diff with no context, per file.
@@ -169,7 +187,7 @@ function generatedFiles(cwd, paths) {
 }
 
 // Every changed file of a repository since `from`, committed or not, untracked files included.
-function repoChanges(cwd, from, prefix) {
+function repoChanges(cwd, from, prefix, untracked) {
   const base = from ?? emptyTree;
   const diffArgs = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '-M'];
   const numstat = splitZ(git([...diffArgs, '--numstat', '-z', base], { cwd }).output);
@@ -183,7 +201,6 @@ function repoChanges(cwd, from, prefix) {
     changed.push(name);
   }
   const ranges = changedRanges(git([...diffArgs, '--unified=0', base], { cwd }).output);
-  const untracked = untrackedFiles(cwd);
   for (const path of untracked) {
     const lines = lineCount(join(cwd, path));
     if (lines === null) binary.add(path);
@@ -269,8 +286,7 @@ function headMismatches(cwd, head) {
 // file of its head that differs and how, and the content of every untracked file. Null for a clean
 // repository. Two scans of a dirty repository then compare equal only if its uncommitted content
 // didn't move.
-function uncommittedDigest(cwd, trackedStatus, mismatches) {
-  const untracked = untrackedFiles(cwd);
+function uncommittedDigest(cwd, trackedStatus, mismatches, untracked) {
   if (trackedStatus === '' && mismatches.length === 0 && untracked.length === 0) return null;
   const digest = createHash('sha256').update(trackedStatus).update('\0\0');
   for (const mismatch of mismatches) digest.update(mismatch).update('\0\0');
@@ -383,8 +399,10 @@ export function scanWorkspace(options) {
     const trackedStatus = git(['status', '--porcelain=v1', '-z', '--untracked-files=no'], {
       cwd,
     }).output;
-    const uncommitted = uncommittedDigest(cwd, trackedStatus, headMismatches(cwd, head));
-    const changes = repoChanges(cwd, base, path === '.' ? '' : path);
+    const mismatches = headMismatches(cwd, head);
+    const untracked = untrackedFiles(cwd, head, mismatches);
+    const uncommitted = uncommittedDigest(cwd, trackedStatus, mismatches, untracked);
+    const changes = repoChanges(cwd, base, path === '.' ? '' : path, untracked);
     return {
       path,
       head,
