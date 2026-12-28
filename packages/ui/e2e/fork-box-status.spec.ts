@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { Snapshot } from '@shared/types';
 import {
+  awaitFeedback,
   answeredChat,
   attachFakeSession,
   deliverAndAnswer,
   detachFakeSession,
-  shimId,
   test,
 } from './helpers';
 
@@ -111,9 +111,7 @@ test.describe('on a phone', () => {
     await request.post(`/api/explorations/${explorationId}/submit`, {
       data: { forkId: mainForkId, globalMessage: 'Go on' },
     });
-    await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
-      data: { shimId, waitMs: 1_000 },
-    });
+    await awaitFeedback(request, explorationId);
 
     await page.goto(`/e/${explorationId}/map`);
     for (const view of ['map', 'board']) {

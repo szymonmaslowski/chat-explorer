@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import {
+  awaitFeedback,
   attachFakeSession,
   deliverAndAnswer,
   detachFakeSession,
@@ -35,11 +36,7 @@ test('shows the comments an answer part answers as cards above it', async ({ pag
     data: { forkId: answer.forkId, globalMessage: 'And how long to keep them?' },
   });
 
-  const feedback = await (
-    await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
-      data: { shimId, waitMs: 1_000 },
-    })
-  ).json();
+  const feedback = await awaitFeedback(request, explorationId);
   const [fork] = feedback.forks;
   const [question] = fork.userMessages;
   expect(question.text).toContain(`[c:${comment.id}]\n> cache keys\nWhy these?`);
@@ -110,11 +107,7 @@ test('keeps general comments and the reply text as sent cards the answer leads b
   await request.post(`/api/explorations/${explorationId}/submit`, {
     data: { forkId: answer.forkId, globalMessage: 'And how long to keep them?' },
   });
-  const feedback = await (
-    await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
-      data: { shimId, waitMs: 1_000 },
-    })
-  ).json();
+  const feedback = await awaitFeedback(request, explorationId);
   const [fork] = feedback.forks;
   const [question] = fork.userMessages;
   await request.post(`/api/internal/forks/${fork.forkId}/messages`, {
@@ -259,11 +252,7 @@ test('shows the markdown of a comment on the card that answers it', async ({ pag
   await request.post(`/api/explorations/${explorationId}/submit`, {
     data: { forkId: answer.forkId, globalMessage: '' },
   });
-  const feedback = await (
-    await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
-      data: { shimId, waitMs: 1_000 },
-    })
-  ).json();
+  const feedback = await awaitFeedback(request, explorationId);
   const [fork] = feedback.forks;
   await request.post(`/api/internal/forks/${fork.forkId}/messages`, {
     data: {

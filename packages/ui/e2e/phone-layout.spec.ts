@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import type { Snapshot } from '@shared/types';
 import { fakeRunner, newChat } from './coordinator-helpers';
 import {
+  awaitFeedback,
   answeredChat,
   attachFakeSession,
   deliverAndAnswer,
@@ -761,11 +762,7 @@ test('an armed chip holds its open and copy buttons inside its border, in answer
   const forkId = snapshot.forks[0]!.id;
   await attachFakeSession(request, explorationId);
   await request.patch(`/api/internal/forks/${forkId}`, { data: { shimId, summary: chipTitle } });
-  const feedback = await (
-    await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
-      data: { shimId, waitMs: 1_000 },
-    })
-  ).json();
+  const feedback = await awaitFeedback(request, explorationId);
   const [{ forkId: answeringForkId, userMessages }] = feedback.forks;
   const firstMessageId: string = userMessages[0].id;
   await request.post(`/api/internal/forks/${answeringForkId}/messages`, {

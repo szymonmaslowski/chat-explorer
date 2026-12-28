@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { answeredChat, attachFakeSession, detachFakeSession, shimId, test } from './helpers';
+import { awaitFeedback, answeredChat, attachFakeSession, detachFakeSession, test } from './helpers';
 
 test("starts an empty fork after one of Claude's answers and replies there", async ({
   page,
@@ -22,11 +22,7 @@ test("starts an empty fork after one of Claude's answers and replies there", asy
   await page.getByPlaceholder('Reply to Claude').fill('Where should the copy live?');
   await page.getByRole('button', { name: 'Submit' }).click();
   await attachFakeSession(request, explorationId);
-  const feedback = await (
-    await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
-      data: { shimId, waitMs: 1_000 },
-    })
-  ).json();
+  const feedback = await awaitFeedback(request, explorationId);
   await detachFakeSession(request);
   const [fork] = feedback.forks;
   expect(fork.forkId).toBe(forkId);

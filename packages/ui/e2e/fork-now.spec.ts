@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import {
+  awaitFeedback,
   answeredChat,
   attachFakeSession,
   chooseCommentType,
@@ -40,9 +41,7 @@ test('starts a fork from a comment at once, leaving the other drafts and the rep
   await expect(page.getByPlaceholder('Reply to Claude')).toHaveValue('Still typing');
 
   await attachFakeSession(request, explorationId);
-  await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
-    data: { shimId: 'e2e-shim', waitMs: 1_000 },
-  });
+  await awaitFeedback(request, explorationId);
   await detachFakeSession(request);
 
   await expect(page.locator('.queued-submission')).toHaveCount(0);

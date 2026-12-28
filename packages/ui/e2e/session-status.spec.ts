@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { answeredChat, attachFakeSession, detachFakeSession, shimId, test } from './helpers';
+import { awaitFeedback, answeredChat, attachFakeSession, detachFakeSession, test } from './helpers';
 
 test('asks to wake Claude in its terminal when it stopped listening with messages queued', async ({
   page,
@@ -61,9 +61,7 @@ test('shows a working terminal with the pulsing dot of a working fork', async ({
   await page.goto(`/e/${explorationId}`);
   await page.getByPlaceholder('Reply to Claude').fill('Go on');
   await page.getByRole('button', { name: 'Submit' }).click();
-  await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
-    data: { shimId, waitMs: 1_000 },
-  });
+  await awaitFeedback(request, explorationId);
 
   const status = page.locator('.status');
   await expect(status.locator('.label')).toHaveText('working');

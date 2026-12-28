@@ -130,16 +130,29 @@ export async function attachFakeSession(request: APIRequestContext, explorationI
   });
 }
 
+// The fake terminal's await_feedback. Like a terminal that leaves its Brief asks unanswered, it
+// passes over a result that holds nothing but them: they come at once after an answer with no Brief.
+export async function awaitFeedback(request: APIRequestContext, explorationId: string) {
+  for (;;) {
+    const feedback = await (
+      await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
+        data: { shimId, waitMs: 1_000 },
+      })
+    ).json();
+    const onlyBriefAsks =
+      feedback.status === 'feedback' &&
+      feedback.forks.length === 0 &&
+      feedback.notesNeedingTopic.length === 0;
+    if (!onlyBriefAsks) return feedback;
+  }
+}
+
 export async function deliverAndAnswer(
   request: APIRequestContext,
   explorationId: string,
   answer: string,
 ) {
-  const feedback = await (
-    await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
-      data: { shimId, waitMs: 1_000 },
-    })
-  ).json();
+  const feedback = await awaitFeedback(request, explorationId);
   const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
   const tip = snapshot.messages.at(-1);
   await request.post(`/api/internal/forks/${tip.forkId}/messages`, {
