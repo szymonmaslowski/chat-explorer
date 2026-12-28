@@ -112,9 +112,10 @@ const confirmedLater = computed(() =>
 const asking = ref(false);
 const asked = ref(false);
 const askError = ref<string | null>(null);
-// A new Brief, or the fork's next turn, answers the ask.
+// A new Brief, the fork's next turn, or a reply too long to keep answers the ask. A quick ask can
+// start and end between two updates of the page, so working may never be seen.
 watch(
-  () => [props.brief?.updatedAt, props.working] as const,
+  () => [props.brief?.updatedAt, props.working, props.tooLongBrief] as const,
   () => {
     asked.value = false;
   },
