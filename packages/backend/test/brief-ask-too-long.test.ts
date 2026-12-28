@@ -51,7 +51,7 @@ describe('a reply to the Brief ask whose Brief is over the limit', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { reply, run, store, mainForkId } = askedFork();
     reply(block(3_415), block(3_100));
-    expect(run().tooLongBrief).toBe('x'.repeat(3_100));
+    expect(run().tooLongBrief).toEqual({ text: 'x'.repeat(3_100), length: 3_100 });
     expect(store.forkBrief(mainForkId)).toBeNull();
     reply('<brief>\nShort enough.\n</brief>');
     expect(run().tooLongBrief).toBeNull();
@@ -72,6 +72,14 @@ describe('a reply to the Brief ask whose Brief is over the limit', () => {
     const cover = written.store.readFork(written.mainForkId).messages.at(-1)!.id;
     written.store.keepWrittenBrief(written.mainForkId, cover, 'From the writer.', null);
     expect(written.run().tooLongBrief).toBeNull();
+  });
+
+  it('is kept cut when very long, with its whole length for the page and the next ask', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { ask, reply, run } = askedFork();
+    reply(block(50_000), block(40_000));
+    expect(run().tooLongBrief).toEqual({ text: 'x'.repeat(12_000), length: 40_000 });
+    expect(ask().text).toMatch(/^Your Brief was 40,000 characters/);
   });
 
   it("is named, with its length, in the reader's next ask", () => {

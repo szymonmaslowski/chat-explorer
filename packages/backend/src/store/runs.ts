@@ -20,7 +20,12 @@ import type { EventBus } from './event-bus.js';
 import { newId } from './ids.js';
 import type { ChatStore } from './store.js';
 import { type Lease, type PendingMessage, type RunUsage } from '@chat-explorer/shared/protocol.js';
-import { briefRulesChange, briefTooLongNote, tooLongBrief } from '@chat-explorer/shared/brief.js';
+import {
+  briefRulesChange,
+  briefTooLongNote,
+  tooLongBrief,
+  tooLongBriefShownLength,
+} from '@chat-explorer/shared/brief.js';
 
 export const leaseMs = 60_000;
 
@@ -207,7 +212,7 @@ export class RunStore {
     this.askingBrief.add(leaseId);
     this.briefAsksTaken.add(forkId);
     // The reader asks again after a reply that was too long: the agent hears how long it was.
-    const tooLong = row.too_long_brief;
+    const tooLong = toForkRun(row).tooLongBrief;
     return tooLong ? { ...ask, text: `${briefTooLongNote(tooLong.length)}\n\n${ask.text}` } : ask;
   }
 
@@ -572,11 +577,14 @@ export class RunStore {
     return answered;
   }
 
-  // A reply to the ask is never posted, so a Brief in it over the limit is kept here for the page.
+  // A reply to the ask is never posted, so a Brief in it over the limit is kept here for the page:
+  // cut, as the run goes to the page with every change, with the whole Brief's length.
   private setTooLongBrief(forkId: string, text: string | null) {
     const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
-    if (!row || row.too_long_brief === text) return;
-    this.update(forkId, { too_long_brief: text });
+    const shown = text === null ? null : text.slice(0, tooLongBriefShownLength);
+    const length = text === null ? null : text.length;
+    if (!row || (row.too_long_brief === shown && row.too_long_brief_length === length)) return;
+    this.update(forkId, { too_long_brief: shown, too_long_brief_length: length });
     this.publishRun(forkId);
   }
 

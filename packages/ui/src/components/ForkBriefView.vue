@@ -25,7 +25,7 @@ const props = defineProps<{
   path: MessageHead[];
   working: boolean;
   // The newest reply to the Brief ask that was over the limit, which is never posted.
-  tooLongBrief: string | null;
+  tooLongBrief: { text: string; length: number } | null;
 }>();
 
 const route = useRoute();
@@ -115,7 +115,7 @@ const askError = ref<string | null>(null);
 // A new Brief, the fork's next turn, or a reply too long to keep answers the ask. A quick ask can
 // start and end between two updates of the page, so working may never be seen.
 watch(
-  () => [props.brief?.updatedAt, props.working, props.tooLongBrief] as const,
+  () => [props.brief?.updatedAt, props.working, props.tooLongBrief?.text] as const,
   () => {
     asked.value = false;
   },
@@ -123,7 +123,7 @@ watch(
 async function askForBrief() {
   asking.value = true;
   askError.value = null;
-  const answer = () => [props.brief?.updatedAt, props.tooLongBrief].join();
+  const answer = () => [props.brief?.updatedAt, props.tooLongBrief?.text].join();
   const before = answer();
   try {
     await api.askForBrief(props.fork.id);
@@ -158,7 +158,12 @@ async function askForBrief() {
     <!-- eslint-disable-next-line vue/no-v-html -->
     <div v-if="brief" class="brief-text" @click="onClick" v-html="html" />
     <p v-else class="muted">No brief yet.</p>
-    <BriefTooLong v-if="tooLongBrief" :text="tooLongBrief" :exploration-id="fork.explorationId" />
+    <BriefTooLong
+      v-if="tooLongBrief"
+      :text="tooLongBrief.text"
+      :length="tooLongBrief.length"
+      :exploration-id="fork.explorationId"
+    />
 
     <div v-if="outOfDate" class="out-of-date" role="status">
       <p v-if="brief && covered && coveredLink">

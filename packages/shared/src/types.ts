@@ -317,8 +317,9 @@ export interface ForkRun {
   contextTokens: number | null;
   contextWindow: number | null;
   // The newest Brief written in reply to the Brief ask that was over the limit, so not kept; null
-  // once a Brief is kept. A reply to the ask is never posted, so the page shows it from here.
-  tooLongBrief: string | null;
+  // once a Brief is kept. A reply to the ask is never posted, so the page shows it from here. The
+  // text is cut to `tooLongBriefShownLength`; `length` is the whole Brief's.
+  tooLongBrief: { text: string; length: number } | null;
   updatedAt: number;
 }
 

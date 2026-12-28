@@ -30,7 +30,7 @@ async function mountView() {
     brief: null,
     path: [{ id: 'm1', forkId: 'fork_one', role: 'assistant', createdAt: 1 } as MessageHead],
     working: false,
-    tooLongBrief: null as string | null,
+    tooLongBrief: null as { text: string; length: number } | null,
   };
   return mount(ForkBriefView, { props, global: { plugins: [router] } });
 }
@@ -42,7 +42,7 @@ it('offers to ask again once a reply to the ask was too long, though no turn was
   expect(view.text()).toContain('Asked the fork for a fresh Brief.');
 
   // The ask started and ended between two updates of the page: only its too-long reply arrives.
-  await view.setProps({ tooLongBrief: 'x'.repeat(3_100) });
+  await view.setProps({ tooLongBrief: { text: 'x'.repeat(3_100), length: 3_100 } });
   expect(view.text()).not.toContain('Asked the fork for a fresh Brief.');
   expect(view.get('.out-of-date button').text()).toBe('Write a Brief');
   expect(view.text()).toContain('Brief too long, not saved (3,100 of 3,000 characters)');
@@ -55,9 +55,16 @@ it("isn't left asked when the reply comes before the ask's request returns", asy
   );
   const view = await mountView();
   await view.get('button').trigger('click');
-  await view.setProps({ tooLongBrief: 'x'.repeat(3_100) });
+  await view.setProps({ tooLongBrief: { text: 'x'.repeat(3_100), length: 3_100 } });
   respond();
   await flushPromises();
   expect(view.text()).not.toContain('Asked the fork for a fresh Brief.');
   expect(view.get('.out-of-date button').text()).toBe('Write a Brief');
+});
+
+it('says how long a too-long Brief was, and that only its start is shown when it was cut', async () => {
+  const view = await mountView();
+  await view.setProps({ tooLongBrief: { text: 'x'.repeat(12_000), length: 50_000 } });
+  expect(view.text()).toContain('Brief too long, not saved (50,000 of 3,000 characters)');
+  expect(view.text()).toContain('Cut here: the first 12,000 characters are shown.');
 });
