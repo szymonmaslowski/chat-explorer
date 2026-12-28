@@ -50,6 +50,14 @@ function changes(value: unknown): ScanChange[] {
   });
 }
 
+function remotes(value: unknown) {
+  if (!Array.isArray(value) || value.length > 50) fail('remotes that are not a list');
+  return value.map((url: unknown) => {
+    if (typeof url !== 'string' || url.length > maxPath || /[\0\n]/.test(url)) fail('a bad remote');
+    return url;
+  });
+}
+
 const count = (value: unknown) =>
   Number.isInteger(value) && Number(value) >= 0 ? Number(value) : 0;
 
@@ -67,6 +75,7 @@ export function checkedScan(value: unknown): ScanResult {
         head: sha(repo.head, true),
         base: sha(repo.base, true),
         clean: repo.clean === true,
+        remotes: remotes(repo.remotes),
         changes: changes(repo.changes),
         moreChanges: count(repo.moreChanges),
       };

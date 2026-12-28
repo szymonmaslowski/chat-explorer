@@ -213,4 +213,56 @@ describe.skipIf(!hasGit)('scanning a workspace (needs git)', () => {
 
     expect(spawnSync('test', ['-e', marker]).status).not.toBe(0);
   });
+
+  it.each(['--skip-worktree', '--assume-unchanged'])(
+    'counts a repository not clean when %s hides a changed file from git status',
+    (flag) => {
+      const { workspace, scan } = setup();
+      const app = repoWith(workspace, 'app', { 'a.txt': 'a\n' });
+      git(app, 'update-index', flag, 'a.txt');
+      write(join(app, 'a.txt'), 'changed\n');
+
+      const result = scan();
+
+      expect(git(app, 'status', '--porcelain')).toBe('');
+      expect(result.repos[0]).toMatchObject({ path: 'app', clean: false });
+    },
+  );
+
+  it('counts a repository not clean when a clean filter hides a change', () => {
+    const { workspace, scan } = setup();
+    const app = repoWith(workspace, 'app', {
+      'a.txt': 'a\n',
+      '.gitattributes': 'a.txt filter=hide\n',
+    });
+    git(app, 'config', 'filter.hide.clean', 'git show HEAD:a.txt');
+    write(join(app, 'a.txt'), 'changed\n');
+    // Staged through the filter, the change leaves both the index and status as committed.
+    git(app, 'add', 'a.txt');
+
+    const result = scan();
+
+    expect(git(app, 'status', '--porcelain')).toBe('');
+    expect(result.repos[0]).toMatchObject({ clean: false });
+  });
+
+  it('keeps a repository clean, and the snapshot the same, when nothing changed', () => {
+    const { workspace, scan } = setup();
+    repoWith(workspace, 'app', { 'a.txt': 'a\n', 'run.sh': 'echo\n' });
+    write(join(workspace, 'notes.md'), 'one\n');
+
+    const first = scan();
+    const second = scan();
+
+    expect(second.repos[0]).toMatchObject({ clean: true });
+    expect(second.snapshot).toBe(first.snapshot);
+  });
+
+  it("records a repository's remotes", () => {
+    const { workspace, scan } = setup();
+    const app = repoWith(workspace, 'app', { 'a.txt': 'a\n' });
+    git(app, 'remote', 'add', 'upstream', 'https://github.com/owner/app.git');
+
+    expect(scan().repos[0]!.remotes).toEqual(['https://github.com/owner/app.git']);
+  });
 });

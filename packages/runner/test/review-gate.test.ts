@@ -1,6 +1,15 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { GateRequest } from '@chat-explorer/shared/factory.js';
-import { hostedRepository, reviewGate, type GitHost } from '../src/factory/review-gate.js';
+import {
+  hostedRepository,
+  reviewAppHost,
+  reviewGate,
+  type GitHost,
+} from '../src/factory/review-gate.js';
 
 const reviewed = 'a'.repeat(40);
 
@@ -17,7 +26,13 @@ function fakeHost(headSha = reviewed) {
   return { host, posted };
 }
 
-const request = (extra: Partial<GateRequest> = {}, clean = true): GateRequest => ({
+const defaultRemotes = ['git@github.com:someone/fork.git', 'https://github.com/owner/app.git'];
+
+const request = (
+  extra: Partial<GateRequest> = {},
+  clean = true,
+  remotes = defaultRemotes,
+): GateRequest => ({
   id: 'gate_1',
   forkId: 'fork_1',
   explorationId: 'chat_1',
@@ -25,21 +40,16 @@ const request = (extra: Partial<GateRequest> = {}, clean = true): GateRequest =>
   repoPath: 'app',
   doneScan: {
     snapshot: 'b'.repeat(40),
-    repos: [{ path: 'app', head: reviewed, base: null, clean }],
+    repos: [{ path: 'app', head: reviewed, base: null, clean, remotes }],
     removed: [],
     takenAt: 0,
   },
   ...extra,
 });
 
-function setup(options: { headSha?: string; remotes?: string[] } = {}) {
+function setup(options: { headSha?: string } = {}) {
   const { host, posted } = fakeHost(options.headSha);
-  const gate = reviewGate({
-    host,
-    workspaceOf: () => '/work/fork_1',
-    remotesOf: () =>
-      options.remotes ?? ['git@github.com:someone/fork.git', 'https://github.com/owner/app.git'],
-  });
+  const gate = reviewGate({ host, workspaceOf: () => '/work/fork_1' });
   return { gate, posted };
 }
 
@@ -63,9 +73,9 @@ describe('the review gate', () => {
 
   it.each([
     [
-      'no remote is the pull request repository',
-      { remotes: ['https://github.com/other/app.git'] },
-      request(),
+      'no remote recorded at Done is the pull request repository',
+      {},
+      request({}, true, ['https://github.com/other/app.git']),
     ],
     ['the repository was dirty at Done', {}, request({}, false)],
     ['the head moved after Done', { headSha: 'c'.repeat(40) }, request()],
@@ -91,5 +101,38 @@ describe("a remote's repository on the git host", () => {
     ['https://github.com.evil.example/owner/app.git', null],
   ])('reads %s as %s', (url, repository) => {
     expect(hostedRepository(url)).toBe(repository);
+  });
+});
+
+describe("the review App's git host", () => {
+  it('makes one installation token for a check and uses it for both calls', async () => {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const keyFile = join(mkdtempSync(join(tmpdir(), 'review-app-')), 'key.pem');
+    writeFileSync(keyFile, privateKey.export({ type: 'pkcs8', format: 'pem' }));
+    const asked: string[] = [];
+    const fakeFetch = (async (url: string) => {
+      asked.push(new URL(url).pathname);
+      if (url.endsWith('/access_tokens')) {
+        const expiresAt = new Date(Date.now() + 60 * 60_000).toISOString();
+        return Response.json({ token: 'installation-token', expires_at: expiresAt });
+      }
+      if (url.endsWith('/pulls/7')) {
+        return Response.json({
+          head: { sha: reviewed },
+          base: { repo: { full_name: 'owner/app' } },
+        });
+      }
+      return Response.json({}, { status: 201 });
+    }) as typeof fetch;
+    const gate = reviewGate({
+      host: reviewAppHost({ appId: '1', installationId: '2', file: keyFile }, fakeFetch),
+      workspaceOf: () => '/work/fork_1',
+    });
+
+    const verdict = await gate.check(request());
+
+    expect(verdict).toMatchObject({ posted: true });
+    expect(asked.filter((path) => path.endsWith('/access_tokens'))).toHaveLength(1);
+    rmSync(join(keyFile, '..'), { recursive: true, force: true });
   });
 });

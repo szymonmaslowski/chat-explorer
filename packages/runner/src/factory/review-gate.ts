@@ -1,6 +1,5 @@
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import type { GateRequest, GateVerdict } from '@chat-explorer/shared/factory.js';
 import { appJwt } from '../github-app.js';
 import type { ReviewAppConfig } from '../runner-config.js';
@@ -33,30 +32,6 @@ export function hostedRepository(url: string) {
   return match ? `${match[1]}/${match[2]}`.toLowerCase() : null;
 }
 
-// A repository's remote URLs, read from its config without its includes and with nothing it names
-// run: the fork could have written that config.
-export function remoteUrls(repository: string) {
-  const result = spawnSync(
-    'git',
-    [
-      '-c',
-      'core.fsmonitor=false',
-      '-C',
-      repository,
-      'config',
-      '--local',
-      '--no-includes',
-      '--get-regexp',
-      '^remote\\..*\\.url$',
-    ],
-    { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } },
-  );
-  return (result.stdout ?? '')
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => line.slice(line.indexOf(' ') + 1));
-}
-
 // The gate: a pull request may carry the review's pass only for the exact head a factory run
 // reached Done with, from a repository that was clean then and whose remote is the pull request's
 // own repository. Everything it checks comes from the runner's records and the git host, never
@@ -64,9 +39,7 @@ export function remoteUrls(repository: string) {
 export function reviewGate(options: {
   host: GitHost;
   workspaceOf: (request: GateRequest) => string;
-  remotesOf?: (repository: string) => string[];
 }): ReviewGate {
-  const remotesOf = options.remotesOf ?? remoteUrls;
   return {
     async check(request) {
       const workspace = options.workspaceOf(request);
@@ -87,7 +60,7 @@ export function reviewGate(options: {
         );
       }
       const candidates = [
-        ...new Set(remotesOf(join(workspace, path)).flatMap((url) => hostedRepository(url) ?? [])),
+        ...new Set(reviewed.remotes.flatMap((url) => hostedRepository(url) ?? [])),
       ];
       if (candidates.length === 0) {
         return refuse(`${path} has no remote on the git host.`);
@@ -128,24 +101,34 @@ const apiHeaders = (token: string) => ({
   'X-GitHub-Api-Version': '2022-11-28',
 });
 
-// The git host as the review App sees it: a fresh installation token for each check, made with
-// the App's key, which only this process reads.
+// A token kept until this long before it runs out, so one check's calls share it.
+const tokenMarginMs = 5 * 60_000;
+
+// The git host as the review App sees it, with installation tokens made with the App's key, which
+// only this process reads.
 export function reviewAppHost(
   app: ReviewAppConfig,
   fetchImplementation: typeof fetch = fetch,
 ): GitHost {
+  let current: { token: string; expiresAt: number } | null = null;
   const token = async () => {
+    if (current && current.expiresAt - tokenMarginMs > Date.now()) return current.token;
     const jwt = appJwt(app.appId, readFileSync(app.file, 'utf8'));
     const response = await fetchImplementation(
       `https://api.github.com/app/installations/${app.installationId}/access_tokens`,
       { method: 'POST', headers: apiHeaders(jwt), signal: AbortSignal.timeout(30_000) },
     );
-    const body = (await response.json().catch(() => ({}))) as { token?: string; message?: string };
+    const body = (await response.json().catch(() => ({}))) as {
+      token?: string;
+      expires_at?: string;
+      message?: string;
+    };
     if (!response.ok || !body.token) {
       throw new Error(
         `The review App got no token: ${response.status} ${body.message ?? ''}`.trim(),
       );
     }
+    current = { token: body.token, expiresAt: Date.parse(body.expires_at ?? '') || 0 };
     return body.token;
   };
   return {

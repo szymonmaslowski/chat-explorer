@@ -7,7 +7,10 @@
 // the workspace holds, and lists the repositories, which its status shows as untracked folders.
 // Git can't track a nested repository's files from outside, so each one is read with its own git.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
+  lstatSync,
+  readlinkSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -218,6 +221,58 @@ function headOf(cwd) {
   return result.ok ? result.output.trim() : null;
 }
 
+// Whether every file the head commit holds is in the working tree exactly as committed, content
+// and mode. Git's own status trusts the index's flags (skip-worktree, assume-unchanged) and the
+// clean filters the repository's config names, all of which an agent can set, so the files are
+// hashed here the way git hashes a blob, with no filter.
+function matchesHead(cwd, head) {
+  if (head === null) return true;
+  const format = git(['rev-parse', '--show-object-format'], { cwd, allowFailure: true });
+  const algorithm = format.ok && format.output.trim() === 'sha256' ? 'sha256' : 'sha1';
+  const blobHash = (content) =>
+    createHash(algorithm).update(`blob ${content.length}\0`).update(content).digest('hex');
+  const entries = splitZ(git(['ls-tree', '-r', '-z', '--full-tree', head], { cwd }).output);
+  for (const entry of entries) {
+    const [meta, path] = [
+      entry.slice(0, entry.indexOf('\t')),
+      entry.slice(entry.indexOf('\t') + 1),
+    ];
+    const [mode, type, hash] = meta.split(' ');
+    // A submodule is its own repository, read on its own if the scan finds it.
+    if (type === 'commit') continue;
+    const file = join(cwd, path);
+    let stat;
+    try {
+      stat = lstatSync(file);
+    } catch {
+      return false;
+    }
+    if (mode === '120000') {
+      if (!stat.isSymbolicLink() || blobHash(Buffer.from(readlinkSync(file))) !== hash)
+        return false;
+      continue;
+    }
+    if (!stat.isFile()) return false;
+    const executable = (stat.mode & 0o111) !== 0;
+    if (executable !== (mode === '100755')) return false;
+    if (blobHash(readFileSync(file)) !== hash) return false;
+  }
+  return true;
+}
+
+// The repository's remote URLs, read here, where nothing its config names can reach the host.
+function remotesOf(cwd) {
+  const result = git(
+    ['config', '--local', '--no-includes', '--get-regexp', '^remote\\..*\\.url$'],
+    { cwd, allowFailure: true },
+  );
+  return result.output
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.slice(line.indexOf(' ') + 1))
+    .sort();
+}
+
 function shadowGit(options, args, allowFailure = false) {
   return git([`--git-dir=${options.shadow}`, `--work-tree=${options.workspace}`, ...args], {
     cwd: options.workspace,
@@ -257,6 +312,11 @@ function snapshot(options, repos) {
     const excluded = repos.map((path) => `:(exclude,literal)${path}`);
     shadowGit(options, ['add', '-A', '--', '.', ...excluded]);
   }
+  // Unchanged files keep the snapshot they had, so two scans of the same files compare equal.
+  const previous = shadowGit(options, ['rev-parse', '--verify', '-q', 'HEAD'], true);
+  if (previous.ok && shadowGit(options, ['diff', '--cached', '--quiet', 'HEAD'], true).ok) {
+    return previous.output.trim();
+  }
   shadowGit(options, [
     '-c',
     'user.name=factory',
@@ -295,9 +355,10 @@ export function scanWorkspace(options) {
     const base =
       previous === null ? head : earlier && !replaced ? earlier.base : baseOfNewRepo(cwd, head);
     const clean =
-      git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], { cwd }).output === '';
+      git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], { cwd }).output === '' &&
+      matchesHead(cwd, head);
     const changes = repoChanges(cwd, base, path === '.' ? '' : path);
-    return { path, head, base, clean, changes };
+    return { path, head, base, clean, changes, remotes: remotesOf(cwd) };
   });
   for (const earlier of before.values()) removed.push({ path: earlier.path, head: earlier.head });
   const shadowHead = snapshot(options, repos);

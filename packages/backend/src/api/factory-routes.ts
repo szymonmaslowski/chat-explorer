@@ -16,6 +16,7 @@ const repoScan = z.object({
   head: sha.nullable(),
   base: sha.nullable(),
   clean: z.boolean(),
+  remotes: z.array(z.string().max(1_000)).max(50),
 });
 const workspaceScan = z.object({
   snapshot: sha,

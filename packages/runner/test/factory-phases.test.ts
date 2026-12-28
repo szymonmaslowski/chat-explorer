@@ -83,6 +83,7 @@ const scanResult = (outside: ScanResult['outside']['changes'] = []): ScanResult 
       head: sha('c'),
       base: sha('b'),
       clean: true,
+      remotes: [],
       changes: [
         {
           path: 'app/src/main.ts',
@@ -117,7 +118,7 @@ const run = (round: number, findings: OpenFinding[] = []): FactoryRun => ({
       round > 1
         ? {
             snapshot: sha('a'),
-            repos: [{ path: 'app', head: sha('e'), base: sha('b'), clean: true }],
+            repos: [{ path: 'app', head: sha('e'), base: sha('b'), clean: true, remotes: [] }],
             removed: [],
             takenAt: 0,
           }

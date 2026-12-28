@@ -11,6 +11,7 @@ export interface ScannedRepo {
   base: string | null;
   clean: boolean;
   changes: ScanChange[];
+  remotes: string[];
   moreChanges: number;
 }
 
