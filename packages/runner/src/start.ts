@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { capabilitiesReport } from './capabilities.js';
+import { checkSessionOperations } from './claude-session-check.js';
 import {
   claudeCodeEngine,
   containerName,
@@ -98,10 +99,13 @@ export async function startRunner(options: StartRunnerOptions) {
   if (!version) throw new Error('Claude Code is not installed, so the runner has no version.');
   const { image, newImage } = await startingImage(version, options.log);
   let currentImage = image;
+  // Set once the image check has run: the capabilities are reported again with its result.
+  let checkSessions: (image: string) => void = () => {};
   newImage?.then(
     (built) => {
       currentImage = built;
       options.log(`Runs now use ${built}.`);
+      checkSessions(built);
     },
     (error: Error) => options.log(error.message),
   );
@@ -142,6 +146,16 @@ export async function startRunner(options: StartRunnerOptions) {
       .capacity(capacity)
       .catch((error: Error) => options.log(`Runner: ${error.message}`));
   };
+  checkSessions = (checked) =>
+    void checkSessionOperations(checked).then((result) => {
+      if (checked !== currentImage) return;
+      capabilities.sessionOperations = result;
+      if (!result.available) {
+        options.log(`Sessions can't be copied or cut with ${checked}: ${result.reason}`);
+      }
+      void reportCapabilities();
+    });
+  checkSessions(currentImage);
   // Repeated, so the page sees memory as it frees, and the backend stops counting a runner that
   // went away.
   setInterval(() => void reportCapacity(), 15_000).unref();
