@@ -40,6 +40,9 @@ const state = computed(() => openExploration(props.fork.explorationId));
 const runShown = computed(() =>
   shownRun(props.fork, state.value.messages, state.value.forkRuns.get(props.fork.id)),
 );
+const messagesLabel = computed(
+  () => `${props.messageCount} message${props.messageCount === 1 ? '' : 's'}`,
+);
 const bookmarksLabel = computed(
   () => `${props.bookmarkCount} bookmark${props.bookmarkCount === 1 ? '' : 's'}`,
 );
@@ -114,9 +117,8 @@ function pick(action: () => void) {
           :connected="state.connected"
           :exploration-id="fork.explorationId"
         />
-        <span v-title-when-clipped class="count">
-          {{ messageCount }} message{{ messageCount === 1 ? '' : 's' }}
-          <span v-if="archived">· archived</span>
+        <span class="messages" role="img" :aria-label="messagesLabel" :title="messagesLabel">
+          <MediaIcon name="thread" />{{ messageCount }}
         </span>
         <span
           v-if="bookmarkCount"
@@ -126,6 +128,15 @@ function pick(action: () => void) {
           :title="bookmarksLabel"
         >
           <BookmarkBadge :count="bookmarkCount" />
+        </span>
+        <span
+          v-if="archived"
+          class="archived-mark"
+          role="img"
+          aria-label="Archived"
+          title="Archived"
+        >
+          <MediaIcon name="archive" />
         </span>
       </span>
     </RouterLink>
@@ -280,18 +291,17 @@ function pick(action: () => void) {
   align-items: center;
   gap: 0.4rem;
   margin-top: auto;
-  /* Into the space kept for the actions button, which sits higher, but short of the unread dot. */
-  margin-right: -0.6rem;
   font-size: 0.75rem;
   color: var(--text-muted);
 }
 
-.count {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.archived-mark {
+  display: inline-flex;
+}
+
+.archived-mark :deep(.media-icon) {
+  width: 0.95rem;
+  height: 0.95rem;
 }
 
 .coding {
@@ -304,14 +314,19 @@ function pick(action: () => void) {
   height: 0.8rem;
 }
 
-.bookmarks {
+.messages {
   display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
 }
 
-/* The badge by the fork's name is 1.25rem wide; a little narrower still keeps its count readable. */
-.bookmarks :deep(.bookmark-badge) {
-  width: 1.1rem;
-  height: 1.32rem;
+.messages :deep(.media-icon) {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.bookmarks {
+  display: inline-flex;
 }
 
 .more {
