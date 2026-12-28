@@ -748,10 +748,13 @@ describe.runIf(dockerTests)('factory phases: container checklist', () => {
 
   // The fork's own container runs the same probe with a pass that reaches the job tools, so its
   // request does reach the stand-in daemon: proof the stand-in counts what gets through.
-  it.each(['builder', 'reviewer'] as const)('lets the %s reach the daemon not at all', (role) => {
+  it("the stand-in daemon records the fork's tools call", () => {
     expect(probed.readOnlyFork.daemonSaw).toMatchObject([
       { port: dockerPort + 1, method: 'POST', path: '/api/tools/mcp' },
     ]);
+  });
+
+  it.each(['builder', 'reviewer'] as const)('lets the %s reach the daemon not at all', (role) => {
     expect(probed[role].daemonSaw).toEqual([]);
   });
 
