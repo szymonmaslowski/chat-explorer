@@ -284,4 +284,62 @@ describe.skipIf(!hasGit)('scanning a workspace (needs git)', () => {
     expect(unchanged.uncommitted).toBe(first.uncommitted);
     expect(moved.uncommitted).not.toBe(first.uncommitted);
   });
+
+  // Ways an agent can ignore a file without changing a tracked file.
+  const untrackedIgnoreRules: [string, (repo: string) => void][] = [
+    ['the info exclude file', (repo) => write(join(repo, '.git/info/exclude'), 'hidden.txt\n')],
+    [
+      'an excludes file the repository config names',
+      (repo) => {
+        const excludes = join(repo, '..', 'excludes');
+        write(excludes, 'hidden.txt\n');
+        git(repo, 'config', 'core.excludesFile', excludes);
+      },
+    ],
+  ];
+
+  it.each(untrackedIgnoreRules)(
+    'counts a repository not clean when %s hides an untracked file',
+    (_, hide) => {
+      const { workspace, scan } = setup();
+      const app = repoWith(workspace, 'app', { 'a.txt': 'a\n' });
+      hide(app);
+      write(join(app, 'hidden.txt'), 'hidden\n');
+
+      const result = scan();
+
+      expect(git(app, 'status', '--porcelain')).toBe('');
+      expect(result.repos[0]).toMatchObject({
+        clean: false,
+        changes: [expect.objectContaining({ path: 'app/hidden.txt', untracked: true })],
+      });
+    },
+  );
+
+  it.each(untrackedIgnoreRules)(
+    'moves the fingerprint when an untracked file hidden by %s changes',
+    (_, hide) => {
+      const { workspace, scan } = setup();
+      const app = repoWith(workspace, 'app', { 'a.txt': 'a\n' });
+      write(join(app, 'a.txt'), 'edit\n');
+      hide(app);
+      write(join(app, 'hidden.txt'), 'first\n');
+
+      const first = scan().repos[0]!;
+      write(join(app, 'hidden.txt'), 'second\n');
+      const moved = scan().repos[0]!;
+
+      expect(moved.uncommitted).not.toBe(first.uncommitted);
+    },
+  );
+
+  it('keeps a repository clean when only a file its tracked ignore rules ignore is untracked', () => {
+    const { workspace, scan } = setup();
+    const app = repoWith(workspace, 'app', { '.gitignore': 'build/\n', 'a.txt': 'a\n' });
+    write(join(app, 'build/out.txt'), 'out\n');
+
+    const result = scan();
+
+    expect(result.repos[0]).toMatchObject({ clean: true, uncommitted: null, changes: [] });
+  });
 });

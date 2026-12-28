@@ -93,6 +93,13 @@ function git(args, options = {}) {
 
 const splitZ = (output) => output.split('\0').filter(Boolean);
 
+// Only tracked ignore files count: an agent can write the info exclude file and an excludes file
+// named in config without a commit, to hide untracked files from the clean check and fingerprint.
+function untrackedFiles(cwd) {
+  const args = ['ls-files', '--others', '--exclude-per-directory=.gitignore', '-z'];
+  return splitZ(git(['-c', 'core.excludesFile=', ...args], { cwd }).output);
+}
+
 // The new side's changed lines of a unified diff with no context, per file.
 export function changedRanges(diff) {
   const files = new Map();
@@ -176,9 +183,7 @@ function repoChanges(cwd, from, prefix) {
     changed.push(name);
   }
   const ranges = changedRanges(git([...diffArgs, '--unified=0', base], { cwd }).output);
-  const untracked = splitZ(
-    git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd }).output,
-  );
+  const untracked = untrackedFiles(cwd);
   for (const path of untracked) {
     const lines = lineCount(join(cwd, path));
     if (lines === null) binary.add(path);
@@ -260,16 +265,15 @@ function headMismatches(cwd, head) {
   return mismatches;
 }
 
-// A fingerprint of a repository's uncommitted state: what status lists, every file of its head that
-// differs and how, and the content of every untracked file. Null for a clean repository. Two scans
-// of a dirty repository then compare equal only if its uncommitted content didn't move.
-function uncommittedDigest(cwd, status, mismatches) {
-  if (status === '' && mismatches.length === 0) return null;
-  const digest = createHash('sha256').update(status).update('\0\0');
+// A fingerprint of a repository's uncommitted state: what status lists of its tracked files, every
+// file of its head that differs and how, and the content of every untracked file. Null for a clean
+// repository. Two scans of a dirty repository then compare equal only if its uncommitted content
+// didn't move.
+function uncommittedDigest(cwd, trackedStatus, mismatches) {
+  const untracked = untrackedFiles(cwd);
+  if (trackedStatus === '' && mismatches.length === 0 && untracked.length === 0) return null;
+  const digest = createHash('sha256').update(trackedStatus).update('\0\0');
   for (const mismatch of mismatches) digest.update(mismatch).update('\0\0');
-  const untracked = splitZ(
-    git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd }).output,
-  );
   for (const path of untracked.sort()) {
     let content;
     try {
@@ -376,8 +380,10 @@ export function scanWorkspace(options) {
     if (replaced) removed.push({ path, head: earlier.head });
     const base =
       previous === null ? head : earlier && !replaced ? earlier.base : baseOfNewRepo(cwd, head);
-    const status = git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], { cwd }).output;
-    const uncommitted = uncommittedDigest(cwd, status, headMismatches(cwd, head));
+    const trackedStatus = git(['status', '--porcelain=v1', '-z', '--untracked-files=no'], {
+      cwd,
+    }).output;
+    const uncommitted = uncommittedDigest(cwd, trackedStatus, headMismatches(cwd, head));
     const changes = repoChanges(cwd, base, path === '.' ? '' : path);
     return {
       path,
