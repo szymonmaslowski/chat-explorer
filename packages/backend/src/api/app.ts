@@ -954,7 +954,7 @@ export function createApp(options: AppOptions) {
     // A reply to the Brief ask posts nothing and ends no turn.
     if (!message) return context.json({ messageId: null, brief: store.forkBrief(forkId) });
     options.runs.finishShimTurn(forkId, body.shimId, body.inReplyTo, message.id);
-    hub.noteTerminalAnswer(store.forkExplorationId(forkId), forkId, message.id);
+    hub.noteTerminalAnswer(store.forkExplorationId(forkId), body.shimId, forkId, message.id);
     hub.refreshStatus(store.forkExplorationId(forkId));
     return context.json({ messageId: message.id }, 201);
   });

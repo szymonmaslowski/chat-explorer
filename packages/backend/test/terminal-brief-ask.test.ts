@@ -70,6 +70,17 @@ describe("the terminal's Brief ask", () => {
     expect(result.forks[0].briefReminder).toContain('Your last reply had no Brief');
   });
 
+  it('is not made to a session that took over before it heard it', async () => {
+    const { store, request, write, question, explorationId } = await setup();
+    await write(question, 'The answer, with no Brief.');
+    store.attach({ explorationId, shimId: 'shim-b', sessionId: 'session-b', takeover: true });
+    const result = await request(`/api/internal/explorations/${explorationId}/feedback`, {
+      method: 'POST',
+      json: { shimId: 'shim-b', waitMs: 10 },
+    });
+    expect(await result.json()).toEqual({ status: 'timeout' });
+  });
+
   it('is answered with only a Brief, which is kept and posts nothing', async () => {
     const { store, write, question, mainForkId } = await setup();
     const { messageId } = await (await write(question, 'The answer, with no Brief.')).json();
