@@ -56,9 +56,16 @@ function setup() {
   const shadow = join(root, 'shadow.git');
   let start: ScanResult | null = null;
   let last: ScanResult | null = null;
-  const scan = () => {
+  // `reviewed`: the heads the last review saw, as the factory passes them.
+  const scan = (reviewed: { path: string; head: string | null }[] | null = null) => {
     const previous = last?.repos.map(({ path, head, base }) => ({ path, head, base })) ?? null;
-    last = scanWorkspace({ workspace, shadow, previous, startSnapshot: start?.snapshot ?? null });
+    last = scanWorkspace({
+      workspace,
+      shadow,
+      previous,
+      reviewed,
+      startSnapshot: start?.snapshot ?? null,
+    });
     start ??= last;
     return last;
   };
@@ -100,6 +107,89 @@ describe.skipIf(!hasGit)('scanning a workspace (needs git)', () => {
         expect.objectContaining({ path: 'app/new.txt', ranges: [[1, 4]], untracked: true }),
       ]),
     });
+  });
+
+  // A repository on `docs-a`, a branch one docs commit ahead of `main`, as the run starts.
+  const onDocsBranch = (workspace: string) => {
+    const app = repoWith(workspace, 'app', { 'a.txt': 'a\n' });
+    const mainHead = git(app, 'rev-parse', 'HEAD');
+    git(app, 'checkout', '-q', '-b', 'docs-a');
+    write(join(app, 'docs.md'), 'docs\n');
+    git(app, 'add', '-A');
+    git(app, 'commit', '-q', '-m', 'docs');
+    return { app, mainHead, docsHead: git(app, 'rev-parse', 'HEAD') };
+  };
+  const commitOnNewBranchFromMain = (app: string) => {
+    git(app, 'checkout', '-q', '-b', 'feature-b', 'main');
+    write(join(app, 'feature.ts'), 'export const feature = 1;\n');
+    git(app, 'add', '-A');
+    git(app, 'commit', '-q', '-m', 'feature');
+  };
+
+  it("starts the whole run's diff where a new branch meets the start, leaving the other branch out", () => {
+    const { workspace, scan } = setup();
+    const { app, mainHead, docsHead } = onDocsBranch(workspace);
+    scan();
+    commitOnNewBranchFromMain(app);
+
+    const result = scan();
+
+    expect(result.repos[0]).toMatchObject({
+      base: docsHead,
+      diffFrom: mainHead,
+      branch: 'feature-b',
+      changes: [expect.objectContaining({ path: 'app/feature.ts' })],
+    });
+    expect(result.repos[0]!.changes).toHaveLength(1);
+  });
+
+  it("keeps the whole run's diff at the start while the branch stays the same", () => {
+    const { workspace, scan } = setup();
+    const { app, docsHead } = onDocsBranch(workspace);
+    scan();
+    write(join(app, 'more.md'), 'more\n');
+    git(app, 'add', '-A');
+    git(app, 'commit', '-q', '-m', 'more');
+
+    expect(scan().repos[0]).toMatchObject({ base: docsHead, diffFrom: docsHead, branch: 'docs-a' });
+  });
+
+  it("starts the whole run's diff at HEAD when the branch was reset to an older commit", () => {
+    const { workspace, scan } = setup();
+    const { app, mainHead, docsHead } = onDocsBranch(workspace);
+    scan();
+    git(app, 'reset', '-q', '--hard', mainHead);
+
+    expect(scan().repos[0]).toMatchObject({
+      base: docsHead,
+      diffFrom: mainHead,
+      branch: 'docs-a',
+      changes: [],
+    });
+  });
+
+  it("starts the whole run's diff at the start when the new history shares no commit with it", () => {
+    const { workspace, scan } = setup();
+    const { app, docsHead } = onDocsBranch(workspace);
+    scan();
+    git(app, 'checkout', '-q', '--orphan', 'unrelated');
+    git(app, 'rm', '-q', '-rf', '.');
+    write(join(app, 'b.txt'), 'b\n');
+    git(app, 'add', '-A');
+    git(app, 'commit', '-q', '-m', 'unrelated');
+
+    expect(scan().repos[0]).toMatchObject({ base: docsHead, diffFrom: docsHead });
+  });
+
+  it("starts the round's diff where a new branch meets the head the last review saw", () => {
+    const { workspace, scan } = setup();
+    const { app, mainHead, docsHead } = onDocsBranch(workspace);
+    scan();
+    commitOnNewBranchFromMain(app);
+
+    const result = scan([{ path: 'app', head: docsHead }]);
+
+    expect(result.repos[0]).toMatchObject({ roundFrom: mainHead });
   });
 
   it('snapshots files outside any repository and diffs them against the start', () => {

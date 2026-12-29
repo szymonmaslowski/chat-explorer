@@ -2,9 +2,15 @@ import {
   factoryRoundLimit,
   type FactoryRun,
   type OpenFinding,
+  type RepoScan,
   type WorkspaceScan,
 } from '@chat-explorer/shared/factory.js';
-import { emptyTree, type ScanChange, type ScanResult } from '../../scan/workspace-scan.mjs';
+import {
+  emptyTree,
+  type ScanChange,
+  type ScannedRepo,
+  type ScanResult,
+} from '../../scan/workspace-scan.mjs';
 
 // Where the Reviewer finds the diff of the files outside any repository, in its own /tmp.
 export const outsideDiffFile = '/tmp/factory/outside-repositories.diff';
@@ -19,11 +25,30 @@ function indexLine(change: ScanChange) {
   return `- ${change.path}${ranges.length > 0 ? `:${ranges.join(', ')}` : ''}${change.untracked ? ' (new, not committed)' : ''}`;
 }
 
-// What each repository's diffs are: from the run's start, and from what the last review saw.
-function rangesOf(scan: ScanResult, reviewed: WorkspaceScan | null) {
+const branchName = (branch: string | null, head: string | null) =>
+  branch === null ? `detached at ${short(head)}` : `\`${branch}\``;
+
+// The branch it is on, and the one it started the run on when that was another.
+function branchOf(repo: ScannedRepo, start: RepoScan | undefined) {
+  const now = branchName(repo.branch, repo.head);
+  if (start?.branch === undefined || start.branch === repo.branch) return `branch ${now}`;
+  return `branch: ${branchName(start.branch, start.head)} → ${now}`;
+}
+
+// A diff from where `from`'s history meets HEAD's hides what only `from` had, as after a reset or a
+// switch of branch, so the Reviewer is told how to see those commits.
+function leftOut(what: string, from: string | null, meetsAt: string | null) {
+  if (from === null || meetsAt === null || from === meetsAt) return '';
+  return ` (${what} ${short(from)} isn't in HEAD's history: \`git log ${meetsAt}..${from}\` lists its commits that HEAD doesn't have)`;
+}
+
+// What each repository's diffs are: from the run's start, and from what the last review saw. Both
+// start where the earlier commit's history meets HEAD's, so a switch of branch brings in no commit
+// of the other branch.
+function rangesOf(scan: ScanResult, start: WorkspaceScan | null, reviewed: WorkspaceScan | null) {
   return scan.repos.map((repo) => {
-    const whole = repo.base
-      ? `\`git diff ${repo.base}\` (${short(repo.base)}..HEAD, plus uncommitted and untracked files)`
+    const whole = repo.diffFrom
+      ? `\`git diff ${repo.diffFrom}\` (${short(repo.diffFrom)}..HEAD, plus uncommitted and untracked files)${leftOut('the start', repo.base, repo.diffFrom)}`
       : `\`git diff ${emptyTree}\` (every commit is new, plus untracked files)`;
     const before = reviewed?.repos.find((earlier) => earlier.path === repo.path)?.head ?? null;
     const round =
@@ -31,9 +56,10 @@ function rangesOf(scan: ScanResult, reviewed: WorkspaceScan | null) {
         ? 'the same as the whole run'
         : before === repo.head
           ? 'no new commit since the last review'
-          : `\`git diff ${before} HEAD\``;
+          : `\`git diff ${repo.roundFrom ?? before} HEAD\`${leftOut('the reviewed head', before, repo.roundFrom)}`;
     const state = repo.clean ? 'clean' : 'has uncommitted changes';
-    return `- \`${repo.path}\`: HEAD ${short(repo.head)}, ${state}. Whole run: ${whole}. This round: ${round}.`;
+    const startRepo = start?.repos.find((earlier) => earlier.path === repo.path);
+    return `- \`${repo.path}\`: ${branchOf(repo, startRepo)}, HEAD ${short(repo.head)}, ${state}. Whole run: ${whole}. This round: ${round}.`;
   });
 }
 
@@ -60,7 +86,7 @@ export function reviewerMessage(input: { run: FactoryRun; workspace: string; sca
     `# Review, round ${run.round} of ${factoryRoundLimit}`,
     `The workspace is ${workspace}, read-only. Copy anything you need to build or test into /tmp.`,
     `## The task, as the fork gave it\n\n${run.task}`,
-    `## Repositories\n\n${[...rangesOf(scan, progress.reviewedScan), ...removed].join('\n') || 'No git repository in the workspace.'}`,
+    `## Repositories\n\n${[...rangesOf(scan, progress.startScan, progress.reviewedScan), ...removed].join('\n') || 'No git repository in the workspace.'}`,
     scan.outside.changes.length > 0
       ? `## Files outside any repository\n\nThey have no git you can use: their diff since the start is in ${outsideDiffFile}.`
       : null,

@@ -359,6 +359,7 @@ export function scanDockerArguments(request: ScanRequest, options: ContainerOpti
     workspace: work,
     shadow: shadowMount,
     previous: request.previous,
+    reviewed: request.reviewed,
     startSnapshot: request.startSnapshot,
   };
   return [

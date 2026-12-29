@@ -58,6 +58,14 @@ function remotes(value: unknown) {
   });
 }
 
+// A branch name as git allows it, which the Reviewer's message shows.
+function branch(value: unknown) {
+  if (value === null) return null;
+  if (typeof value !== 'string' || value.length === 0 || value.length > 255) fail('a bad branch');
+  if (/[\u0000-\u001f\u007f`]/.test(value)) fail('a bad branch');
+  return value;
+}
+
 function digest(value: unknown) {
   if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) fail('a bad fingerprint');
   return value;
@@ -79,6 +87,9 @@ export function checkedScan(value: unknown): ScanResult {
         path: repo.path === '.' ? '.' : path(repo.path),
         head: sha(repo.head, true),
         base: sha(repo.base, true),
+        diffFrom: sha(repo.diffFrom, true),
+        roundFrom: sha(repo.roundFrom, true),
+        branch: branch(repo.branch),
         clean: repo.clean === true,
         uncommitted: repo.uncommitted === null ? null : digest(repo.uncommitted),
         remotes: remotes(repo.remotes),

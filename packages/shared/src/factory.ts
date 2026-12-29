@@ -64,9 +64,13 @@ export interface RepoScan {
   path: string;
   // Null for a repository with no commit yet.
   head: string | null;
-  // Where the whole run's diff starts: the head at the run's start, or for a repository first seen
-  // later, the newest commit a remote has; null when every commit is new.
+  // The repository's start: its head at the run's start, or for a repository first seen later, the
+  // newest commit a remote has; null when every commit is new. The whole run's diff starts where
+  // its history meets HEAD's.
   base: string | null;
+  // The checked-out branch, or null on a detached HEAD; absent from scans stored before it was
+  // read. It only informs the Reviewer: the heads decide whether anything moved.
+  branch?: string | null;
   // No uncommitted change, untracked files included, that its ignore rules don't exclude, and
   // every tracked file's content and mode exactly as committed, whatever the index flags say.
   clean: boolean;
