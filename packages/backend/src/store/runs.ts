@@ -810,7 +810,7 @@ export class RunStore {
         "That message ended a turn of an earlier session, not the fork's current one.",
       );
     }
-    if (row.lease_id !== null && (row.lease_expires_at ?? 0) > this.now()) {
+    if (this.liveLease(forkId)) {
       throw new StoreError('invalid', "The fork's engine is running: close it before the cut.");
     }
     this.update(forkId, { cut_at_entry_id: entry.entryId });
