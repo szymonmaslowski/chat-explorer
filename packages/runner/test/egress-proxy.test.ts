@@ -525,7 +525,7 @@ describe('the start file', () => {
       expect(listening).toBe(true);
     } finally {
       child.kill();
-      await once(child, 'exit');
+      if (child.exitCode === null && child.signalCode === null) await once(child, 'exit');
     }
   });
 });

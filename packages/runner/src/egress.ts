@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runtime } from './container-runtime.js';
@@ -47,7 +47,6 @@ export function writeModelToken(egressPath: string, token: string) {
 }
 
 const proxySourceFolder = fileURLToPath(new URL('../proxy', import.meta.url));
-const proxyFiles = ['egress-proxy.mjs', 'start-egress-proxy.mjs'];
 const proxyStartFile = '/egress/proxy/start-egress-proxy.mjs';
 
 const proxyEnvironmentNames = ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy'];
@@ -151,11 +150,14 @@ export async function keepEgressRunning(options: EgressOptions) {
 // A copy of the proxy's files, made for each start. The container mounts the copy, so a restart
 // of the container, which Docker does by itself, runs the code the runner started it with, not
 // whatever the install folder holds by then. It also keeps every mount under the egress folder.
+// Every module in the folder, so a file the proxy imports later is copied too.
+const proxyFiles = () => readdirSync(proxySourceFolder).filter((name) => name.endsWith('.mjs'));
+
 function snapshotProxy(egressPath: string) {
   const folder = join(egressPath, 'proxy');
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
-  for (const file of proxyFiles) copyFileSync(join(proxySourceFolder, file), join(folder, file));
+  for (const file of proxyFiles()) copyFileSync(join(proxySourceFolder, file), join(folder, file));
   return folder;
 }
 
