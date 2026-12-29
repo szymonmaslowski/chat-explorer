@@ -68,7 +68,7 @@ Typecheck and unit tests read the TypeScript sources, so they don't need the bui
 
 CI doesn't cover the runner's Docker security checklist (`pnpm --filter @chat-explorer/runner test:docker`). It expects Docker Desktop, so CI can't run it. Before approving a PR, the owner, or whoever they delegate, runs it on the PR's head on the owner's Mac and reports the result on the PR. The deploy runs it once more on the merged `main` (§5). A self-hosted Mac CI runner could automate this later.
 
-The read-aloud e2e tests use a silent speech engine, so they run everywhere, but no e2e test plays real speech. The backend's "macOS speech" tests, which run only on a Mac, check that `say` detects the language and renders audio; nothing checks the speaker and the speech route with `say`.
+The read-aloud e2e tests (tagged `@speech`) run everywhere. Off macOS, CI included, they use a silent speech engine, so they check the player and the speech route but not real speech. On macOS the e2e daemon plays real speech through `say` (Chatterbox never counts as installed in its temporary home), so the owner's e2e run before a deploy covers the real path: a `say` render served as `audio/mp4` and played by the page. The backend's "macOS speech" tests, which also run only on a Mac, check that `say` detects the language and renders audio.
 
 ## 4. Review and merge
 

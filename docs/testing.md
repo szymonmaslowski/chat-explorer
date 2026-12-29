@@ -74,6 +74,6 @@ Before a branch goes into `main`, run from the repo root:
 1. `pnpm build`
 2. `pnpm typecheck`
 3. `pnpm test`: the import and offline-write checks and every package's unit tests. Without Docker (CI, or a container with no Docker inside), set `CHAT_EXPLORER_DOCKER_TESTS=0`, which skips the runner's container checks.
-4. The full e2e suite, after the build: `pnpm --filter ui test:e2e`. Its daemon reads aloud with a silent speech engine, so the read-aloud tests (tagged `@speech`) run on every system, not only on macOS.
+4. The full e2e suite, after the build: `pnpm --filter ui test:e2e`. The read-aloud tests (tagged `@speech`) run on every system. Off macOS the daemon reads aloud with a silent speech engine. On macOS it plays real speech through `say`: Chatterbox comes first in the default order, but it never counts as installed there, because the daemon's home is a new temporary folder.
 
 CI runs 1 to 4 on every pull request, with the container checks skipped. They need Docker running and the runner image built, and fail with a clear message without Docker. So they run before the merge, not in CI: before approving a PR, the owner, or whoever they delegate, runs `pnpm --filter @chat-explorer/runner test:docker` on the PR's head on the owner's Mac and reports the result on the PR. The deploy runs them once more on the merged `main`: see [development-process.md](development-process.md). Report a skipped step; never skip one silently. On a machine that has Docker, don't set `CHAT_EXPLORER_DOCKER_TESTS=0`.
