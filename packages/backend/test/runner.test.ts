@@ -19,6 +19,9 @@ interface FakeRun {
   emit: (event: EngineEvent) => void;
   exit: (code: number | null, error?: string) => void;
   stopped: boolean;
+  exited: boolean;
+  // How many earlier engines had not exited yet when this one started.
+  othersRunningAtStart: number;
   allowedHosts: HostPolicy[];
 }
 
@@ -58,8 +61,13 @@ function fakeEngine(exitDelayMs = 0) {
               : event;
           listeners.forEach((listener) => listener(said));
         },
-        exit: (code, error) => exitListeners.forEach((listener) => listener({ code, error })),
+        exit: (code, error) => {
+          run.exited = true;
+          exitListeners.forEach((listener) => listener({ code, error }));
+        },
         stopped: false,
+        exited: false,
+        othersRunningAtStart: runs.filter((earlier) => !earlier.exited).length,
         allowedHosts: [],
       };
       runs.push(run);
@@ -717,6 +725,50 @@ describe('the runner', () => {
     await until(() => engineRuns[2]?.sent.length === 1);
 
     expect(engineRuns.map((run) => run.spec.workspaceReadOnly)).toEqual([false, true, false]);
+    await runner.stop();
+  });
+
+  it("answers a factory run's end message in a new writable container when it comes during a read-only turn", async () => {
+    let inputsAnswered = 0;
+    const { runner, engineRuns, store, runs, explorationId, mainForkId } = setup({}, true, {
+      exitDelayMs: 50,
+      answer: async (url, response) => {
+        if (url.endsWith('/input')) inputsAnswered += 1;
+        return response;
+      },
+    });
+    store.setForkCoding(mainForkId, true);
+    runner.start();
+    store.submit(explorationId, mainForkId, 'Build it');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    runs.factory.start(mainForkId, 'Add a save button');
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: 'Started.',
+      failed: false,
+      contextWindow: 1e6,
+    });
+    store.submit(explorationId, mainForkId, 'Wait until it is done');
+    await until(() => engineRuns[1]?.sent.length === 1);
+
+    runs.factory.requestStop(mainForkId, 'Enough');
+    const seenAtEnd = inputsAnswered;
+    // The runner has read the end message by the time it polls twice more.
+    await until(() => inputsAnswered >= seenAtEnd + 2);
+    engineRuns[1]!.emit({
+      type: 'turn-finished',
+      answer: 'Waited.',
+      failed: false,
+      contextWindow: 1e6,
+    });
+    await until(() => engineRuns[2]?.sent.length === 1 || engineRuns[1]!.sent.length > 1);
+
+    expect(engineRuns[1]!.sent).toHaveLength(1);
+    expect(engineRuns[2]).toMatchObject({
+      spec: { workspaceReadOnly: false },
+      othersRunningAtStart: 0,
+      sent: [expect.stringContaining('The factory run Stopped')],
+    });
     await runner.stop();
   });
 
