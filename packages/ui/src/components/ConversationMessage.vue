@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AnsweredPartLookup } from '@shared/answer-tags';
-import type { Comment, Message, MessageFile } from '@shared/types';
+import type { Comment, Message, MessageFile, MessageSender } from '@shared/types';
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { withoutTagLines } from '@shared/answer-tags';
@@ -125,6 +125,16 @@ const route = useRoute();
 // The user's messages start collapsed: what they sent shows as comments in the chat, and the
 // message is there to see what went to Claude as a whole.
 const collapsible = computed(() => props.message.role === 'user');
+
+const senderLabels: Record<MessageSender, string> = {
+  user: 'You',
+  factory: 'Factory',
+  coordinator: 'Coordinator',
+};
+// A message the page kept offline from before senders were stored has none.
+const author = computed(() =>
+  props.message.role === 'assistant' ? 'Claude' : senderLabels[props.message.sender ?? 'user'],
+);
 const expanded = ref(false);
 const opened = computed(() => !collapsible.value || expanded.value);
 watch(
@@ -255,7 +265,7 @@ onMounted(findBlocks);
       :title="jumpable ? 'Go to the start of the answer' : undefined"
       @click="onHeaderClick"
     >
-      {{ message.role === 'user' ? 'You' : 'Claude' }}
+      {{ author }}
       <span v-if="answerIndex !== null" class="answer-index">[{{ answerIndex }}]</span>
       <time class="time" :datetime="new Date(message.createdAt).toISOString()">
         {{ formatDateTime(message.createdAt) }}
