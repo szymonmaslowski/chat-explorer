@@ -50,13 +50,18 @@ writeToneWav(microphoneAudio, 5);
 // there. Its sandbox needs privileges the container drops, and /dev/shm is small.
 const containerChrome = process.env.CHAT_EXPLORER_CHROME;
 
-// Tests tagged @speech read aloud with macOS speech, which Linux (CI, coding fork containers) lacks.
-const hasMacSpeech = process.platform === 'darwin';
+// Off macOS the silent speech engine stands in for a real one, so reading aloud works anywhere. On
+// a Mac the default engines stay, so one e2e path still plays a real `say` render: the default order
+// tries the neural engine first, but that counts as installed only by a marker under the daemon's
+// home, and this home is a new temporary folder.
+const writeSpeechSettings =
+  process.platform === 'darwin'
+    ? ''
+    : ` && echo '{"speech":{"engine":"silent"}}' > "${home}/config.json"`;
 
 export default defineConfig({
   testDir: 'e2e',
   workers: 1,
-  ...(hasMacSpeech ? {} : { grepInvert: /@speech/ }),
   forbidOnly: Boolean(process.env.CI),
   use: {
     baseURL: `http://127.0.0.1:${port}`,
@@ -77,7 +82,7 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: `rm -rf "${home}" && mkdir -p "${home}/models" && touch "${home}/models/ggml-large-v3-turbo-q5_0.bin" && node ${backend}/dev/seed.js && node ${cli}/daemon/main.js`,
+    command: `rm -rf "${home}" && mkdir -p "${home}/models" && touch "${home}/models/ggml-large-v3-turbo-q5_0.bin"${writeSpeechSettings} && node ${backend}/dev/seed.js && node ${cli}/daemon/main.js`,
     url: `http://127.0.0.1:${port}/api/health`,
     // A fake whisper-cli stands in for Whisper, with an empty model file next to it.
     env: {

@@ -9,6 +9,18 @@ import {
   test,
 } from './helpers';
 
+// The e2e daemon reads aloud with `say` on macOS and with the silent engine elsewhere.
+const audioSignatures: Record<string, { start: number; end: number; text: string }> = {
+  'audio/mp4': { start: 4, end: 8, text: 'ftyp' },
+  'audio/wav': { start: 8, end: 12, text: 'WAVE' },
+};
+
+function audioSignature(contentType: string | undefined) {
+  const signature = audioSignatures[contentType ?? ''];
+  if (!signature) throw new Error(`Not an audio format the e2e daemon renders: ${contentType}`);
+  return signature;
+}
+
 async function playFrom(page: Page, block: Locator) {
   await block.click();
   await page.getByRole('button', { name: 'Read aloud from here' }).click();
@@ -95,7 +107,9 @@ test(
     await playFrom(page, answer.locator('.content p').nth(3));
     await expect(player.locator('.time')).not.toHaveText('Preparing…');
     const duration = Number((await player.getByRole('slider').getAttribute('max')) ?? 0);
-    await player.getByRole('slider').fill(Math.max(0, duration - 1).toFixed(1));
+    // As the slider writes it, on its 0.1 s steps: "9", not "9.0".
+    const nearTheEnd = String(Math.max(0, Math.round((duration - 1) * 10) / 10));
+    await player.getByRole('slider').fill(nearTheEnd);
     await expect(player.locator('.block-count')).toHaveText('5/5', { timeout: 10_000 });
     await expect(answer.locator('.content p').last()).toHaveClass('speaking');
     await expect(player).toHaveCount(0, { timeout: 20_000 });
@@ -158,8 +172,10 @@ test('announces code instead of reading it', { tag: '@speech' }, async ({ page }
       block: { kind: 'code', language: 'ts', lines: 1 },
     },
   });
-  expect(speech.headers()['content-type']).toBe('audio/mp4');
-  expect((await speech.body()).subarray(4, 8).toString('ascii')).toBe('ftyp');
+  const signature = audioSignature(speech.headers()['content-type']);
+  expect((await speech.body()).subarray(signature.start, signature.end).toString('ascii')).toBe(
+    signature.text,
+  );
 });
 
 test(

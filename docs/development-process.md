@@ -66,10 +66,9 @@ Then check that it took effect: `gh pr view <number> --json autoMergeRequest` sh
 
 Typecheck and unit tests read the TypeScript sources, so they don't need the build. A fourth job, **checks**, waits for the three and passes only if all of them succeeded. It's the one check the ruleset requires, so adding or renaming a job doesn't touch the ruleset.
 
-CI doesn't cover two things:
+CI doesn't cover the runner's Docker security checklist (`pnpm --filter @chat-explorer/runner test:docker`). It expects Docker Desktop, so CI can't run it. Before approving a PR, the owner, or whoever they delegate, runs it on the PR's head on the owner's Mac and reports the result on the PR. The deploy runs it once more on the merged `main` (§5). A self-hosted Mac CI runner could automate this later.
 
-- **The runner's Docker security checklist** (`pnpm --filter @chat-explorer/runner test:docker`). It expects Docker Desktop, so CI can't run it. Before approving a PR, the owner, or whoever they delegate, runs it on the PR's head on the owner's Mac and reports the result on the PR. The deploy runs it once more on the merged `main` (§5). A self-hosted Mac CI runner could automate this later.
-- **The read-aloud e2e tests,** tagged `@speech`. They need macOS speech. Off macOS, the Playwright config leaves them out.
+The read-aloud e2e tests (tagged `@speech`) run everywhere. Off macOS, CI included, they use a silent speech engine, so they check the player and the speech route but not real speech. On macOS the e2e daemon plays real speech through `say` (Chatterbox never counts as installed in its temporary home), so the owner's e2e run before a deploy covers the real path: a `say` render served as `audio/mp4` and played by the page. The backend's "macOS speech" tests, which also run only on a Mac, check that `say` detects the language and renders audio.
 
 ## 4. Review and merge
 
