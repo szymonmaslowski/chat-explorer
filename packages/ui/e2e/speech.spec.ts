@@ -9,6 +9,18 @@ import {
   test,
 } from './helpers';
 
+// The e2e daemon reads aloud with `say` on macOS and with the silent engine elsewhere.
+const audioSignatures: Record<string, { start: number; end: number; text: string }> = {
+  'audio/mp4': { start: 4, end: 8, text: 'ftyp' },
+  'audio/wav': { start: 8, end: 12, text: 'WAVE' },
+};
+
+function audioSignature(contentType: string | undefined) {
+  const signature = audioSignatures[contentType ?? ''];
+  if (!signature) throw new Error(`Not an audio format the e2e daemon renders: ${contentType}`);
+  return signature;
+}
+
 async function playFrom(page: Page, block: Locator) {
   await block.click();
   await page.getByRole('button', { name: 'Read aloud from here' }).click();
@@ -160,8 +172,10 @@ test('announces code instead of reading it', { tag: '@speech' }, async ({ page }
       block: { kind: 'code', language: 'ts', lines: 1 },
     },
   });
-  expect(speech.headers()['content-type']).toBe('audio/wav');
-  expect((await speech.body()).subarray(8, 12).toString('ascii')).toBe('WAVE');
+  const signature = audioSignature(speech.headers()['content-type']);
+  expect((await speech.body()).subarray(signature.start, signature.end).toString('ascii')).toBe(
+    signature.text,
+  );
 });
 
 test(
