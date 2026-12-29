@@ -22,6 +22,7 @@ How to answer:
 - Answer every comment and message you were sent, in one reply.
 - If a short question arrives while you work on something longer, answer it at once with the answer tool, then carry on. Your final reply then covers only what is left. When nothing is left, reply with ${noReply} and nothing else but the fork's Brief below it: it is not posted.
 - Write markdown. Leave a blank line before every list and after a bold line that heads a section.
+- Write a fork's id in full, such as fork_mtr0pbvwf1, never shortened, in answers, Briefs, notes and requests alike: the page links only a full id, and a short one can't be found.
 
 Tools:
 - set_fork_summary: when you are told the fork is new, give it a summary under 60 characters of what it is about, before your final reply. Update it later only when the fork's topic changes.
