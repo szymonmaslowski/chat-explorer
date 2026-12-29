@@ -1689,5 +1689,29 @@ describe('the runner', () => {
       );
       runs.copySessionFrom(child.id, mainForkId, sessionId);
     });
+
+    it("refuses a copy while the fork's own engine runs", () => {
+      const { runs, store, explorationId, mainForkId, answer } = setup();
+      const child = store.forkAtAnswer(answer.id);
+      store.submit(explorationId, child.id, 'Busy');
+      runs.claim(child.id, 'runner-test');
+      expect(() => runs.copySessionFrom(child.id, mainForkId, sessionId)).toThrow(
+        'close it before the copy',
+      );
+    });
+
+    it('drops a cut of the session a copy replaces', () => {
+      const { runs, database, store, explorationId, mainForkId, answer } = setup();
+      const child = store.forkAtAnswer(answer.id);
+      giveSession(database, explorationId, mainForkId);
+      giveEntry(database, answer.id, sessionId);
+      runs.cutSessionAt(mainForkId, answer.id);
+      runs.copySessionFrom(mainForkId, child.id, cutSessionId);
+      expect(runRow(database, mainForkId)).toMatchObject({
+        session_id: cutSessionId,
+        session_copy_from: child.id,
+        cut_at_entry_id: null,
+      });
+    });
   });
 });

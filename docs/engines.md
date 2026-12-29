@@ -39,7 +39,7 @@ The runner sends it with the end of the turn (`turn/finish`, `sessionEntry: { se
 
 ### 2. Copying a session to another fork
 
-`RunStore.copySessionFrom(forkId, fromForkId, sessionId)` gives the fork that session id and stores the source in `fork_runs.session_copy_from`. The source must be another fork of the same chat. The fork's next lease carries it as `sessionCopyFrom`. Before the engine starts, the runner copies the file into the fork's projects folder, under the same folder name and id, then reports the session (`session`), which clears the column.
+`RunStore.copySessionFrom(forkId, fromForkId, sessionId)` gives the fork that session id and stores the source in `fork_runs.session_copy_from`. The source must be another fork of the same chat, and the fork's own engine must not hold a lease: it would report its own session over the copy. A cut asked before is dropped, as it was of the session the copy replaces. The fork's next lease carries it as `sessionCopyFrom`. Before the engine starts, the runner copies the file into the fork's projects folder, under the same folder name and id, then reports the session (`session`), which clears the column.
 
 The fork's projects folder is its agent's `~/.claude/projects`, which the agent can write, so the copy goes only into real folders, and creates its file new (`COPYFILE_EXCL`): a link there fails the copy rather than take it elsewhere.
 

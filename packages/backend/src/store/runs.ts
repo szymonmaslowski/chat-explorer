@@ -759,7 +759,9 @@ export class RunStore {
   }
 
   // The fork's next run resumes `sessionId` from another fork's engine, which copies it first, as
-  // for the new half of a split. It waits while that fork's engine runs.
+  // for the new half of a split. It waits while that fork's engine runs. The fork's own engine must
+  // have gone: it would report its own session over the copy. A cut asked before was of the
+  // session the copy replaces.
   copySessionFrom(forkId: string, fromForkId: string, sessionId: string) {
     const fork = this.chats.requireWritableFork(forkId);
     const source = this.db.get<{ exploration_id: string }>(
@@ -772,8 +774,15 @@ export class RunStore {
         'A session is copied only from another fork of the same chat.',
       );
     }
+    if (this.liveLease(forkId)) {
+      throw new StoreError('invalid', "The fork's engine is running: close it before the copy.");
+    }
     this.ensureRow(forkId, fork.exploration_id);
-    this.update(forkId, { session_id: sessionId, session_copy_from: fromForkId });
+    this.update(forkId, {
+      session_id: sessionId,
+      session_copy_from: fromForkId,
+      cut_at_entry_id: null,
+    });
     this.publishRun(forkId);
   }
 
