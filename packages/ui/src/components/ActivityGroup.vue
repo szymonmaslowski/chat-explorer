@@ -62,12 +62,16 @@ watch(
 );
 onBeforeUnmount(() => clearInterval(clock));
 // A step seen arriving is timed by this device's clock, as the ticks are, so a device whose clock
-// differs from the daemon's still counts right; only a step already running when the page loaded
-// is timed from the daemon's.
+// differs from the daemon's still counts right. A step already running when the page loaded, or
+// learnt late, as after the device slept, is timed from the daemon's, so it keeps its real age.
+const liveStepWithinMs = 30_000;
 const stepStartedAt = ref(props.summary.lastAt);
 watch(
   () => props.summary.lastAt,
-  () => (stepStartedAt.value = Date.now()),
+  (lastAt) => {
+    const arrivedAt = Date.now();
+    stepStartedAt.value = Math.abs(arrivedAt - lastAt) < liveStepWithinMs ? arrivedAt : lastAt;
+  },
 );
 
 const currentStep = computed(() => {

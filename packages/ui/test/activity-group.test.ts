@@ -95,6 +95,16 @@ describe('an open turn', () => {
     expect(group.get('.current-time').text()).toBe('· started 5s ago');
   });
 
+  it('keeps the real age of a step the page learns late, as after the device slept', async () => {
+    const first = [step('Reading report.pdf', startedAt - 300_000)];
+    const group = mount(ActivityGroup, {
+      props: { summary: summaryOf(first), activities: first, working: true },
+    });
+    const activities = [...first, step('Running gh pr view 110', startedAt - 240_000)];
+    await group.setProps({ summary: summaryOf(activities), activities });
+    expect(group.get('.current-time').text()).toBe('· started 4m 0s ago');
+  });
+
   it('drops the line once the turn has answered', async () => {
     const activities = [step('Running gh pr view 110', startedAt)];
     const group = mount(ActivityGroup, {
