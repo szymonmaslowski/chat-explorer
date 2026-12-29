@@ -56,7 +56,7 @@ These hold credentials. This page names them and nothing else, and none of them 
 - every file in `runner/egress/policies/`
 - everything in `runner/forks/<fork id>/credentials/` and `runner/forks/<fork id>/factory/credentials/`
 
-The runner checks that each secret file you provide is yours and that no one else can read it. The secret files the daemon and the runner write are readable by you only, and so are the two `credentials/` folders. The other folders are made with your usual permissions, so `runner/secrets/` is private only if you made it so.
+The runner checks that each key file `runner/config.json` names is yours and that no one else can read it. Nothing checks `claude-token`, so make it readable by you only yourself. The secret files the daemon and the runner write are readable by you only, and so are the two `credentials/` folders. The other folders are made with your usual permissions, so `runner/secrets/` is private only if you made it so.
 
 These are not credentials, but they hold your private content: `chat-explorer.db` and its copies in `backups/`, `files/`, the session folders under `runner/forks/`, `workspaces/`, and the logs, which name the hosts your forks reached.
 
