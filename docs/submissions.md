@@ -22,7 +22,7 @@ The queue means an answer lands right after the message it answers. A second sub
 
 1. **A submission with a new fork** (the reply box's **New fork**) comes first. The new fork starts at the source fork's tip, before the replies below move it, so it starts where the reader saw the fork end. Its first message is the reply. The submission's fork comments still start forks of their own.
 2. **The other submissions** are grouped by fork. All queued submissions for one fork, in the order they were submitted, become one user message: their reply texts, joined by blank lines. The inline comments are attached to that message, and the files of each submission become the message's files. A fork that gets no text, no inline comment and no file gets no message.
-3. **Each fork comment** starts a new fork. Comments of one fork group (`fork_group_id`) start one fork together.
+3. **Each fork comment** starts a new fork. Comments of one fork group (`fork_group_id`) start one fork together. The reply text is not part of it: it goes only to the submission's own fork, as its reply, and never to the forks its comments start.
 4. **Every submission** becomes `delivered`, and the events for the new messages, forks, comments and files are published.
 
 ## Which forks wait for an answer
