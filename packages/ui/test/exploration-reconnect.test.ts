@@ -48,6 +48,7 @@ const head = (id: string, parentId: string | null): MessageHead => ({
   forkId: 'fork_main',
   parentId,
   role: 'user',
+  sender: 'user',
   source: 'live',
   createdAt: 0,
   readAt: null,

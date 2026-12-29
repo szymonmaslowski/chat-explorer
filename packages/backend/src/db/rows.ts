@@ -27,6 +27,7 @@ import type {
   ForkRun,
   Message,
   MessageFile,
+  MessageSender,
   MessageSource,
   Note,
   NoteAuthor,
@@ -89,6 +90,7 @@ export interface MessageRow {
   role: Role;
   content: string;
   source: MessageSource;
+  sender: MessageSender | null;
   created_at: number;
   read_at: number | null;
   read_marked_at: number | null;
@@ -294,6 +296,7 @@ export const toMessage = (row: MessageRow): Message => ({
   role: row.role,
   content: row.content,
   source: row.source,
+  sender: row.sender,
   createdAt: row.created_at,
   readAt: row.read_at,
 });
