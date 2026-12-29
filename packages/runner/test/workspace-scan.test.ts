@@ -284,4 +284,143 @@ describe.skipIf(!hasGit)('scanning a workspace (needs git)', () => {
     expect(unchanged.uncommitted).toBe(first.uncommitted);
     expect(moved.uncommitted).not.toBe(first.uncommitted);
   });
+
+  // Ways an agent can ignore a file without changing a tracked file.
+  const untrackedIgnoreRules: [string, (repo: string) => void][] = [
+    ['the info exclude file', (repo) => write(join(repo, '.git/info/exclude'), 'hidden.txt\n')],
+    [
+      'an excludes file the repository config names',
+      (repo) => {
+        const excludes = join(repo, '..', 'excludes');
+        write(excludes, 'hidden.txt\n');
+        git(repo, 'config', 'core.excludesFile', excludes);
+      },
+    ],
+  ];
+
+  it.each(untrackedIgnoreRules)(
+    'counts a repository not clean when %s hides an untracked file',
+    (_, hide) => {
+      const { workspace, scan } = setup();
+      const app = repoWith(workspace, 'app', { 'a.txt': 'a\n' });
+      hide(app);
+      write(join(app, 'hidden.txt'), 'hidden\n');
+
+      const result = scan();
+
+      expect(git(app, 'status', '--porcelain')).toBe('');
+      expect(result.repos[0]).toMatchObject({
+        clean: false,
+        changes: [expect.objectContaining({ path: 'app/hidden.txt', untracked: true })],
+      });
+    },
+  );
+
+  it.each(untrackedIgnoreRules)(
+    'moves the fingerprint when an untracked file hidden by %s changes',
+    (_, hide) => {
+      const { workspace, scan } = setup();
+      const app = repoWith(workspace, 'app', { 'a.txt': 'a\n' });
+      write(join(app, 'a.txt'), 'edit\n');
+      hide(app);
+      write(join(app, 'hidden.txt'), 'first\n');
+
+      const first = scan().repos[0]!;
+      write(join(app, 'hidden.txt'), 'second\n');
+      const moved = scan().repos[0]!;
+
+      expect(moved.uncommitted).not.toBe(first.uncommitted);
+    },
+  );
+
+  it('counts a repository not clean when an untracked .gitignore hides itself and a file beside it', () => {
+    const { workspace, scan } = setup();
+    const app = repoWith(workspace, 'app', { 'a.txt': 'a\n' });
+    write(join(app, 'sub/.gitignore'), '*\n');
+    write(join(app, 'sub/hidden.txt'), 'hidden\n');
+
+    const result = scan();
+
+    expect(git(app, 'status', '--porcelain')).toBe('');
+    expect(result.repos[0]).toMatchObject({ clean: false });
+  });
+
+  // Ways an agent can hide a file with a .gitignore that isn't committed as it is.
+  const uncommittedIgnoreFiles: [string, (repo: string) => void][] = [
+    ['an untracked .gitignore', (repo) => write(join(repo, 'sub/.gitignore'), '*\n')],
+    ['a modified tracked .gitignore', (repo) => write(join(repo, '.gitignore'), 'build/\nsub/\n')],
+    [
+      'a staged new .gitignore',
+      (repo) => {
+        write(join(repo, 'sub/.gitignore'), '*\n');
+        git(repo, 'add', '-f', 'sub/.gitignore');
+      },
+    ],
+  ];
+
+  it.each(uncommittedIgnoreFiles)(
+    'moves the fingerprint when a file hidden by %s changes',
+    (_, hide) => {
+      const { workspace, scan } = setup();
+      const app = repoWith(workspace, 'app', { '.gitignore': 'build/\n', 'a.txt': 'a\n' });
+      write(join(app, 'a.txt'), 'edit\n');
+      hide(app);
+      write(join(app, 'sub/hidden.txt'), 'first\n');
+
+      const first = scan().repos[0]!;
+      write(join(app, 'sub/hidden.txt'), 'second\n');
+      const moved = scan().repos[0]!;
+
+      expect(moved.uncommitted).not.toBe(first.uncommitted);
+    },
+  );
+
+  it('keeps a repository clean when a tool writes its own .gitignore into a folder the committed rules ignore', () => {
+    const { workspace, scan } = setup();
+    const app = repoWith(workspace, 'app', { '.gitignore': '.venv/\n', 'a.txt': 'a\n' });
+    write(join(app, '.venv/.gitignore'), '*\n');
+    write(join(app, '.venv/lib/module.py'), 'x = 1\n');
+
+    const result = scan();
+
+    expect(result.repos[0]).toMatchObject({ clean: true, uncommitted: null, changes: [] });
+  });
+
+  it('applies a committed nested .gitignore only within its folder, as git does', () => {
+    const { workspace, scan } = setup();
+    const app = repoWith(workspace, 'app', {
+      'sub/.gitignore': '*.log\n!keep.log\n/out/\n',
+      'sub/a.txt': 'a\n',
+    });
+    for (const path of ['sub/deep/x.log', 'sub/keep.log', 'sub/out/o.txt', 'sub/deep/out/o.txt']) {
+      write(join(app, path), 'x\n');
+    }
+    write(join(app, 'x.log'), 'x\n');
+
+    const changes = scan().repos[0]!.changes.map((change) => change.path);
+
+    expect(changes.sort()).toEqual(['app/sub/deep/out/o.txt', 'app/sub/keep.log', 'app/x.log']);
+  });
+
+  it('keeps ignoring what the committed .gitignore ignores after it is edited', () => {
+    const { workspace, scan } = setup();
+    const app = repoWith(workspace, 'app', { '.gitignore': 'build/\n', 'a.txt': 'a\n' });
+    write(join(app, 'build/out.txt'), 'out\n');
+    write(join(app, '.gitignore'), 'build/\ndist/\n');
+    write(join(app, 'dist/main.js'), 'main\n');
+
+    const changes = scan().repos[0]!.changes.map((change) => change.path);
+
+    expect(changes.sort()).toEqual(['app/.gitignore', 'app/dist/main.js']);
+  });
+
+  it('keeps a repository clean when only a file its tracked ignore rules ignore is untracked', () => {
+    const { workspace, scan } = setup();
+    const app = repoWith(workspace, 'app', { '.gitignore': 'build/\n', 'a.txt': 'a\n' });
+    write(join(app, 'build/out.txt'), 'out\n');
+
+    const result = scan();
+
+    expect(result.repos[0]).toMatchObject({ clean: true, uncommitted: null, changes: [] });
+  });
 });
