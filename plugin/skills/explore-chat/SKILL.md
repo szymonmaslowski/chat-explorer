@@ -40,6 +40,8 @@ Repeat until the user interrupts you in the terminal:
 3. After your first answer, and whenever the topic shifts, call `update_exploration` with a short title and a one-sentence summary.
 4. Print one short status line in the terminal, such as "Answered main and 1 new fork." Do not repeat the answers in the terminal.
 
+Wherever you write, in answers, Briefs, notes and requests alike, write fork, note and chat ids in full, such as `fork_x7k2p9q4mz`, never shortened: the page links only a full id, and a short one can't be found.
+
 ## While you work
 
 A plugin hook runs after each of your tool calls. It shows the call, and the short lines you write in the terminal between steps, as steps under the fork you are answering, so the user sees progress. After you answer, your steps go on showing under your answer until you call `await_feedback` again, so work you do after answering stays visible too. Before a long stretch of work, and at each new stage of it, write one short line saying what you are doing; after 5 tool calls without one, the hook reminds you.
