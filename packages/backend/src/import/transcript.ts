@@ -81,6 +81,8 @@ export function parseTranscript(text: string): ParsedTranscript {
 }
 
 // A rewind appends the new branch at the end of the file, so the last record is on the current branch.
+// Not `last-prompt.leafUuid`: it points at the last completed turn, which misses the turn running
+// /explore-chat.
 function currentBranch(records: TranscriptRecord[]) {
   const byUuid = new Map(records.flatMap((record) => (record.uuid ? [[record.uuid, record]] : [])));
   const chain: TranscriptRecord[] = [];
