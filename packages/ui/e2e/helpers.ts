@@ -49,12 +49,8 @@ export const test = base.extend<{
       await use();
       await expect
         .poll(() =>
-          page
-            .evaluate(
-              () =>
-                JSON.parse(localStorage.getItem('chat-explorer.outbox') ?? '{"queue":[]}').queue
-                  .length,
-            )
+          unsentChanges(page)
+            .then((changes) => changes.length)
             .catch(() => 0),
         )
         .toBe(0);
@@ -62,6 +58,20 @@ export const test = base.extend<{
     { auto: true },
   ],
 });
+
+// The kinds of change the page holds in its outbox, oldest first. A test checks here that a change
+// made offline is kept on the device, rather than that the daemon lacks it: the browser's offline
+// emulation lets a request the page starts while it unloads through, such as one sent as it
+// reloads, so the daemon may have it while the page still counts it as unsent.
+export async function unsentChanges(page: Page) {
+  return page.evaluate(() =>
+    (
+      JSON.parse(localStorage.getItem('chat-explorer.outbox') ?? '{"queue":[]}').queue as {
+        change: { type: string };
+      }[]
+    ).map((queued) => queued.change.type),
+  );
+}
 
 export async function openSeededExploration(page: Page) {
   const explorations: { id: string; title: string }[] = await (

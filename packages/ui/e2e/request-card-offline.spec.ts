@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { answerAndEndTurn, fakeRunner, newChat } from './coordinator-helpers';
-import { test } from './helpers';
+import { test, unsentChanges } from './helpers';
 
 // The page opens with no network only through its service worker.
 test.use({ serviceWorkers: 'allow' });
@@ -145,13 +145,16 @@ test('keeps Coordination and Autonomous changed offline, and sends them when bac
   const reloaded = page.getByRole('region', { name: 'Requests' });
   await expect(reloaded.getByRole('checkbox', { name: 'Coordination' })).toBeChecked();
   await expect(reloaded.getByRole('checkbox', { name: /^Notes:/ })).toBeChecked();
+  expect(
+    await unsentChanges(page),
+    'Both changes should wait on the device. A missing first one means the daemon answered a send the page made while it unloaded.',
+  ).toEqual(['fork.coordination', 'fork.autonomous']);
+
+  await context.setOffline(false);
   const forkOf = async () => {
     const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
     return snapshot.forks.find((fork: { id: string }) => fork.id === mainForkId);
   };
-  expect(await forkOf()).toMatchObject({ coordination: false, autonomous: [] });
-
-  await context.setOffline(false);
   await expect
     .poll(forkOf, { timeout: 15_000 })
     .toMatchObject({ coordination: true, autonomous: ['notes'] });

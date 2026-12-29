@@ -20,6 +20,8 @@ vi.mock('../src/api', async (importOriginal) => {
       saveReplyDraft: record('saveReplyDraft'),
       submit: record('submit'),
       cancelSubmission: record('cancelSubmission'),
+      setForkCoordination: record('setForkCoordination'),
+      setForkAutonomous: record('setForkAutonomous'),
     },
   };
 });
@@ -101,6 +103,26 @@ describe('outbox', () => {
       );
     expect(saved?.body).toBe('Whole');
     expect(saved?.editBody ?? null).toBeNull();
+  });
+
+  // The e2e tests read the stored queue the same way, to check a change made offline is kept.
+  it('keeps every change whose send failed, in order, after the page reloads', async () => {
+    answer = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    const outbox = await freshOutbox();
+    outbox.add({ type: 'fork.coordination', explorationId, forkId: 'f', coordination: true });
+    outbox.add({ type: 'fork.autonomous', explorationId, forkId: 'f', areas: ['notes'] });
+    await outbox.flush();
+    expect(requests.length).toBeGreaterThan(0);
+
+    const reopened = await freshOutbox();
+    const kinds = ['fork.coordination', 'fork.autonomous'];
+    expect(reopened.changes.value.map((change) => change.type)).toEqual(kinds);
+    const stored = JSON.parse(localStorage.getItem('chat-explorer.outbox')!) as {
+      queue: { change: { type: string } }[];
+    };
+    expect(stored.queue.map(({ change }) => change.type)).toEqual(kinds);
   });
 
   it('folds a change into an unsent comment', async () => {
