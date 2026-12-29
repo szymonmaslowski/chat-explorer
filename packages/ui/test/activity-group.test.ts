@@ -80,6 +80,7 @@ describe('an open turn', () => {
     await group.setProps({ answered: true });
     expect(group.find('.current-time').exists()).toBe(false);
     expect(group.get('.summary').text()).toContain('Working · 1 step');
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("times a step that arrives live by this device's clock", async () => {

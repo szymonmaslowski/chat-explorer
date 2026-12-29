@@ -52,11 +52,11 @@ const duration = computed(() => {
 const now = ref(Date.now());
 let clock: ReturnType<typeof setInterval> | undefined;
 watch(
-  () => props.working,
-  (working) => {
+  () => props.working && !props.answered,
+  (ticking) => {
     clearInterval(clock);
     clock = undefined;
-    if (!working) return;
+    if (!ticking) return;
     now.value = Date.now();
     clock = setInterval(() => (now.value = Date.now()), 1000);
   },
