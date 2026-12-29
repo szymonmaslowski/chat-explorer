@@ -93,8 +93,9 @@ export interface EngineRun {
   allowHosts(network: HostPolicy): void;
 }
 
-// What an engine can do with a fork's saved sessions, which it keeps in its own way. Never called
-// while an engine runs on the session: two writers on one session corrupt it without an error.
+// What an engine can do with a fork's saved sessions, which it keeps in its own way. Only reads
+// happen while an engine runs on the session, as at a turn's end: two writers on one session
+// corrupt it without an error.
 export interface EngineSessions {
   // The id of the session's newest entry, read after a turn: where a later run can cut it. Null
   // when the session or its entries can't be found.
