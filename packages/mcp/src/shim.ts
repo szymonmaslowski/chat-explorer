@@ -357,7 +357,7 @@ export function createShim(options: ShimOptions) {
     'add_message',
     {
       description:
-        "Write your answer into a fork. inReplyTo must be the fork's last user message (the inReplyTo value from await_feedback).",
+        "Write your answer into a fork. inReplyTo must be the fork's last user message (the inReplyTo value from await_feedback). To answer a Brief ask from await_feedback, use its inReplyTo, your own last answer, with only the <brief> block or <brief-unchanged/>: nothing is posted, and the Brief is kept.",
       inputSchema: {
         forkId: z.string(),
         inReplyTo: z.string(),

@@ -146,6 +146,12 @@ export interface ForkRead {
   omitted: { count: number; forks: { id: string; summary: string }[] } | null;
 }
 
+export interface BriefAsk {
+  forkId: string;
+  inReplyTo: string;
+  text: string;
+}
+
 export interface NoteNeedingTopic {
   noteId: string;
   groupId: string;
@@ -199,6 +205,9 @@ export type FeedbackResult =
       // every fork in the batch, so they come once.
       briefRules: string | null;
       notesNeedingTopic: NoteNeedingTopic[];
+      // Forks whose Brief the terminal's last answer left out of date: what to ask, and the answer
+      // to reply to with only the Brief.
+      briefAsks: BriefAsk[];
       notes: NotesIndex;
       // How the user decided on the main fork's requests since the session last heard.
       requestOutcomes?: string;

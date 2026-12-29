@@ -182,7 +182,11 @@ describe('steps of an attached terminal session', () => {
 
     await request(`/api/internal/forks/${mainForkId}/messages`, {
       method: 'POST',
-      json: { shimId: 'shim-a', inReplyTo: newMessage, content: 'Done.' },
+      json: {
+        shimId: 'shim-a',
+        inReplyTo: newMessage,
+        content: 'Done.\n\n<brief>\nBuilds the store and the docs.\n</brief>',
+      },
     });
     const waiting = request(`/api/internal/explorations/${explorationId}/feedback`, {
       method: 'POST',

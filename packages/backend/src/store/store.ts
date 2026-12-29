@@ -1225,6 +1225,35 @@ export class ChatStore {
     return toMessage(message);
   }
 
+  // What the terminal writes into a fork: an answer to its newest message, or, in reply to its own
+  // newest answer, the reply to the Brief ask, which posts nothing. Null for that.
+  addTerminalReply(input: { shimId: string; forkId: string; inReplyTo: string; content: string }) {
+    const fork = this.requireForkRow(input.forkId);
+    this.requireAttachedShim(fork.exploration_id, input.shimId);
+    const tip =
+      fork.tip_message_id === input.inReplyTo ? this.requireMessageRow(input.inReplyTo) : null;
+    if (!tip || tip.role === 'user') return this.addAssistantMessage(input);
+    this.keepTerminalBrief(fork, tip, input.content);
+    return null;
+  }
+
+  // The reply to the Brief ask: only a Brief block or the unchanged marker. A block over the limit is
+  // refused with the reason, so the terminal can write a shorter one at once.
+  private keepTerminalBrief(fork: ForkRow, tip: MessageRow, content: string) {
+    const tooLong = tooLongBrief(content);
+    if (tooLong && tooLong.rest === '') {
+      throw new StoreError('invalid', briefTooLongNote(tooLong.text.length));
+    }
+    const { content: rest, update } = takeBrief(content);
+    if (rest.trim() !== '' || update === null) {
+      throw new StoreError(
+        'invalid',
+        `Fork ${fork.id} is not awaiting an answer. To update its Brief, reply with only a <brief> block, or ${briefUnchangedMarker}.`,
+      );
+    }
+    this.keepBriefOfNoReply(fork.id, content, tip.id, { briefOnly: true });
+  }
+
   // A final reply that posts nothing (no text, or "[no reply]") may still bring a Brief, as the answer
   // to the ask does. It goes with the newest message the turn saw. False for a reply with text to
   // post.

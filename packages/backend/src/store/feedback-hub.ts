@@ -47,6 +47,14 @@ export class FeedbackHub {
   // By chat: each fork's own Brief rules as handed to the attached session with the fork, likewise.
   // A deleted chat's go with it.
   private readonly handedForkBriefRules = new Map<string, Map<string, string>>();
+  // By chat: the forks whose Brief the terminal's answer left out of date, with that answer and the
+  // session that wrote it. Each is asked for once, with that session's next feedback, while it is
+  // warm; a session that took over never wrote the answer. The reminder before the fork's next
+  // message is the retry.
+  private readonly briefAsksOwed = new Map<
+    string,
+    Map<string, { shimId: string; answerId: string }>
+  >();
   private readonly statusTimer: NodeJS.Timeout;
 
   constructor(
@@ -71,6 +79,7 @@ export class FeedbackHub {
         this.handedNotes.delete(explorationId);
         this.handedBriefRules.delete(explorationId);
         this.handedForkBriefRules.delete(explorationId);
+        this.briefAsksOwed.delete(explorationId);
         return;
       }
       this.refreshStatus(explorationId);
@@ -181,7 +190,9 @@ export class FeedbackHub {
     const notesNeedingTopic = this.store
       .notesNeedingTopic(explorationId)
       .filter((note) => !handed.noteIds.has(note.noteId));
-    if (forks.length === 0 && notesNeedingTopic.length === 0) return null;
+    const briefAsks = this.briefAsks(explorationId, shimId);
+    if (forks.length === 0 && notesNeedingTopic.length === 0 && briefAsks.length === 0) return null;
+    this.briefAsksOwed.delete(explorationId);
     for (const note of notesNeedingTopic) handed.noteIds.add(note.noteId);
     for (const fork of forks) this.handedTips.set(fork.forkId, fork.inReplyTo);
     this.markForkBriefRulesHanded(explorationId, forks);
@@ -193,8 +204,35 @@ export class FeedbackHub {
       // Chat-wide, so once for the whole batch.
       briefRules: briefRules(instructions) || null,
       notesNeedingTopic,
+      briefAsks,
       notes: this.store.notesIndex(explorationId),
     };
+  }
+
+  // The terminal answered a fork: when that answer left the fork's Brief out of date, the next
+  // feedback asks for it, while the session is still warm.
+  noteTerminalAnswer(explorationId: string, shimId: string, forkId: string, answerId: string) {
+    if (this.store.briefAskAfterTurn(forkId, answerId) === null) return;
+    let owed = this.briefAsksOwed.get(explorationId);
+    if (!owed) {
+      owed = new Map();
+      this.briefAsksOwed.set(explorationId, owed);
+    }
+    owed.set(forkId, { shimId, answerId });
+    queueMicrotask(() => this.wakeWithFeedback(explorationId));
+  }
+
+  // Asks still worth making: the session wrote that answer, the fork still ends with it, isn't
+  // archived, and its Brief still doesn't cover it.
+  private briefAsks(explorationId: string, shimId: string) {
+    const owed = [...(this.briefAsksOwed.get(explorationId) ?? [])];
+    return owed.flatMap(([forkId, { shimId: answeredBy, answerId }]) => {
+      if (answeredBy !== shimId) return [];
+      const fork = this.store.fork(forkId);
+      if (fork.tipMessageId !== answerId || fork.archivedAt !== null) return [];
+      const text = this.store.briefAskAfterTurn(forkId, answerId);
+      return text ? [{ forkId, inReplyTo: answerId, text }] : [];
+    });
   }
 
   // While the attached session works: the forks it answers, those of them with messages it has not

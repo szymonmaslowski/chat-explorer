@@ -140,16 +140,36 @@ export async function attachFakeSession(request: APIRequestContext, explorationI
   });
 }
 
+// The fake terminal's await_feedback. Like a terminal that leaves its Brief asks unanswered, it
+// passes over a result that holds nothing but them: they come at once after an answer with no Brief.
+// Each answer is asked about once, so a few in a row means the asks repeat, which fails at once.
+const maxBriefAskSkips = 3;
+
+export async function awaitFeedback(request: APIRequestContext, explorationId: string) {
+  for (let skips = 0; ; skips += 1) {
+    const feedback = await (
+      await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
+        data: { shimId, waitMs: 1_000 },
+      })
+    ).json();
+    const onlyBriefAsks =
+      feedback.status === 'feedback' &&
+      feedback.forks.length === 0 &&
+      feedback.notesNeedingTopic.length === 0;
+    if (!onlyBriefAsks) return feedback;
+    if (skips === maxBriefAskSkips) {
+      const forkIds = feedback.briefAsks.map((ask: { forkId: string }) => ask.forkId);
+      throw new Error(`Brief asks kept coming: ${forkIds.join(', ')}`);
+    }
+  }
+}
+
 export async function deliverAndAnswer(
   request: APIRequestContext,
   explorationId: string,
   answer: string,
 ) {
-  const feedback = await (
-    await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
-      data: { shimId, waitMs: 1_000 },
-    })
-  ).json();
+  const feedback = await awaitFeedback(request, explorationId);
   const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
   const tip = snapshot.messages.at(-1);
   await request.post(`/api/internal/forks/${tip.forkId}/messages`, {

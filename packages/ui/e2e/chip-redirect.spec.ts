@@ -1,5 +1,12 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
-import { attachFakeSession, clickQuotedText, detachFakeSession, shimId, test } from './helpers';
+import {
+  awaitFeedback,
+  attachFakeSession,
+  clickQuotedText,
+  detachFakeSession,
+  shimId,
+  test,
+} from './helpers';
 
 // A chat whose answer has a chip in its first paragraph, under a comment that covers it, and a
 // link to the first message of the chat with the author's own words.
@@ -17,11 +24,7 @@ async function chatWithChip(request: APIRequestContext) {
   });
   const first = `The fork is ${forkId}`;
   await attachFakeSession(request, explorationId);
-  const feedback = await (
-    await request.post(`/api/internal/explorations/${explorationId}/feedback`, {
-      data: { shimId, waitMs: 1_000 },
-    })
-  ).json();
+  const feedback = await awaitFeedback(request, explorationId);
   const [{ forkId: answeringForkId, userMessages }] = feedback.forks;
   const firstMessageId: string = userMessages[0].id;
   await request.post(`/api/internal/forks/${answeringForkId}/messages`, {
