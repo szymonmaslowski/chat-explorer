@@ -99,11 +99,18 @@ export function phaseNetwork(config: RunnerConfig): HostPolicy {
 }
 
 // The fork whose folder holds the session the lease's fork resumes, checked like the fork's own id,
-// as it names a folder too; null when the fork has its session already.
+// as it names a folder too; null when the fork has its session already. The copy comes before the
+// run's spec is checked, so the fork's own id and the session id, which name the copy's paths, are
+// checked here too.
 export function checkedCopySource(lease: Lease) {
   const source = lease.sessionId ? (lease.sessionCopyFrom ?? null) : null;
-  if (source !== null && !prefixedIdPattern.test(source)) {
+  if (source === null) return null;
+  if (!prefixedIdPattern.test(source)) {
     throw new RunRefusedError('The fork to copy the session from is not valid.');
+  }
+  if (!prefixedIdPattern.test(lease.forkId)) throw new RunRefusedError('The fork id is not valid.');
+  if (!sessionIdPattern.test(lease.sessionId!)) {
+    throw new RunRefusedError('The session id is not valid.');
   }
   return source;
 }

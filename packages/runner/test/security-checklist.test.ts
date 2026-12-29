@@ -552,7 +552,7 @@ describe('checking a job before it runs', () => {
     ).toThrow('The session id is not valid.');
   });
 
-  it('refuses a session entry or a fork to copy from that could reach outside the session', () => {
+  it('refuses a session entry, or a copy whose ids could reach outside the session folders', () => {
     const resumed = { ...lease, sessionId: '11111111-2222-4333-8444-555555555555' };
     expect(() =>
       checkedRunSpec({
@@ -566,6 +566,12 @@ describe('checking a job before it runs', () => {
     expect(() => checkedCopySource({ ...resumed, sessionCopyFrom: '../fork_0000000002' })).toThrow(
       'The fork to copy the session from is not valid.',
     );
+    expect(() =>
+      checkedCopySource({ ...resumed, sessionId: '../../x', sessionCopyFrom: 'fork_0000000002' }),
+    ).toThrow('The session id is not valid.');
+    expect(() =>
+      checkedCopySource({ ...resumed, forkId: '../x', sessionCopyFrom: 'fork_0000000002' }),
+    ).toThrow('The fork id is not valid.');
     expect(checkedCopySource({ ...resumed, sessionCopyFrom: 'fork_0000000002' })).toBe(
       'fork_0000000002',
     );
