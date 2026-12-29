@@ -21,11 +21,11 @@ Only an older daemon is replaced. Each Claude Code session keeps the MCP server 
 
 Before it starts a daemon, `start` also checks that the tools port (`CHAT_EXPLORER_TOOLS_PORT`, the main port plus one by default) is free, and names the variable if it isn't.
 
-Two sessions that run `start` at once can both find no daemon and both start one. Binding the port is the lock, so no pidfile is needed: the daemon that loses gets `EADDRINUSE` and exits, and both `start`s then find the winner answering.
+Two sessions that run `start` at once can both find no daemon and both start one. There is no pidfile: binding the ports decides. A daemon that fails to bind either port gets `EADDRINUSE` and exits, and the `start`s then find the one that bound both answering. Since there are two ports, each daemon can win one and both exit; `start` then fails after its 5 s wait, and running it again starts one.
 
 ## Who starts it
 
-- **The login service, if it is installed for this home and port** (`serviceRunsFor`, macOS only). `start` asks launchd to start it: `launchctl kickstart`, or `bootstrap` if the service was unloaded. A daemon started beside the service would hold the port, the service's own start would find it taken and give up, and the daemon left running would not be the one launchd restarts.
+- **The login service, if it is installed for this home and port** (`serviceRunsFor`, macOS only). `start` asks launchd to start it: `launchctl kickstart`, or `bootstrap` if the service was unloaded. A daemon started beside the service would hold the port, the service's own start would fail on the taken port, and the daemon left running would not be the one launchd restarts.
 - **Otherwise,** `start` spawns `daemon/main.js` detached, with the port, the tools port and the home in its environment and its output appended to `daemon.log`.
 
 ## The login service
@@ -38,12 +38,14 @@ Two sessions that run `start` at once can both find no daemon and both start one
 
 The daemon's exit codes decide whether launchd tries again:
 
-| Exit | When                                                                         | launchd         |
-| ---- | ---------------------------------------------------------------------------- | --------------- |
-| 0    | After `POST /api/shutdown`.                                                  | leaves it alone |
-| 0    | The port is held by another chat-explorer daemon, so this one is not needed. | leaves it alone |
-| 3    | The main port is held by another program.                                    | tries again     |
-| 4    | The tools port is held by another program.                                   | tries again     |
+| Exit | When                                                                              | launchd         |
+| ---- | --------------------------------------------------------------------------------- | --------------- |
+| 0    | After `POST /api/shutdown`.                                                       | leaves it alone |
+| 0    | The main port is held by another chat-explorer daemon, so this one is not needed. | leaves it alone |
+| 3    | The main port is held by another program.                                         | tries again     |
+| 4    | The tools port is in use, by another program or by another chat-explorer daemon.  | tries again     |
+
+The daemon binds the tools port first, and that port's handler exits with 4 at once, without asking whether a chat-explorer daemon holds it. So a daemon started while another one runs exits with 4, not 0, and launchd keeps trying again until the other one stops. Exit 0 for a running daemon is reached only when the main port fails first.
 
 ## What the daemon refuses
 
