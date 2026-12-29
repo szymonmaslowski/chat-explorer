@@ -756,52 +756,55 @@ async function probeFactoryContainers() {
 
 const randomId = () => Math.random().toString(36).slice(2, 10);
 
-describe.runIf(dockerTests)('factory phases: container checklist', () => {
-  let probed: Awaited<ReturnType<typeof probeFactoryContainers>>;
-  beforeAll(async () => {
-    probed = await probeFactoryContainers();
-  }, 180_000);
-  afterAll(async () => {
-    await run('docker', ['rm', '--force', egressContainer(dockerPort)]).catch(() => {});
-    if (probed) rmSync(probed.root, { recursive: true, force: true });
-  });
+describe.runIf(dockerTests)(
+  'factory phases: container checklist (needs Docker; CHAT_EXPLORER_DOCKER_TESTS=0 skips it)',
+  () => {
+    let probed: Awaited<ReturnType<typeof probeFactoryContainers>>;
+    beforeAll(async () => {
+      probed = await probeFactoryContainers();
+    }, 180_000);
+    afterAll(async () => {
+      await run('docker', ['rm', '--force', egressContainer(dockerPort)]).catch(() => {});
+      if (probed) rmSync(probed.root, { recursive: true, force: true });
+    });
 
-  it.each(['builder', 'reviewer'] as const)(
-    'lets the %s reach the model through the proxy and a registry, and nothing else',
-    (role) => {
-      expect(probed[role]).toMatchObject({
-        model: 400,
-        registry: 200,
-        gitHost: 403,
-        gitHostApi: 403,
-        tools: 403,
-        daemon: 403,
-      });
-    },
-  );
+    it.each(['builder', 'reviewer'] as const)(
+      'lets the %s reach the model through the proxy and a registry, and nothing else',
+      (role) => {
+        expect(probed[role]).toMatchObject({
+          model: 400,
+          registry: 200,
+          gitHost: 403,
+          gitHostApi: 403,
+          tools: 403,
+          daemon: 403,
+        });
+      },
+    );
 
-  // The fork's own container runs the same probe with a pass that reaches the job tools, so its
-  // request does reach the stand-in daemon: proof the stand-in counts what gets through.
-  it("the stand-in daemon records the fork's tools call", () => {
-    expect(probed.readOnlyFork.daemonSaw).toMatchObject([
-      { port: dockerPort + 1, method: 'POST', path: '/api/tools/mcp' },
-    ]);
-  });
+    // The fork's own container runs the same probe with a pass that reaches the job tools, so its
+    // request does reach the stand-in daemon: proof the stand-in counts what gets through.
+    it("the stand-in daemon records the fork's tools call", () => {
+      expect(probed.readOnlyFork.daemonSaw).toMatchObject([
+        { port: dockerPort + 1, method: 'POST', path: '/api/tools/mcp' },
+      ]);
+    });
 
-  it.each(['builder', 'reviewer'] as const)('lets the %s reach the daemon not at all', (role) => {
-    expect(probed[role].daemonSaw).toEqual([]);
-  });
+    it.each(['builder', 'reviewer'] as const)('lets the %s reach the daemon not at all', (role) => {
+      expect(probed[role].daemonSaw).toEqual([]);
+    });
 
-  it.each(['builder', 'reviewer'] as const)('mounts no credential into the %s', (role) => {
-    expect(probed[role].credentials).toBe(false);
-  });
+    it.each(['builder', 'reviewer'] as const)('mounts no credential into the %s', (role) => {
+      expect(probed[role].credentials).toBe(false);
+    });
 
-  it('gives the Reviewer the workspace read-only and a writable /tmp', () => {
-    expect(probed.reviewer).toMatchObject({ workspace: 'EROFS', tmp: 'written' });
-    expect(probed.builder.workspace).toBe('written');
-  });
+    it('gives the Reviewer the workspace read-only and a writable /tmp', () => {
+      expect(probed.reviewer).toMatchObject({ workspace: 'EROFS', tmp: 'written' });
+      expect(probed.builder.workspace).toBe('written');
+    });
 
-  it("mounts the fork's own workspace read-only while a run holds it", () => {
-    expect(probed.readOnlyFork.workspace).toBe('EROFS');
-  });
-});
+    it("mounts the fork's own workspace read-only while a run holds it", () => {
+      expect(probed.readOnlyFork.workspace).toBe('EROFS');
+    });
+  },
+);
