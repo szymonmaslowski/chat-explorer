@@ -71,7 +71,7 @@ test('shows what the runner does in a fork, its usage, and stops it on request',
   // The newest step also shows how long it has run.
   await expect(activity.locator('li')).toHaveText([
     'Searching the web for "caching"',
-    /^Reading report\.pdf · \d+s$/,
+    /^Reading report\.pdf · started \d+s ago$/,
   ]);
   await page.getByRole('button', { name: 'Chat settings' }).click();
   const forkSettings = page.getByRole('region', { name: 'This fork' });
@@ -438,7 +438,7 @@ test("shows a comment another fork's agent drafted, and its correction live", as
   expect(await savedBody()).toBe('Compare with KeyDB.');
 });
 
-test("shows a runner fork's newest step and how long it has run, live", async ({
+test("shows a runner fork's newest step and how long ago it started, live, until it answers", async ({
   page,
   request,
 }) => {
@@ -467,7 +467,7 @@ test("shows a runner fork's newest step and how long it has run, live", async ({
     'Running gh pr view 110 --json statusCheckRollup',
   );
   const time = current.locator('.current-time');
-  await expect(time).toHaveText(/^\s*· \d+s$/);
+  await expect(time).toHaveText(/^\s*· started \d+s ago$/);
   const first = await time.innerText();
   await expect(time).not.toHaveText(first, { timeout: 3_000 });
 
@@ -476,6 +476,10 @@ test("shows a runner fork's newest step and how long it has run, live", async ({
     content: 'The checks passed.',
     seenUpTo: messages[0].id,
   });
+  // No step runs once the answer is out, though the turn is still open.
+  await expect(page.getByText('The checks passed.')).toBeVisible();
+  await expect(current).toHaveCount(0);
+  await expect(page.locator('.activity-group')).toContainText('Working · 1 step');
   await runner.call(`${fork}/turn/finish`, {
     leaseId: lease.leaseId,
     upToMessageId: messages[0].id,

@@ -31,7 +31,7 @@ describe('an open turn', () => {
   beforeEach(() => vi.useFakeTimers({ now: startedAt }));
   afterEach(() => vi.useRealTimers());
 
-  it('shows its newest step and how long it has run, ticking', async () => {
+  it('shows its newest step and how long ago it started, ticking', async () => {
     const activities = [
       step('Reading report.pdf', startedAt - 5_000),
       step('Running gh pr view 110', startedAt),
@@ -40,10 +40,10 @@ describe('an open turn', () => {
       props: { summary: summaryOf(activities), activities, working: true },
     });
     expect(group.get('.current-text').text()).toBe('Running gh pr view 110');
-    expect(group.get('.current-time').text()).toBe('· 0s');
+    expect(group.get('.current-time').text()).toBe('· started 0s ago');
 
     await vi.advanceTimersByTimeAsync(9 * 60_000 + 12_000);
-    expect(group.get('.current-time').text()).toBe('· 9m 12s');
+    expect(group.get('.current-time').text()).toBe('· started 9m 12s ago');
   });
 
   it('times the newest step even before its steps have loaded', () => {
@@ -53,7 +53,7 @@ describe('an open turn', () => {
       props: { summary: summaryOf(activities), activities: [], working: true },
     });
     expect(group.get('.current-text').text()).toBe('Newest step');
-    expect(group.get('.current-time').text()).toBe('· 30s');
+    expect(group.get('.current-time').text()).toBe('· started 30s ago');
   });
 
   it('keeps the newest step and its time in view with the steps closed', async () => {
@@ -68,7 +68,31 @@ describe('an open turn', () => {
     expect(group.find('.steps').exists()).toBe(false);
     await vi.advanceTimersByTimeAsync(65_000);
     expect(group.get('.current-text').text()).toBe('Running gh pr view 110');
-    expect(group.get('.current-time').text()).toBe('· 1m 5s');
+    expect(group.get('.current-time').text()).toBe('· started 1m 5s ago');
+  });
+
+  it('stops timing once the fork has answered after the newest step', async () => {
+    const activities = [step('Running gh pr view 110', startedAt)];
+    const group = mount(ActivityGroup, {
+      props: { summary: summaryOf(activities), activities, working: true },
+    });
+    expect(group.find('.current-time').exists()).toBe(true);
+    await group.setProps({ answered: true });
+    expect(group.find('.current-time').exists()).toBe(false);
+    expect(group.get('.summary').text()).toContain('Working · 1 step');
+  });
+
+  it("times a step that arrives live by this device's clock", async () => {
+    const first = [step('Reading report.pdf', startedAt)];
+    const group = mount(ActivityGroup, {
+      props: { summary: summaryOf(first), activities: first, working: true },
+    });
+    // The daemon's clock runs 20 s ahead of this device's.
+    const activities = [...first, step('Running gh pr view 110', startedAt + 20_000)];
+    await group.setProps({ summary: summaryOf(activities), activities });
+    expect(group.get('.current-time').text()).toBe('· started 0s ago');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(group.get('.current-time').text()).toBe('· started 5s ago');
   });
 
   it('drops the line once the turn has answered', async () => {

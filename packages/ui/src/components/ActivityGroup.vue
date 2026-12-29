@@ -8,6 +8,9 @@ const props = defineProps<{
   summary: ActivitySummary;
   activities: Activity[];
   working: boolean;
+  // The fork answered after the newest step: no step of the turn is running, though the turn may
+  // still be open, as while the daemon asks for the fork's Brief.
+  answered?: boolean;
 }>();
 const emit = defineEmits<{ load: [] }>();
 
@@ -41,7 +44,9 @@ const duration = computed(() => {
 });
 
 // A step that takes minutes, such as a command that polls, sends nothing while it runs, so an open
-// turn shows its newest step and how long that has run, ticking, to tell it from a stuck one.
+// turn shows its newest step and how long ago it started, ticking, to tell it from a stuck one.
+// The runner reports when a step starts, never when it ends, hence "started … ago": the model may
+// be thinking or writing after it.
 const now = ref(Date.now());
 let clock: ReturnType<typeof setInterval> | undefined;
 watch(
@@ -56,13 +61,21 @@ watch(
   { immediate: true },
 );
 onBeforeUnmount(() => clearInterval(clock));
+// A step seen arriving is timed by this device's clock, as the ticks are, so a device whose clock
+// differs from the daemon's still counts right; only a step already running when the page loaded
+// is timed from the daemon's.
+const stepStartedAt = ref(props.summary.lastAt);
+watch(
+  () => props.summary.lastAt,
+  () => (stepStartedAt.value = Date.now()),
+);
 
 const currentStep = computed(() => {
-  if (!props.working || props.summary.count === 0) return null;
+  if (!props.working || props.answered || props.summary.count === 0) return null;
   const newest = props.activities.at(-1);
   const loaded = newest?.createdAt === props.summary.lastAt ? newest : null;
-  const seconds = Math.max(0, Math.floor((now.value - props.summary.lastAt) / 1000));
-  return { loaded, text: loaded?.text ?? 'Newest step', running: formatSeconds(seconds) };
+  const seconds = Math.max(0, Math.floor((now.value - stepStartedAt.value) / 1000));
+  return { loaded, text: loaded?.text ?? 'Newest step', started: formatSeconds(seconds) };
 });
 // With the steps open, the time goes on the newest of them; otherwise on a line of its own.
 const timedStep = computed(() => (open.value ? (currentStep.value?.loaded ?? null) : null));
@@ -82,7 +95,7 @@ const label = computed(() => {
     </button>
     <p v-if="currentStep && !timedStep" class="current-step" :title="currentStep.text">
       <span class="current-text">{{ currentStep.text }}</span>
-      <span class="current-time">· {{ currentStep.running }}</span>
+      <span class="current-time">· started {{ currentStep.started }} ago</span>
     </p>
     <ol v-if="open" class="steps">
       <li
@@ -92,7 +105,7 @@ const label = computed(() => {
       >
         <template v-if="currentStep && activity === timedStep">
           <span class="current-text">{{ activity.text }}</span>
-          <span class="current-time"> · {{ currentStep.running }}</span>
+          <span class="current-time"> · started {{ currentStep.started }} ago</span>
         </template>
         <template v-else>{{ activity.text }}</template>
       </li>
