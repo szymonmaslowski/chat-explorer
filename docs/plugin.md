@@ -10,6 +10,12 @@ How the plugin in `plugin/` reaches the daemon, and what it relies on in Claude 
   - `SessionStart` with the matcher `compact` runs `chat-explorer hook post-compact`, which reminds the session which chat it is attached to, since the compaction took its memory of that.
   - `PostToolUse` for every tool runs `chat-explorer hook post-tool-use`, with a 5 s limit. It sends the call and the agent's short status lines as steps, and hands the session messages that arrived while it worked. It keeps how far it has read the session's transcript in `~/.chat-explorer/hooks/<session id>.offset`.
 
+## Chats and sessions
+
+A chat has its own id, separate from Claude's session id, so it outlives sessions: `/explore-chat <id>` in any session attaches to it later. A session attaches to a whole chat, not to one fork. Which forks it answers while a runner is online is in [runner.md](runner.md).
+
+Only one live session is attached to a chat at a time. `attach_exploration` fails when another holds it, unless `takeover` is true, and the session that lost it gets `detached` from `await_feedback`. A session reads and writes a chat only while attached: every tool that works on a chat, such as `get_map`, `read_fork`, `add_message` and the note tools, fails with `detached` without an attachment. Only `list_explorations` works without one.
+
 ## How long a wait can last
 
 `await_feedback` blocks until the reader submits, so it must outlast Claude Code's own limit for a tool call:
