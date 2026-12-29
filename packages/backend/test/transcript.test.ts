@@ -11,6 +11,8 @@ interface TranscriptLine {
   [key: string]: unknown;
 }
 
+// Synthetic records shaped like real transcripts, which hold private conversations and stay out
+// of the repository.
 function transcript() {
   const records: TranscriptLine[] = [];
   let last: string | null = null;
