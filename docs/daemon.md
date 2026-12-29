@@ -6,20 +6,22 @@ How the daemon starts, when a running one is replaced, how the login service kee
 
 `ensureDaemon` (`packages/cli/src/daemon/control.ts`) asks `GET /api/health` on `127.0.0.1:<port>`, which answers `{ name: "chat-explorer", version, apiVersion, pid }`. Then:
 
-| What answers                       | What happens                                                                             |
-| ---------------------------------- | ---------------------------------------------------------------------------------------- |
-| nothing                            | A daemon is started (see below), and `start` waits up to 5 s for it to answer.           |
-| something other than chat-explorer | It stops with an error that names the port and `CHAT_EXPLORER_PORT`.                     |
-| a daemon of the same version       | It prints the URL and starts nothing.                                                    |
-| an older daemon                    | `POST /api/shutdown`, a wait of up to 5 s for the port to free, then the new one starts. |
-| a newer daemon, same `apiVersion`  | It uses that daemon.                                                                     |
-| a newer daemon, another `apiVersion` | It stops: "chat-explorer was upgraded to <version>: restart this Claude session."      |
+| What answers                         | What happens                                                                             |
+| ------------------------------------ | ---------------------------------------------------------------------------------------- |
+| nothing                              | A daemon is started (see below), and `start` waits up to 5 s for it to answer.           |
+| something other than chat-explorer   | It stops with an error that names the port and `CHAT_EXPLORER_PORT`.                     |
+| a daemon of the same version         | It prints the URL and starts nothing.                                                    |
+| an older daemon                      | `POST /api/shutdown`, a wait of up to 5 s for the port to free, then the new one starts. |
+| a newer daemon, same `apiVersion`    | It uses that daemon.                                                                     |
+| a newer daemon, another `apiVersion` | It stops: "chat-explorer was upgraded to <version>: restart this Claude session."        |
 
 Only an older daemon is replaced. Each Claude Code session keeps the MCP server it started with until the session ends. If any difference in version replaced the daemon, a session from before an upgrade and one after it would keep replacing each other's. So a session never downgrades a daemon, and one that can't work with the newer daemon is told to restart.
 
 `apiVersion` (`packages/shared/src/config.ts`) is the number of the contract between the daemon and the plugin's MCP server. A change that an older server can't follow must raise it.
 
 Before it starts a daemon, `start` also checks that the tools port (`CHAT_EXPLORER_TOOLS_PORT`, the main port plus one by default) is free, and names the variable if it isn't.
+
+Two sessions that run `start` at once can both find no daemon and both start one. Binding the port is the lock, so no pidfile is needed: the daemon that loses gets `EADDRINUSE` and exits, and both `start`s then find the winner answering.
 
 ## Who starts it
 
@@ -36,12 +38,12 @@ Before it starts a daemon, `start` also checks that the tools port (`CHAT_EXPLOR
 
 The daemon's exit codes decide whether launchd tries again:
 
-| Exit | When                                                                               | launchd         |
-| ---- | ---------------------------------------------------------------------------------- | --------------- |
-| 0    | After `POST /api/shutdown`.                                                        | leaves it alone |
-| 0    | The port is held by another chat-explorer daemon, so this one is not needed.       | leaves it alone |
-| 3    | The main port is held by another program.                                          | tries again     |
-| 4    | The tools port is held by another program.                                         | tries again     |
+| Exit | When                                                                         | launchd         |
+| ---- | ---------------------------------------------------------------------------- | --------------- |
+| 0    | After `POST /api/shutdown`.                                                  | leaves it alone |
+| 0    | The port is held by another chat-explorer daemon, so this one is not needed. | leaves it alone |
+| 3    | The main port is held by another program.                                    | tries again     |
+| 4    | The tools port is held by another program.                                   | tries again     |
 
 ## What the daemon refuses
 
