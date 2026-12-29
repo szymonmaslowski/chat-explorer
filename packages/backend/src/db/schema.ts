@@ -627,4 +627,17 @@ export const migrations = [
     PRIMARY KEY (fork_id, role)
   );
   `,
+  `
+  -- Who sent a user-role message: the owner, the factory's end message, or the main fork, which
+  -- coordinates the chat. Null on an answer. Earlier messages are told apart by the header the app
+  -- wrote at the start of their text.
+  ALTER TABLE messages ADD COLUMN sender TEXT
+    CHECK (sender IN ('user', 'factory', 'coordinator'));
+  UPDATE messages SET sender = CASE
+      WHEN substr(content, 1, 21) = '**From the factory:**' THEN 'factory'
+      WHEN substr(content, 1, 23) = '**From the main fork:**' THEN 'coordinator'
+      ELSE 'user'
+    END
+  WHERE role = 'user';
+  `,
 ];

@@ -53,6 +53,34 @@ describe('paths', () => {
   });
 });
 
+describe('message senders', () => {
+  it('stores who sent each user message: the owner, the factory or the coordinator', () => {
+    const { store, explorationId, mainForkId, answer } = setup();
+    const side = store.forkAtAnswer(answer.id);
+    store.submit(explorationId, mainForkId, 'Next question');
+    store.deliverQueued(explorationId);
+    store.addFactoryMessage(mainForkId, 'The run is Done.');
+    store.addSupervisorMessage(side.id, 'Look at the second option too.');
+
+    const senders = Object.fromEntries(
+      store
+        .snapshot(explorationId)
+        .messages.map((message) => [
+          withoutTagLines(message.content).split('\n')[0],
+          message.sender,
+        ]),
+    );
+
+    expect(senders).toEqual({
+      'Question one': 'user',
+      'Answer one with some text to quote': null,
+      'Next question': 'user',
+      '**From the factory:**': 'factory',
+      '**From the main fork:**': 'coordinator',
+    });
+  });
+});
+
 describe('comments', () => {
   it('rejects an anchor on a message the fork view does not show', () => {
     const { store, explorationId, mainForkId, answer } = setup();

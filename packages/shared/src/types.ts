@@ -5,6 +5,9 @@ import type { ActionRequest, AutonomousArea } from './requests.js';
 
 export type Role = 'user' | 'assistant';
 export type MessageSource = 'import' | 'live';
+// Who sent a user-role message: the owner, the factory's end message, or the main fork, which
+// coordinates the chat.
+export type MessageSender = 'user' | 'factory' | 'coordinator';
 export type ForkKind = 'soft' | 'hard';
 // An aware fork's engine hears about the chat's other forks; a separate one only its own path.
 export type ForkAwareness = 'aware' | 'separate';
@@ -115,6 +118,8 @@ export interface Message {
   role: Role;
   content: string;
   source: MessageSource;
+  // Null on an answer of Claude's.
+  sender: MessageSender | null;
   createdAt: number;
   // Null on an answer of Claude's the reader has not seen yet.
   readAt: number | null;

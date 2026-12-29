@@ -41,6 +41,7 @@ import type {
   FileKind,
   ForkAwareness,
   ForkSplit,
+  MessageSender,
   MessageSource,
   NewBookmark,
   NewComment,
@@ -1325,7 +1326,12 @@ export class ChatStore {
     }
     if (!text.trim()) throw new StoreError('invalid', 'Write a message for the fork.');
     const { message, fork: updatedFork } = this.db.transaction(() =>
-      this.appendMessage(fork, 'user', `${supervisorMessagePrefix}\n\n${text.trim()}`, 'live'),
+      this.appendMessage(
+        fork,
+        'coordinator',
+        `${supervisorMessagePrefix}\n\n${text.trim()}`,
+        'live',
+      ),
     );
     this.publish([
       [
@@ -1340,7 +1346,7 @@ export class ChatStore {
   addFactoryMessage(forkId: string, text: string) {
     const fork = this.requireWritableFork(forkId);
     const { message, fork: updatedFork } = this.db.transaction(() =>
-      this.appendMessage(fork, 'user', `${factoryMessagePrefix}\n\n${text.trim()}`, 'live'),
+      this.appendMessage(fork, 'factory', `${factoryMessagePrefix}\n\n${text.trim()}`, 'live'),
     );
     this.publish([
       [
@@ -2072,7 +2078,8 @@ export class ChatStore {
       const withSettings = this.requireForkRow(created.id);
       return {
         created: withSettings,
-        ...this.appendMessage(withSettings, 'user', input.brief.trim(), 'live'),
+        // Only the coordinator asks for a fork, so it sent the brief, even when the user approved it.
+        ...this.appendMessage(withSettings, 'coordinator', input.brief.trim(), 'live'),
       };
     });
     this.publish([
@@ -3402,19 +3409,21 @@ export class ChatStore {
     }
   }
 
+  // `from`: an answer, or who sent a user-role message.
   private appendMessage(
     fork: ForkRow,
-    role: Role,
+    from: 'assistant' | MessageSender,
     content: string,
     source: MessageSource,
     createdAt = this.now(),
   ) {
     const id = newId();
     const updatedAt = this.now();
+    const role: Role = from === 'assistant' ? 'assistant' : 'user';
     this.db.run(
       `INSERT INTO messages (id, exploration_id, fork_id, parent_id, role, content, source,
-         created_at, read_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         sender, created_at, read_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       fork.exploration_id,
       fork.id,
@@ -3422,6 +3431,7 @@ export class ChatStore {
       role,
       content,
       source,
+      from === 'assistant' ? null : from,
       createdAt,
       role === 'assistant' && source === 'live' ? null : createdAt,
     );
