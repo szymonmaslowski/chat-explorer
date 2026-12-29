@@ -1388,8 +1388,10 @@ describe('the runner', () => {
         session_copy_from: string | null;
         cut_at_entry_id: string | null;
         status: string;
+        failed_attempts: number;
       }>(
-        'SELECT session_id, session_copy_from, cut_at_entry_id, status FROM fork_runs WHERE fork_id = ?',
+        `SELECT session_id, session_copy_from, cut_at_entry_id, status, failed_attempts
+         FROM fork_runs WHERE fork_id = ?`,
         forkId,
       );
     // A fork whose engine ran before, on `sessionId`.
@@ -1652,6 +1654,34 @@ describe('the runner', () => {
       });
       await runner.stop();
     });
+
+    it.each([
+      ['an error', 'No conversation found with session ID'],
+      ['an error longer than a report holds', 'x'.repeat(5_000)],
+    ])(
+      'starts a new session when the engine exits with %s before the cut session starts',
+      async (_case, error) => {
+        const { runner, runs, database, engineRuns, store, explorationId, mainForkId, answer } =
+          setup();
+        giveSession(database, explorationId, mainForkId);
+        giveEntry(database, answer.id, sessionId);
+        runs.cutSessionAt(mainForkId, answer.id);
+        store.submit(explorationId, mainForkId, 'After the cut');
+        runner.start();
+        await until(() => engineRuns[0]?.sent.length === 1);
+        expect(engineRuns[0]!.spec).toMatchObject({ cutAtEntryId: entryId });
+        engineRuns[0]!.exit(1, error);
+        await until(() => engineRuns[1]?.sent.length === 1);
+        expect(engineRuns[1]!.spec).toMatchObject({ resume: false, cutAtEntryId: null });
+        expect(engineRuns[1]!.sent[0]).toMatch(/After the cut$/);
+        expect(runRow(database, mainForkId)).toMatchObject({
+          status: 'working',
+          failed_attempts: 0,
+          cut_at_entry_id: null,
+        });
+        await runner.stop();
+      },
+    );
 
     it("refuses a cut while the fork's engine runs", () => {
       const { runs, database, store, explorationId, mainForkId, answer } = setup();

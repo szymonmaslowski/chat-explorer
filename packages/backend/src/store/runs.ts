@@ -729,7 +729,8 @@ export class RunStore {
       status: 'idle',
       status_detail: null,
     });
-    console.info(`Fork ${forkId} starts a new session: ${reason}`);
+    // Any length is taken, as a refused report would leave the fork to retry the same cut forever.
+    console.info(`Fork ${forkId} starts a new session: ${reason.slice(0, 4_000)}`);
     this.publishRun(forkId);
   }
 

@@ -55,7 +55,7 @@ const activityBody = leaseBody.extend({
   text: z.string().min(1),
 });
 const sessionBody = leaseBody.extend({ sessionId: z.string().min(1) });
-const sessionUnusableBody = leaseBody.extend({ reason: z.string().max(4_000) });
+const sessionUnusableBody = leaseBody.extend({ reason: z.string() });
 const writtenBriefBody = leaseBody.extend({
   pointId: z.string(),
   text: z.string().max(100_000).nullable(),
