@@ -11,6 +11,8 @@ const props = defineProps<{
   // The fork answered after the newest step: no step of the turn is running, though the turn may
   // still be open, as while the daemon asks for the fork's Brief.
   answered?: boolean;
+  // When this device got the newest step as the daemon sent it, if it did.
+  newestArrivedAt?: number;
 }>();
 const emit = defineEmits<{ load: [] }>();
 
@@ -65,14 +67,13 @@ onBeforeUnmount(() => clearInterval(clock));
 // differs from the daemon's still counts right. A step already running when the page loaded, or
 // learnt late, as after the device slept, is timed from the daemon's, so it keeps its real age.
 const liveStepWithinMs = 30_000;
-const stepStartedAt = ref(props.summary.lastAt);
-watch(
-  () => props.summary.lastAt,
-  (lastAt) => {
-    const arrivedAt = Date.now();
-    stepStartedAt.value = Math.abs(arrivedAt - lastAt) < liveStepWithinMs ? arrivedAt : lastAt;
-  },
-);
+const stepStartedAt = computed(() => {
+  const { newestArrivedAt } = props;
+  const { lastAt } = props.summary;
+  return newestArrivedAt !== undefined && Math.abs(newestArrivedAt - lastAt) < liveStepWithinMs
+    ? newestArrivedAt
+    : lastAt;
+});
 
 const currentStep = computed(() => {
   if (!props.working || props.answered || props.summary.count === 0) return null;

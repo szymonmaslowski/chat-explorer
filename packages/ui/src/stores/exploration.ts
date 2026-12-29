@@ -77,6 +77,9 @@ export interface ExplorationState {
   activities: Map<string, Activity>;
   // Every attempt, counted, by attemptKey.
   activitySummaries: Map<string, ActivitySummary>;
+  // By activity id: when this device got a step the daemon sent as it happened, to time the step
+  // by this device's clock. Steps from a snapshot or a catch-up are not in it.
+  stepsArrivedAt: Map<string, number>;
   // Claude's requested actions, each a card waiting for the user or decided.
   requests: Map<string, ActionRequest>;
   sessionStatus: SessionStatus;
@@ -234,7 +237,10 @@ export function applyEvent(state: ExplorationState, event: ExplorationEvent) {
       put(state.replyDrafts, event.draft.forkId, event.draft);
       break;
     case 'activity.added':
-      if (!state.activities.has(event.activity.id)) countActivity(state, event.activity);
+      if (!state.activities.has(event.activity.id)) {
+        countActivity(state, event.activity);
+        state.stepsArrivedAt.set(event.activity.id, Date.now());
+      }
       put(state.activities, event.activity.id, event.activity);
       break;
     case 'activities.interrupted':
@@ -950,6 +956,7 @@ export const emptyState = (explorationId: string): ExplorationState => ({
   briefs: new Map(),
   activities: new Map(),
   activitySummaries: new Map(),
+  stepsArrivedAt: new Map(),
   requests: new Map(),
   sessionStatus: 'detached',
   runnerOffline: false,

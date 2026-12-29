@@ -488,3 +488,36 @@ test("shows a runner fork's newest step and how long ago it started, live, until
   await runner.call(`${fork}/release`, { leaseId: lease.leaseId });
   await expect(current).toHaveCount(0);
 });
+
+test("times a turn's first step by this device's clock when the clocks differ", async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Wait for the PR checks' } })
+  ).json();
+  // This device's clock runs 20 s ahead of the daemon's.
+  await page.clock.install({ time: Date.now() + 20_000 });
+  await page.goto(`/e/${explorationId}`);
+  await expect(page.getByText('Wait for the PR checks')).toBeVisible();
+
+  const runner = fakeRunner(request);
+  const { lease } = await runner.call('claim', {
+    runnerId: 'e2e-runner',
+    explorationId,
+    waitMs: 5_000,
+  });
+  const fork = `forks/${lease.forkId}`;
+  const { messages } = await runner.call(`${fork}/input`, { leaseId: lease.leaseId });
+  await runner.call(`${fork}/turn/start`, { leaseId: lease.leaseId });
+  await runner.call(`${fork}/activity`, {
+    leaseId: lease.leaseId,
+    afterMessageId: messages[0].id,
+    kind: 'tool',
+    text: 'Running gh pr view 110 --json statusCheckRollup',
+  });
+
+  const time = page.locator('.activity-group .current-step .current-time');
+  await expect(time).toHaveText(/^\s*· started [0-5]s ago$/);
+  await runner.call(`${fork}/release`, { leaseId: lease.leaseId });
+});

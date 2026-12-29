@@ -89,7 +89,27 @@ describe('an open turn', () => {
     });
     // The daemon's clock runs 20 s ahead of this device's.
     const activities = [...first, step('Running gh pr view 110', startedAt + 20_000)];
-    await group.setProps({ summary: summaryOf(activities), activities });
+    await group.setProps({
+      summary: summaryOf(activities),
+      activities,
+      newestArrivedAt: startedAt,
+    });
+    expect(group.get('.current-time').text()).toBe('· started 0s ago');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(group.get('.current-time').text()).toBe('· started 5s ago');
+  });
+
+  it("times a turn's first step that arrives live by this device's clock", async () => {
+    // The daemon's clock runs 20 s behind this device's.
+    const activities = [step('Running gh pr view 110', startedAt - 20_000)];
+    const group = mount(ActivityGroup, {
+      props: {
+        summary: summaryOf(activities),
+        activities,
+        working: true,
+        newestArrivedAt: startedAt,
+      },
+    });
     expect(group.get('.current-time').text()).toBe('· started 0s ago');
     await vi.advanceTimersByTimeAsync(5_000);
     expect(group.get('.current-time').text()).toBe('· started 5s ago');
@@ -101,11 +121,15 @@ describe('an open turn', () => {
       props: { summary: summaryOf(first), activities: first, working: true },
     });
     const activities = [...first, step('Running gh pr view 110', startedAt - 240_000)];
-    await group.setProps({ summary: summaryOf(activities), activities });
+    await group.setProps({
+      summary: summaryOf(activities),
+      activities,
+      newestArrivedAt: startedAt,
+    });
     expect(group.get('.current-time').text()).toBe('· started 4m 0s ago');
   });
 
-  it('drops the line once the turn has answered', async () => {
+  it('drops the line once the turn has ended', async () => {
     const activities = [step('Running gh pr view 110', startedAt)];
     const group = mount(ActivityGroup, {
       props: { summary: summaryOf(activities), activities, working: true },

@@ -240,6 +240,12 @@ const answeredAfter = ({ summary }: AttemptGroup) =>
       message.role === 'assistant' &&
       message.createdAt > summary.lastAt,
   );
+const newestArrivedAt = ({ summary, activities }: AttemptGroup) => {
+  const newest = activities.at(-1);
+  return newest?.createdAt === summary.lastAt
+    ? state.value.stepsArrivedAt.get(newest.id)
+    : undefined;
+};
 // Claude's request cards, each after the message it asked under and that turn's answers.
 const requestsAt = computed(() =>
   requestPlacement(
@@ -686,6 +692,7 @@ watch(
               :activities="group.activities"
               :working="isWorking(group)"
               :answered="isWorking(group) && answeredAfter(group)"
+              :newest-arrived-at="newestArrivedAt(group)"
               @load="loadSteps(group)"
             />
             <RequestList
@@ -721,6 +728,7 @@ watch(
                 :activities="group.activities"
                 :working="isWorking(group)"
                 :answered="isWorking(group) && answeredAfter(group)"
+                :newest-arrived-at="newestArrivedAt(group)"
                 @load="loadSteps(group)"
               />
             </template>
