@@ -29,6 +29,8 @@ or permanently, from inside Claude Code:
 /plugin install chat-explorer@chat-explorer
 ```
 
+chat-explorer keeps everything it stores in `~/.chat-explorer/`. [docs/data-directory.md](docs/data-directory.md) lists every entry in it, what writes and reads it, which ones hold secrets, and what is safe to delete.
+
 ## Use
 
 In a Claude Code session, run `/explore-chat`. It imports the conversation so far and opens it in the browser. Claude then waits for you there.
@@ -133,7 +135,7 @@ chat-explorer dictation install|uninstall   download or delete the Whisper model
 | -------------------------- | ------------------ | ----------------------------------------------------- |
 | `CHAT_EXPLORER_PORT`       | `4517`             | Port of the local daemon                              |
 | `CHAT_EXPLORER_TOOLS_PORT` | port + 1 (`4518`)  | Port where containers reach Claude's chat tools only  |
-| `CHAT_EXPLORER_HOME`       | `~/.chat-explorer` | Database (`chat-explorer.db`) and `daemon.log`        |
+| `CHAT_EXPLORER_HOME`       | `~/.chat-explorer` | The [data directory](docs/data-directory.md)          |
 | `CHAT_EXPLORER_NO_BROWSER` | unset              | When set, `/explore-chat` does not open a browser tab |
 | `CHAT_EXPLORER_PUBLIC_URL` | unset              | Overrides `publicUrl` from `config.json`              |
 | `CLAUDE_CONFIG_DIR`        | `~/.claude`        | Where Claude Code transcripts are found               |
