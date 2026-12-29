@@ -68,9 +68,10 @@ test('shows what the runner does in a fork, its usage, and stops it on request',
   await expect(dot).toHaveCSS('animation-name', /pulse/);
   const activity = page.locator('.activity-group');
   await expect(activity).toContainText('Working · 2 steps');
+  // The newest step also shows how long it has run.
   await expect(activity.locator('li')).toHaveText([
     'Searching the web for "caching"',
-    'Reading report.pdf',
+    /^Reading report\.pdf · \d+s$/,
   ]);
   await page.getByRole('button', { name: 'Chat settings' }).click();
   const forkSettings = page.getByRole('region', { name: 'This fork' });
@@ -95,6 +96,7 @@ test('shows what the runner does in a fork, its usage, and stops it on request',
   await page.reload();
   await expect(activity).toContainText('Worked · 2 steps');
   await activity.getByRole('button').click();
+  // A finished turn has no running step, so no step shows a time.
   await expect(activity.locator('li')).toHaveText([
     'Searching the web for "caching"',
     'Reading report.pdf',
@@ -434,4 +436,51 @@ test("shows a comment another fork's agent drafted, and its correction live", as
   await card.getByRole('button', { name: 'Cancel' }).click();
   await expect(card).toContainText('Compare with KeyDB.');
   expect(await savedBody()).toBe('Compare with KeyDB.');
+});
+
+test("shows a runner fork's newest step and how long it has run, live", async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Wait for the PR checks' } })
+  ).json();
+  const runner = fakeRunner(request);
+  const { lease } = await runner.call('claim', {
+    runnerId: 'e2e-runner',
+    explorationId,
+    waitMs: 5_000,
+  });
+  const fork = `forks/${lease.forkId}`;
+  const { messages } = await runner.call(`${fork}/input`, { leaseId: lease.leaseId });
+  await runner.call(`${fork}/turn/start`, { leaseId: lease.leaseId });
+  await runner.call(`${fork}/activity`, {
+    leaseId: lease.leaseId,
+    afterMessageId: messages[0].id,
+    kind: 'tool',
+    text: 'Running gh pr view 110 --json statusCheckRollup',
+  });
+
+  await page.goto(`/e/${explorationId}`);
+  const current = page.locator('.activity-group .current-step');
+  await expect(current.locator('.current-text')).toHaveText(
+    'Running gh pr view 110 --json statusCheckRollup',
+  );
+  const time = current.locator('.current-time');
+  await expect(time).toHaveText(/^\s*· \d+s$/);
+  const first = await time.innerText();
+  await expect(time).not.toHaveText(first, { timeout: 3_000 });
+
+  await runner.call(`${fork}/answer`, {
+    leaseId: lease.leaseId,
+    content: 'The checks passed.',
+    seenUpTo: messages[0].id,
+  });
+  await runner.call(`${fork}/turn/finish`, {
+    leaseId: lease.leaseId,
+    upToMessageId: messages[0].id,
+  });
+  // The run stays working while the daemon asks for the fork's Brief; it is done once released.
+  await runner.call(`${fork}/release`, { leaseId: lease.leaseId });
+  await expect(current).toHaveCount(0);
 });
