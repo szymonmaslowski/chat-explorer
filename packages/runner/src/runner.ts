@@ -74,6 +74,8 @@ export const cutOffNotice =
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const stuckReason = 'The answer stopped making progress.';
+
 // Rejects once the signal fires, so an await raced against it ends when its run is stopped.
 const aborted = (signal: AbortSignal) =>
   new Promise<never>((_resolve, reject) => {
@@ -369,6 +371,7 @@ class ForkWorker {
   private askingBrief = false;
   private askEnded: Promise<void> = Promise.resolve();
   private endAsk = () => {};
+  private turnEnded = () => {};
 
   constructor(
     private readonly lease: Lease,
@@ -529,6 +532,17 @@ class ForkWorker {
         await this.close();
         return;
       }
+      // A container that must go takes no more messages: sent into its open turn, they would be
+      // answered there, as a factory run's end message was by a container still read-only.
+      if (input.messages.length > 0 && (containerChanged || this.restartAfterTurn)) {
+        this.restartAfterTurn = true;
+        await this.waitForTurnEnd(this.timings.inputWaitMs);
+        if (this.turnOpen && Date.now() - this.lastEventAt > this.timings.stuckMs) {
+          await this.failAndStop(stuckReason);
+          return;
+        }
+        continue;
+      }
       this.followHosts(input.network);
       if (input.messages.length > 0 && this.askingBrief) {
         await Promise.race([this.askEnded, aborted(this.abort.signal)]);
@@ -544,7 +558,7 @@ class ForkWorker {
       }
       const now = Date.now();
       if (this.turnOpen && now - this.lastEventAt > this.timings.stuckMs) {
-        await this.failAndStop('The answer stopped making progress.');
+        await this.failAndStop(stuckReason);
         return;
       }
       if (!this.turnOpen && now - this.idleSinceAt > this.timings.idleCloseMs) {
@@ -552,6 +566,22 @@ class ForkWorker {
         return;
       }
     }
+  }
+
+  // Resolves when the open turn ends, the worker stops, or `ms` pass, whichever comes first.
+  private waitForTurnEnd(ms: number) {
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        this.abort.signal.removeEventListener('abort', finish);
+        this.turnEnded = () => {};
+        resolve();
+      };
+      const timer = setTimeout(finish, ms);
+      this.abort.signal.addEventListener('abort', finish);
+      this.turnEnded = finish;
+      if (!this.turnOpen || this.abort.signal.aborted) finish();
+    });
   }
 
   private async checkDisk(diskGuard: DiskGuard, spec: EngineRunSpec) {
@@ -710,6 +740,7 @@ class ForkWorker {
     }
     this.turnOpen = false;
     this.idleSinceAt = Date.now();
+    this.turnEnded();
     if (this.restartAfterTurn) void this.close();
     else this.onIdle();
   }
