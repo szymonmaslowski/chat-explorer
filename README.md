@@ -282,7 +282,7 @@ Claude Code session ── plugin: /explore-chat skill, post-compact hook
 - Submissions are queued and turned into messages and forks only when Claude picks them up, so an answer always lands right after the message it answers.
 - After a compaction, a hook reminds Claude which exploration it is attached to.
 
-The design and its decisions are in [docs/plan.md](docs/plan.md).
+How the parts work together is in [docs/daemon.md](docs/daemon.md) (starting and upgrading the daemon), [docs/runner.md](docs/runner.md) (the daemon and the runner), [docs/submissions.md](docs/submissions.md) (what a submit does), [docs/plugin.md](docs/plugin.md) (the plugin and Claude Code) and [docs/agent-context.md](docs/agent-context.md) (what a fork's engine is told).
 
 ## Limits
 
