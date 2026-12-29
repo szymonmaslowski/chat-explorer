@@ -1267,6 +1267,42 @@ describe('a fork under the asking fork, approved before that turn answers', () =
     expect(requests.takeOutcomes(mainForkId)).toContain('run by the autonomous setting');
   });
 
+  // Each way a requested fork is let start, returning the new fork's id.
+  const letStart: [string, (context: ReturnType<typeof midTurn>) => string][] = [
+    [
+      'approved on a card',
+      ({ requests, mainForkId }) => {
+        const { requestId, forkId } = requests.request(mainForkId, 'fork', forkAction());
+        requests.decide(requestId, { decision: 'approve' });
+        return forkId!;
+      },
+    ],
+    [
+      'run by the Autonomous setting',
+      ({ store, requests, mainForkId }) => {
+        store.setForkAutonomous(mainForkId, ['forks']);
+        return requests.request(mainForkId, 'fork', forkAction()).forkId!;
+      },
+    ],
+  ];
+
+  it.each(letStart)(
+    "stores the started fork's brief as the coordinator's, %s",
+    async (_, start) => {
+      const context = midTurn();
+      const forkId = start(context);
+
+      context.runs.answer(context.mainForkId, context.lease.leaseId, 'Started a fork.');
+      endTurn(context);
+      await settle();
+
+      const brief = context.store
+        .snapshot(context.explorationId)
+        .messages.find((message) => message.forkId === forkId);
+      expect(brief).toMatchObject({ content: 'Build the settings page.', sender: 'coordinator' });
+    },
+  );
+
   it('starts after the answer before when the turn is stopped or fails without answering', async () => {
     for (const end of ['stopped', 'failed'] as const) {
       const { store, runs, requests, mainForkId, lease, answer } = midTurn();

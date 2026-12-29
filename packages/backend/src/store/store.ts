@@ -2078,7 +2078,8 @@ export class ChatStore {
       const withSettings = this.requireForkRow(created.id);
       return {
         created: withSettings,
-        ...this.appendMessage(withSettings, 'user', input.brief.trim(), 'live'),
+        // Only the coordinator asks for a fork, so it sent the brief, even when the user approved it.
+        ...this.appendMessage(withSettings, 'coordinator', input.brief.trim(), 'live'),
       };
     });
     this.publish([
