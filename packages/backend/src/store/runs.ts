@@ -20,7 +20,12 @@ import type { EventBus } from './event-bus.js';
 import { newId } from './ids.js';
 import type { ChatStore } from './store.js';
 import { type Lease, type PendingMessage, type RunUsage } from '@chat-explorer/shared/protocol.js';
-import { briefRulesChange, tooLongBrief } from '@chat-explorer/shared/brief.js';
+import {
+  briefRulesChange,
+  briefTooLongNote,
+  tooLongBrief,
+  tooLongBriefShownLength,
+} from '@chat-explorer/shared/brief.js';
 
 export const leaseMs = 60_000;
 
@@ -138,6 +143,11 @@ export class RunStore {
       },
       now,
     );
+    // However a Brief is kept (a reply, the ask, the terminal, the writer), a too-long one before it
+    // is done with.
+    bus.subscribe((_explorationId, event) => {
+      if (event.type === 'brief.updated') this.setTooLongBrief(event.brief.forkId, null);
+    });
   }
 
   // In a chat with a live terminal session attached, the session answers the main fork and the
@@ -195,14 +205,15 @@ export class RunStore {
 
   // The ask, with the newest message of the fork, which its engine has already seen.
   takeBriefAsk(forkId: string, leaseId: string) {
-    this.requireLease(forkId, leaseId);
+    const row = this.requireLease(forkId, leaseId);
     if (!this.briefAsks.delete(forkId)) return null;
     const ask = this.chats.briefAskOnDemand(forkId);
-    if (ask) {
-      this.askingBrief.add(leaseId);
-      this.briefAsksTaken.add(forkId);
-    }
-    return ask;
+    if (!ask) return null;
+    this.askingBrief.add(leaseId);
+    this.briefAsksTaken.add(forkId);
+    // The reader asks again after a reply that was too long: the agent hears how long it was.
+    const tooLong = toForkRun(row).tooLongBrief;
+    return tooLong ? { ...ask, text: `${briefTooLongNote(tooLong.length)}\n\n${ask.text}` } : ask;
   }
 
   // An ask nobody waits for any more, withdrawn while the runner hasn't taken it: asked later, the
@@ -559,8 +570,22 @@ export class RunStore {
     if (tooLong && !this.briefAskRetried.has(leaseId)) {
       this.briefAskRetry.set(leaseId, this.chats.briefAskTooLong(forkId, tooLong.text.length));
     }
-    if (this.chats.keepBriefOfNoReply(forkId, content, seenUpTo, options)) return null;
-    return this.answer(forkId, leaseId, content);
+    const answered = this.chats.keepBriefOfNoReply(forkId, content, seenUpTo, options)
+      ? null
+      : this.answer(forkId, leaseId, content);
+    if (tooLong) this.setTooLongBrief(forkId, tooLong.text);
+    return answered;
+  }
+
+  // A reply to the ask is never posted, so a Brief in it over the limit is kept here for the page:
+  // cut, as the run goes to the page with every change, with the whole Brief's length.
+  private setTooLongBrief(forkId: string, text: string | null) {
+    const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
+    const shown = text === null ? null : text.slice(0, tooLongBriefShownLength);
+    const length = text === null ? null : text.length;
+    if (!row || (row.too_long_brief === shown && row.too_long_brief_length === length)) return;
+    this.update(forkId, { too_long_brief: shown, too_long_brief_length: length });
+    this.publishRun(forkId);
   }
 
   // Steps after an answer posted mid-turn, or after a fork made at the message, belong below it.

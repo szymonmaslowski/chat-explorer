@@ -198,6 +198,8 @@ export interface ForkRunRow {
   model: string | null;
   context_tokens: number | null;
   context_window: number | null;
+  too_long_brief: string | null;
+  too_long_brief_length: number | null;
   updated_at: number;
 }
 
@@ -403,6 +405,13 @@ export const toForkRun = (row: ForkRunRow): ForkRun => ({
   model: row.model,
   contextTokens: row.context_tokens,
   contextWindow: row.context_window,
+  tooLongBrief:
+    row.too_long_brief === null
+      ? null
+      : {
+          text: row.too_long_brief,
+          length: row.too_long_brief_length ?? row.too_long_brief.length,
+        },
   updatedAt: row.updated_at,
 });
 

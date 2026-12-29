@@ -5,6 +5,8 @@ export const briefMaxLength = 3_000;
 // What a Brief holds, for whoever writes one: the agent in its replies, the terminal, and the
 // writer that makes one from a fork's messages. The user's rules (briefRules) win over it.
 export const briefForm = `a markdown Brief in three parts: the fork's goal, in one sentence; a description of what the fork handles and where it stands, in one or a few short paragraphs; then what happened recently. Use bullet points wherever a list reads easier than a paragraph, as for what happened recently. Keep it as short as that allows, ${briefMaxLength.toLocaleString('en-GB')} characters at most`;
+// How much of a Brief over the limit the page gets, when the reply that held it was never posted.
+export const tooLongBriefShownLength = 4 * briefMaxLength;
 // The user's rules for how a chat's forks write their Brief.
 export const briefInstructionsMaxLength = 4_000;
 
@@ -66,9 +68,11 @@ function blockAtEnd(content: string) {
   };
 }
 
+const briefLimit = briefMaxLength.toLocaleString('en-GB');
+
 // Why a Brief was not kept, for the agent to write a shorter one.
 export function briefTooLongNote(length: number) {
-  return `Your Brief was ${length.toLocaleString('en-GB')} characters, over the ${briefMaxLength.toLocaleString('en-GB')} limit: write a shorter one.`;
+  return `Your Brief was ${length.toLocaleString('en-GB')} characters, over the ${briefLimit} limit: write a shorter one.`;
 }
 
 // The user's rules, as the agent reads them wherever it is asked for a Brief: the chat's, then the
@@ -116,7 +120,7 @@ export function forkBriefRulesChange(instructions: string) {
 export function briefAsk(current: string | null, rules: string) {
   const ask =
     current === null
-      ? "Reply with only this fork's Brief in a <brief> block: it has none yet."
-      : `Reply with only this fork's Brief in a <brief> block, or ${briefUnchangedMarker} if it hasn't changed. Its current Brief:\n<current-brief>\n${current}\n</current-brief>`;
+      ? `Reply with only this fork's Brief in a <brief> block, at most ${briefLimit} characters: it has none yet.`
+      : `Reply with only this fork's Brief in a <brief> block, at most ${briefLimit} characters, or ${briefUnchangedMarker} if it hasn't changed. Its current Brief:\n<current-brief>\n${current}\n</current-brief>`;
   return [ask, rules].filter(Boolean).join('\n\n');
 }

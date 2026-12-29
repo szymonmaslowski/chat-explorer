@@ -418,3 +418,66 @@ test('keeps when the Brief was written at the top while a long Brief scrolls', a
   await expect(brief.getByText('Point 1 of the Brief.', { exact: true })).not.toBeInViewport();
   await expect(written).toBeInViewport();
 });
+
+test('shows a reply to the Brief ask that was too long folded, and asks again saying so', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Explain caching' } })
+  ).json();
+  const runner = fakeRunner(request);
+  const { lease } = await runner.call('claim', {
+    runnerId: 'e2e-runner',
+    explorationId,
+    waitMs: 5_000,
+  });
+  const fork = `forks/${lease.forkId}`;
+  const leaseId = lease.leaseId;
+  await runner.call(`${fork}/session`, { leaseId, sessionId: 'e2e-too-long-session' });
+  const { messages } = await runner.call(`${fork}/input`, { leaseId });
+  const seenUpTo = messages.at(-1).id;
+  await runner.call(`${fork}/turn/start`, { leaseId });
+  await runner.call(`${fork}/answer`, { leaseId, content: 'A copy kept nearby.', seenUpTo });
+  await runner.call(`${fork}/turn/finish`, { leaseId, upToMessageId: seenUpTo, askedBrief: true });
+
+  await page.goto(`/e/${explorationId}?view=brief`);
+  const brief = page.getByRole('region', { name: 'Brief' });
+  await expect(brief).toContainText('No brief yet.');
+  const askAndReply = async (...replies: string[]) => {
+    await brief.getByRole('button', { name: 'Write a Brief' }).click();
+    await expect(brief).toContainText('Asked the fork for a fresh Brief.');
+    const { briefAsk } = await runner.call(`${fork}/input`, { leaseId });
+    await runner.call(`${fork}/turn/start`, { leaseId });
+    for (const content of replies) {
+      await runner.call(`${fork}/answer`, {
+        leaseId,
+        content,
+        seenUpTo: briefAsk.seenUpTo,
+        briefOnly: true,
+      });
+      await runner.call(`${fork}/turn/finish`, {
+        leaseId,
+        upToMessageId: briefAsk.seenUpTo,
+        askedBrief: true,
+      });
+    }
+    return briefAsk.text as string;
+  };
+  const long = (length: number) => `**Goal:** explain caching. ${'x'.repeat(length - 27)}`;
+  await askAndReply(`<brief>\n${long(3_415)}\n</brief>`, `<brief>\n${long(3_100)}\n</brief>`);
+
+  const folded = brief.locator('.brief-too-long');
+  await expect(folded.locator('summary')).toHaveText(
+    'Brief too long, not saved (3,100 of 3,000 characters)',
+  );
+  await folded.locator('summary').click();
+  await expect(folded).toContainText('Goal: explain caching.');
+  await expect(brief).toContainText('No brief yet.');
+
+  // Asked again, the fork hears how long its last Brief was; a short one replaces the folded one.
+  const ask = await askAndReply('<brief>\nExplains caching.\n</brief>');
+  expect(ask).toMatch(/^Your Brief was 3,100 characters, over the 3,000 limit/);
+  await expect(brief).toContainText('Explains caching.');
+  await expect(folded).toHaveCount(0);
+});

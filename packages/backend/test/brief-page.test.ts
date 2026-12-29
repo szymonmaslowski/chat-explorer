@@ -114,7 +114,7 @@ describe("the reader's ask for a fresh Brief", () => {
 
     runs.askForBrief(mainForkId);
     expect(runs.takeBriefAsk(mainForkId, lease.leaseId)).toEqual({
-      text: "Reply with only this fork's Brief in a <brief> block: it has none yet.",
+      text: "Reply with only this fork's Brief in a <brief> block, at most 3,000 characters: it has none yet.",
       seenUpTo: answer.id,
     });
     expect(runs.takeBriefAsk(mainForkId, lease.leaseId)).toBeNull();

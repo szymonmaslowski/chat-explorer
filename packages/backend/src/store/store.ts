@@ -1239,9 +1239,18 @@ export class ChatStore {
   ) {
     const fork = this.requireWritableFork(forkId);
     const { content: text, update } = takeBrief(content);
-    const posts = text.trim() !== '' && text.trim() !== noReply;
+    // A block over the limit stays in the text, but in the reply to the ask, it is the Brief.
+    const tooLong = options.briefOnly ? tooLongBrief(content) : null;
+    const said = tooLong ? tooLong.rest : text;
+    const posts = said.trim() !== '' && said.trim() !== noReply;
     if (posts && !options.briefOnly) return false;
     if (posts) console.warn(`Dropped the text of fork ${fork.id}'s reply to the Brief ask.`);
+    if (tooLong) {
+      console.warn(
+        `Fork ${fork.id}'s reply to the Brief ask had a Brief of ${tooLong.text.length} characters, over the ${briefMaxLength} limit: not kept.`,
+      );
+      return true;
+    }
     if (update === null) {
       if (options.briefOnly) console.warn(`Fork ${fork.id}'s reply to the Brief ask had no Brief.`);
       return true;
