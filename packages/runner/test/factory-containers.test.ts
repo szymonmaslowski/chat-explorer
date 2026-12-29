@@ -157,6 +157,7 @@ describe('the review credential', () => {
       model: 'sonnet' as const,
       sessionId: 'session-1',
       resume: false,
+      cutAtEntryId: null,
       coding: true,
       workspaceReadOnly: false,
       systemPrompt: '',
