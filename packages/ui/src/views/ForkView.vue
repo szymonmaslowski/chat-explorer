@@ -232,6 +232,20 @@ const isWorking = ({ summary }: AttemptGroup) => {
   }
   return true;
 };
+// An answer of the fork's came after the group's newest step, so none of its steps is running.
+const answeredAfter = ({ summary }: AttemptGroup) =>
+  [...state.value.messages.values()].some(
+    (message) =>
+      message.forkId === summary.forkId &&
+      message.role === 'assistant' &&
+      message.createdAt > summary.lastAt,
+  );
+const newestArrivedAt = ({ summary, activities }: AttemptGroup) => {
+  const newest = activities.at(-1);
+  return newest?.createdAt === summary.lastAt
+    ? state.value.stepsArrivedAt.get(newest.id)
+    : undefined;
+};
 // Claude's request cards, each after the message it asked under and that turn's answers.
 const requestsAt = computed(() =>
   requestPlacement(
@@ -677,6 +691,8 @@ watch(
               :summary="group.summary"
               :activities="group.activities"
               :working="isWorking(group)"
+              :answered="isWorking(group) && answeredAfter(group)"
+              :newest-arrived-at="newestArrivedAt(group)"
               @load="loadSteps(group)"
             />
             <RequestList
@@ -711,6 +727,8 @@ watch(
                 :summary="group.summary"
                 :activities="group.activities"
                 :working="isWorking(group)"
+                :answered="isWorking(group) && answeredAfter(group)"
+                :newest-arrived-at="newestArrivedAt(group)"
                 @load="loadSteps(group)"
               />
             </template>

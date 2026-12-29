@@ -1,4 +1,4 @@
-import type { Comment } from '@shared/types';
+import type { Activity, Comment } from '@shared/types';
 import { expect, it, vi } from 'vitest';
 import type { ExplorationState } from '../src/stores/exploration';
 
@@ -11,7 +11,7 @@ vi.mock('../src/api', async (importOriginal) => {
   };
 });
 
-const { applyServerEvent } = await import('../src/stores/exploration');
+const { applyServerEvent, emptyState } = await import('../src/stores/exploration');
 const { outbox } = await import('../src/stores/outbox');
 
 const comment = (changes: Partial<Comment> = {}): Comment => ({
@@ -102,4 +102,26 @@ it('learns from the session status whether the runner is offline and a terminal 
     runnerOffline: true,
     terminalAttached: true,
   });
+});
+
+it('notes when this device got a step the daemon sent as it happened', () => {
+  vi.useFakeTimers({ now: 1_000_000 });
+  const activity: Activity = {
+    id: 'activity_1',
+    explorationId: 'e',
+    forkId: 'f',
+    afterMessageId: 'm',
+    attempt: 1,
+    kind: 'tool',
+    text: 'Running gh pr view 110',
+    interrupted: false,
+    // The daemon's clock runs 20 s ahead of this device's.
+    createdAt: 1_020_000,
+  };
+  const state = emptyState('e');
+  applyServerEvent(state, { type: 'activity.added', activity });
+  vi.setSystemTime(1_005_000);
+  applyServerEvent(state, { type: 'activity.added', activity });
+  expect(state.stepsArrivedAt.get(activity.id)).toBe(1_000_000);
+  vi.useRealTimers();
 });
