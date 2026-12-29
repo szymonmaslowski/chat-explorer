@@ -5,6 +5,7 @@ import type {
   EngineEvent,
   EngineRunSpec,
   HostPolicy,
+  TurnAnswer,
 } from '@chat-explorer/runner/engine.js';
 import type { DiskGuard } from '@chat-explorer/runner/disk-guard.js';
 import { Runner } from '@chat-explorer/runner/runner.js';
@@ -33,11 +34,19 @@ function fakeEngine(exitDelayMs = 0) {
   const calls: string[] = [];
   // The entry each session's file ends with, as the engine reads it after a turn.
   const lastEntries = new Map<string, string>();
+  // The answer the newest entry of a session's file is part of, at each look in turn.
+  let fileAnswer = (_look: number) => 'msg_answer';
+  const entryLooks: TurnAnswer[] = [];
   const copies: string[][] = [];
   let copyError: Error | null = null;
   const engine: Engine = {
     sessions: {
-      lastEntryId: (_forkId, session) => lastEntries.get(session) ?? null,
+      lastEntryId: (_forkId, session, answer) => {
+        entryLooks.push(answer);
+        return answer.id === fileAnswer(entryLooks.length)
+          ? (lastEntries.get(session) ?? null)
+          : null;
+      },
       copy: (fromForkId, toForkId, session) => {
         if (copyError) throw copyError;
         copies.push([fromForkId, toForkId, session]);
@@ -95,7 +104,19 @@ function fakeEngine(exitDelayMs = 0) {
     },
   };
   const failCopies = (error: Error) => (copyError = error);
-  return { engine, runs, prompts, completionModels, calls, lastEntries, copies, failCopies };
+  const fileShows = (answerAt: (look: number) => string) => (fileAnswer = answerAt);
+  return {
+    engine,
+    runs,
+    prompts,
+    completionModels,
+    calls,
+    lastEntries,
+    entryLooks,
+    fileShows,
+    copies,
+    failCopies,
+  };
 }
 
 const until = async (condition: () => boolean, timeoutMs = 3_000) => {
@@ -158,6 +179,8 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
     completionModels,
     calls: engineCalls,
     lastEntries,
+    entryLooks,
+    fileShows,
     copies,
     failCopies,
   } = fakeEngine(exitDelayMs);
@@ -178,7 +201,13 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
       memoryGate,
       toolsUrl: 'http://host.docker.internal:4999/api/tools/mcp',
       maxParallel,
-      timings: { claimWaitMs: 50, inputWaitMs: 20, heartbeatMs: 1_000, ...timings },
+      timings: {
+        claimWaitMs: 50,
+        inputWaitMs: 20,
+        heartbeatMs: 1_000,
+        sessionEntryWaitMs: 10,
+        ...timings,
+      },
       onError: (error) => errors.push(error),
       onReplaced: (reason) => replaced.push(reason),
     });
@@ -198,6 +227,8 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
     replaced,
     messages,
     lastEntries,
+    entryLooks,
+    fileShows,
     copies,
     failCopies,
   };
@@ -1429,6 +1460,7 @@ describe('the runner', () => {
       store.submit(explorationId, mainForkId, 'What about Redis?');
       await until(() => engineRuns[0]?.sent.length === 1);
       engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
+      engineRuns[0]!.emit({ type: 'answer-part', answerId: 'msg_answer' });
       engineRuns[0]!.emit({
         type: 'turn-finished',
         answer: 'Redis works.',
@@ -1443,6 +1475,43 @@ describe('the runner', () => {
       await runner.stop();
     });
 
+    it.each([
+      ['waits for the session file to show the turn', 'msg_answer', { sessionId, entryId }],
+      ["records nothing while the session file doesn't show the turn", 'msg_earlier', null],
+    ])('%s: its last answer, with all its blocks', async (_case, laterAnswer, recorded) => {
+      const {
+        runner,
+        runs,
+        engineRuns,
+        store,
+        explorationId,
+        mainForkId,
+        messages,
+        lastEntries,
+        entryLooks,
+        fileShows,
+      } = setup();
+      lastEntries.set(sessionId, entryId);
+      fileShows((look) => (look === 1 ? 'msg_earlier' : laterAnswer));
+      runner.start();
+      store.submit(explorationId, mainForkId, 'What about Redis?');
+      await until(() => engineRuns[0]?.sent.length === 1);
+      engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
+      engineRuns[0]!.emit({ type: 'answer-part', answerId: 'msg_tool_call' });
+      engineRuns[0]!.emit({ type: 'answer-part', answerId: 'msg_answer' });
+      engineRuns[0]!.emit({ type: 'answer-part', answerId: 'msg_answer' });
+      engineRuns[0]!.emit({
+        type: 'turn-finished',
+        answer: 'Redis works.',
+        failed: false,
+        contextWindow: 1e6,
+      });
+      await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+      expect(entryLooks[0]).toEqual({ id: 'msg_answer', parts: 2 });
+      expect(runs.sessionEntry(messages().at(-1)!.id)).toEqual(recorded);
+      await runner.stop();
+    });
+
     it('keeps it on the last message the turn answered when the turn posted nothing', async () => {
       const { runner, runs, engineRuns, store, explorationId, mainForkId, messages, lastEntries } =
         setup();
@@ -1451,6 +1520,7 @@ describe('the runner', () => {
       store.submit(explorationId, mainForkId, 'Nothing to say to this');
       await until(() => engineRuns[0]?.sent.length === 1);
       engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
+      engineRuns[0]!.emit({ type: 'answer-part', answerId: 'msg_answer' });
       engineRuns[0]!.emit({
         type: 'turn-finished',
         answer: '[no reply]\n\n<brief>\nStill the same.\n</brief>',
@@ -1473,6 +1543,7 @@ describe('the runner', () => {
       await until(() => engineRuns[0]?.sent.length === 1);
       engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
       // Without a Brief the fork's Brief is out of date, so the runner asks for it at once.
+      engineRuns[0]!.emit({ type: 'answer-part', answerId: 'msg_answer' });
       engineRuns[0]!.emit({
         type: 'turn-finished',
         answer: '[no reply]',
@@ -1481,6 +1552,7 @@ describe('the runner', () => {
       });
       await until(() => engineRuns[0]!.sent.length === 2);
       lastEntries.set(sessionId, cutSessionId);
+      engineRuns[0]!.emit({ type: 'answer-part', answerId: 'msg_answer' });
       engineRuns[0]!.emit({
         type: 'turn-finished',
         answer: '<brief>\nAsked for.\n</brief>',
@@ -1503,6 +1575,7 @@ describe('the runner', () => {
       engineRuns[0]!.emit({ type: 'tool', name: 'Bash', summary: 'Running' });
       store.submit(explorationId, mainForkId, 'Quick one');
       await until(() => engineRuns[0]!.sent.length === 2);
+      engineRuns[0]!.emit({ type: 'answer-part', answerId: 'msg_answer' });
       engineRuns[0]!.emit({
         type: 'turn-finished',
         answer: 'First.',
@@ -1513,6 +1586,7 @@ describe('the runner', () => {
       const first = messages().find((message) => message.text.startsWith('First.'))!;
 
       engineRuns[0]!.emit({ type: 'tool', name: 'Bash', summary: 'Running' });
+      engineRuns[0]!.emit({ type: 'answer-part', answerId: 'msg_answer' });
       engineRuns[0]!.emit({
         type: 'turn-finished',
         answer: 'Second.',
@@ -1607,6 +1681,7 @@ describe('the runner', () => {
       store.submit(explorationId, mainForkId, 'First');
       await until(() => engineRuns[0]?.sent.length === 1);
       engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
+      engineRuns[0]!.emit({ type: 'answer-part', answerId: 'msg_answer' });
       engineRuns[0]!.emit({
         type: 'turn-finished',
         answer: 'One.',

@@ -38,6 +38,14 @@ describe('reading Claude Code stream-json', () => {
       cacheLifetimeMs: 60 * 60_000,
     });
     expect(events.some((event) => event.type === 'rate-limited')).toBe(false);
+    expect(
+      events.flatMap((event) => (event.type === 'answer-part' ? [event.answerId] : [])),
+    ).toEqual([
+      'msg_011CgrRELCMJ9zxCpj5p7umS',
+      ...Array(3).fill('msg_011CgrREy4duPJw731TsFZ5g'),
+      ...Array(2).fill('msg_011CgrRFarvcci5bvwkcLYcY'),
+      'msg_011CgrRG64qqkvPNJYo4GtFf',
+    ]);
   });
 
   it('reports the lifetime of the cache entries a request wrote, and none for a cache read', () => {

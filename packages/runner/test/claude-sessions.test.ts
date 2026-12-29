@@ -14,6 +14,10 @@ import { copySessionFile, lastEntryId, sessionFile } from '../src/claude-session
 
 const sessionId = '11111111-2222-4333-8444-555555555555';
 const line = (fields: object) => JSON.stringify(fields) + '\n';
+// An answer entry: one block of the answer `answerId`, as the engine writes each block.
+const answerLine = (uuid: string, answerId = 'msg_answer', fields: object = {}) =>
+  line({ type: 'assistant', uuid, message: { id: answerId }, ...fields });
+const answer = { id: 'msg_answer', parts: 1 };
 
 function projects() {
   return realpathSync(mkdtempSync(join(tmpdir(), 'chat-explorer-projects-')));
@@ -53,14 +57,14 @@ describe("a fork's session files", () => {
       projects(),
       '-work',
       line({ type: 'user', uuid: 'question' }) +
-        line({ type: 'assistant', uuid: 'answer' }) +
-        line({ type: 'assistant', uuid: 'subagent', isSidechain: true }) +
+        answerLine('answer') +
+        answerLine('subagent', 'msg_subagent', { isSidechain: true }) +
         line({ type: 'system', uuid: 'turn-duration' }) +
         line({ type: 'last-prompt', lastPrompt: 'hi' }) +
         line({ type: 'api-request', id: 'request', uuid: 'not-an-entry' }) +
         '{"type":"assistant","uu',
     );
-    expect(lastEntryId(path)).toBe('answer');
+    expect(lastEntryId(path, answer)).toBe('answer');
   });
 
   it('ends the turn before a message sent meanwhile, which the engine wrote already', () => {
@@ -68,26 +72,54 @@ describe("a fork's session files", () => {
       projects(),
       '-work',
       line({ type: 'user', uuid: 'question' }) +
-        line({ type: 'assistant', uuid: 'answer' }) +
+        answerLine('answer') +
         line({ type: 'user', uuid: 'sent-meanwhile' }) +
         line({ type: 'attachment', uuid: 'its-context' }),
     );
-    expect(lastEntryId(path)).toBe('answer');
+    expect(lastEntryId(path, answer)).toBe('answer');
   });
 
   it('finds the answer before a tail longer than it reads at first', () => {
     const bookkeeping = line({ type: 'progress', data: 'x'.repeat(1000) }).repeat(600);
+    const path = writeSession(projects(), '-work', answerLine('answer') + bookkeeping);
+    expect(lastEntryId(path, answer)).toBe('answer');
+  });
+
+  it("reads no entry while the file doesn't show the turn's last answer yet", () => {
     const path = writeSession(
       projects(),
       '-work',
-      line({ type: 'assistant', uuid: 'answer' }) + bookkeeping,
+      answerLine('earlier-turn', 'msg_earlier') + line({ type: 'user', uuid: 'question' }),
     );
-    expect(lastEntryId(path)).toBe('answer');
+    expect(lastEntryId(path, answer)).toBeNull();
+  });
+
+  it("reads no entry while the file holds only some of the answer's blocks", () => {
+    const path = writeSession(
+      projects(),
+      '-work',
+      answerLine('earlier-turn', 'msg_earlier') +
+        line({ type: 'user', uuid: 'question' }) +
+        answerLine('thinking') +
+        answerLine('text'),
+    );
+    expect(lastEntryId(path, { id: 'msg_answer', parts: 3 })).toBeNull();
+    expect(lastEntryId(path, { id: 'msg_answer', parts: 2 })).toBe('text');
+  });
+
+  it('reads further back for an answer whose blocks start before the tail', () => {
+    const longBlock = 'x'.repeat(300 * 1024);
+    const path = writeSession(
+      projects(),
+      '-work',
+      answerLine('thinking', 'msg_answer', { text: longBlock }) + answerLine('text'),
+    );
+    expect(lastEntryId(path, { id: 'msg_answer', parts: 2 })).toBe('text');
   });
 
   it('has no entry to read in a session without one', () => {
     const path = writeSession(projects(), '-work', line({ type: 'user', uuid: 'question' }));
-    expect(lastEntryId(path)).toBeNull();
+    expect(lastEntryId(path, answer)).toBeNull();
   });
 
   it('copies a session to another fork as a file of its own, in a folder of the same name', () => {
@@ -104,10 +136,10 @@ describe("a fork's session files", () => {
   it('keeps the copy a fork already has', () => {
     const source = projects();
     const target = projects();
-    writeSession(source, '-work', line({ type: 'assistant', uuid: 'newer' }));
-    const kept = writeSession(target, '-work', line({ type: 'assistant', uuid: 'own' }));
+    writeSession(source, '-work', answerLine('newer'));
+    const kept = writeSession(target, '-work', answerLine('own'));
     copySessionFile(source, target, sessionId);
-    expect(lastEntryId(kept)).toBe('own');
+    expect(lastEntryId(kept, answer)).toBe('own');
   });
 
   it("copies into a fork's folder that doesn't exist yet", () => {

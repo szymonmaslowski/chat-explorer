@@ -10,6 +10,7 @@ import {
   readSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import type { TurnAnswer } from './engine.js';
 
 // Claude Code's own session files: `<projects>/<folder named after a working directory>/<id>.jsonl`.
 // `--resume <id>` finds a session in any folder there, but only in real folders and files, never
@@ -40,18 +41,25 @@ interface SessionLine {
   type?: string;
   uuid?: string;
   isSidechain?: boolean;
+  message?: { id?: string };
 }
 
 // Only the tail is read at first: a long session grows to tens of MB, and this runs at every turn's
 // end for every fork.
 const tailBytes = 256 * 1024;
 
-// The uuid of the session's newest answer entry: read after a turn, it is where the turn ended, and
-// `--resume-session-at` accepts it. The stream doesn't give it: an answer of several blocks streams
-// ids derived from it, which the cut refuses. User entries after it belong to the next turn, as a
-// message sent meanwhile; bookkeeping lines have no place in the conversation, and a subagent's
-// entries (sidechain) are not part of it.
-export function lastEntryId(path: string) {
+// The uuid of the session's newest answer entry, if it is the end of `answer`, the turn's last
+// answer as the stream showed it: read after a turn, it is where the turn ended, and
+// `--resume-session-at` accepts it. The stream doesn't give the uuid: an answer of several blocks
+// streams ids derived from it, which the cut refuses. User entries after it belong to the next
+// turn, as a message sent meanwhile; bookkeeping lines have no place in the conversation, and a
+// subagent's entries (sidechain) are not part of it.
+//
+// The file is written apart from the stream and reaches the runner through the container's mount,
+// so it may not hold the turn's end yet: null then, rather than an earlier entry, as a cut there
+// would drop the turn's answer without a word. Each block of an answer is an entry of its own, all
+// with the answer's id, so the newest entry must have that id and be its last streamed block.
+export function lastEntryId(path: string, answer: TurnAnswer) {
   const file = openSync(path, 'r');
   try {
     const size = fstatSync(file).size;
@@ -62,15 +70,20 @@ export function lastEntryId(path: string) {
       const lines = buffer.toString('utf8').split('\n');
       // A line cut by the start of the tail is read whole with a wider one.
       if (start > 0) lines.shift();
-      const found = newestAnswerEntry(lines);
-      if (found || start === 0) return found;
+      const found = answerEnd(lines, answer);
+      if (found !== 'read-more') return found;
+      if (start === 0) return null;
     }
   } finally {
     closeSync(file);
   }
 }
 
-function newestAnswerEntry(lines: string[]) {
+// The newest answer entry's uuid if it ends `answer`, null if it doesn't, or 'read-more' when the
+// lines don't reach back far enough to tell.
+function answerEnd(lines: string[], answer: TurnAnswer) {
+  let newest: string | null = null;
+  let parts = 0;
   for (let index = lines.length - 1; index >= 0; index--) {
     const line = lines[index]!.trim();
     if (!line) continue;
@@ -81,9 +94,15 @@ function newestAnswerEntry(lines: string[]) {
       // A line still being written when the file was read.
       continue;
     }
-    if (entry.type === 'assistant' && entry.uuid && entry.isSidechain !== true) return entry.uuid;
+    if (entry.type !== 'assistant' || !entry.uuid || entry.isSidechain === true) continue;
+    // Another answer: the newest one, or the one before with fewer of this answer's blocks after
+    // it than the stream showed.
+    if (entry.message?.id !== answer.id) return null;
+    newest ??= entry.uuid;
+    parts += 1;
+    if (parts >= answer.parts) return newest;
   }
-  return null;
+  return 'read-more';
 }
 
 // Copies a session into another fork's projects folder under the same id, into a folder of the same

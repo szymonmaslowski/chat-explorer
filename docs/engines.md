@@ -8,7 +8,7 @@ An **engine** is the agent harness that answers a fork: Claude Code today. The r
 |---|---|
 | `Engine.start(spec)` | Starts one live engine process for a fork: a new session (`sessionId`, `resume: false`), the session resumed (`resume: true`), or the session resumed **cut after an entry** into a new session (`cutAtEntryId`). |
 | `Engine.complete(prompt)` | One answer without tools or a session: note topics, the Brief writer. |
-| `Engine.sessions.lastEntryId(forkId, sessionId)` | The id of the session's newest answer entry. Read after each turn: it is where a later run can cut the session. |
+| `Engine.sessions.lastEntryId(forkId, sessionId, answer)` | The id of the session's newest answer entry, if it ends the turn's last answer as the stream showed it (`answer`). Read after each turn: it is where a later run can cut the session. |
 | `Engine.sessions.copy(fromForkId, toForkId, sessionId)` | Gives another fork the session under the **same id**. Does nothing when the fork has it already. |
 
 `Engine.sessions` is optional: an engine without it records no entries, and a copy or a cut asked of it falls back to a new session (see [When an operation fails](#when-an-operation-fails)).
@@ -29,6 +29,8 @@ The Claude Code adapter is `claude-engine.ts`, with its session files in `claude
 After each turn, the runner reads the session file for the uuid of its newest **answer** entry (`lastEntryId`): the newest `assistant` line outside a subagent. It reads the file's last 256 KB first, and more only when that holds no answer. The stream isn't used for this: an answer of several blocks streams ids derived from the entry's, and the cut refuses those.
 
 A turn ends with an answer, so this is the turn's end even when the file already holds what came after it: a message sent meanwhile is written as a `user` entry, with its context, once the engine takes it.
+
+**The entry is checked against the stream.** The file is written apart from the stream and reaches the runner through the container's mount, so right after the turn's `result` line it may not hold the turn's end yet. Each top-level `assistant` stream line is one block of an answer and carries the answer's `message.id`, and the engine writes each block as an entry of its own with the same `message.id`. The runner counts the blocks of the turn's last answer (`answer-part` events), and `lastEntryId` takes the newest answer entry only if it has that `message.id` and the file holds at least that many of its blocks. Otherwise the runner looks again, five times over about a second (`sessionEntryWaitMs`), and then records nothing: a cut at that message falls back to a new session, rather than quietly dropping the turn's answer.
 
 The runner sends it with the end of the turn (`turn/finish`, `sessionEntry: { sessionId, entryId }`). The daemon keeps it in `message_session_entries`, on **the message that ended the turn**: the answer the turn posted last, or, for a turn that posted nothing, the newest user message it answered. The session id is kept with it, since a fork's history can span several sessions, for example after an engine switch. `RunStore.sessionEntry(messageId)` reads it back.
 

@@ -16,7 +16,16 @@ export type EngineEvent =
   | { type: 'turn-finished'; answer: string; failed: boolean; contextWindow: number | null }
   | { type: 'rate-limited'; resetsAt: number | null }
   // A tool call is still running; nothing to show, but the turn is not stuck.
-  | { type: 'heartbeat' };
+  | { type: 'heartbeat' }
+  // A block of an answer outside a subagent, with the answer's id: the turn's last answer is where
+  // it ended in the session.
+  | { type: 'answer-part'; answerId: string };
+
+// The last answer of a turn as the stream showed it: its id, and how many blocks of it streamed.
+export interface TurnAnswer {
+  id: string;
+  parts: number;
+}
 
 // What a container may reach through the proxy besides the model and the tools, as host:port,
 // checked against the runner's config.
@@ -98,8 +107,9 @@ export interface EngineRun {
 // corrupt it without an error.
 export interface EngineSessions {
   // The id of the session's newest answer entry, read after a turn: where the turn ended and a
-  // later run can cut it. Null when the session or its entries can't be found.
-  lastEntryId(forkId: string, sessionId: string): string | null;
+  // later run can cut it. Null when the session or its entries can't be found, or when the newest
+  // answer entry isn't the end of `answer` yet.
+  lastEntryId(forkId: string, sessionId: string, answer: TurnAnswer): string | null;
   // Gives another fork the session under the same id. Does nothing when it already has it.
   copy(fromForkId: string, toForkId: string, sessionId: string): void;
 }

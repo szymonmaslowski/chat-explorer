@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ClaudeModel } from '@chat-explorer/shared/models.js';
 import { RunnerClient, RunnerReplacedError, StaleLeaseError } from './client.js';
-import type { Engine, EngineEvent, EngineRun, EngineRunSpec } from './engine.js';
+import type { Engine, EngineEvent, EngineRun, EngineRunSpec, TurnAnswer } from './engine.js';
 import {
   noReply,
   type Lease,
@@ -34,6 +34,8 @@ export interface RunnerTimings {
   // After a turn ends with messages sent mid-turn, how long to wait for the turn that answers
   // them to show a sign of life, before taking them as answered within the turn that just ended.
   followUpMs: number;
+  // How long to wait for the session file to show a turn's last answer, between five looks.
+  sessionEntryWaitMs: number;
 }
 
 export interface RunnerOptions {
@@ -71,6 +73,7 @@ const defaultTimings: RunnerTimings = {
   retryMs: 5_000,
   diskCheckMs: 60_000,
   followUpMs: 20_000,
+  sessionEntryWaitMs: 200,
 };
 
 // Said to Claude when the attempt before died mid-turn, with the messages it had not answered.
@@ -381,6 +384,8 @@ class ForkWorker {
   // The run cuts its session at an entry. Until the engine starts the cut session, a failure means
   // the cut can't be made: the fork starts a new session instead of failing.
   private cutting = false;
+  // The turn's last answer as the stream showed it, which the turn's session entry must end.
+  private turnAnswer: TurnAnswer | null = null;
   private sessionStarted = false;
 
   constructor(
@@ -724,6 +729,12 @@ class ForkWorker {
         return;
       case 'heartbeat':
         return;
+      case 'answer-part':
+        this.turnAnswer =
+          this.turnAnswer?.id === event.answerId
+            ? { id: event.answerId, parts: this.turnAnswer.parts + 1 }
+            : { id: event.answerId, parts: 1 };
+        return;
       case 'rate-limited':
         await client.waiting(
           this.lease,
@@ -781,8 +792,9 @@ class ForkWorker {
     }
     const { briefAsk } = await client.finishTurn(this.lease, covered, {
       askedBrief: this.askingBrief,
-      sessionEntry: this.askingBrief ? undefined : this.sessionEntry(),
+      sessionEntry: this.askingBrief ? undefined : await this.sessionEntry(),
     });
+    this.turnAnswer = null;
     // Asked again after a reply to the ask whose Brief was too long; the daemon asks that once.
     if (briefAsk && !this.restartAfterTurn) {
       await this.askForBrief(briefAsk);
@@ -801,15 +813,23 @@ class ForkWorker {
 
   // Where the session stands at the end of a turn, so a later run can cut it there. The Brief ask's
   // turn records none: a cut at the turn before leaves the ask out of the history.
-  private sessionEntry() {
+  // The file reaches the runner apart from the stream, so it is looked at again for a moment when it
+  // doesn't show the turn's last answer yet.
+  private async sessionEntry() {
     const sessionId = this.recordedSessionId;
-    if (!sessionId) return undefined;
-    try {
-      const entryId = this.options.engine.sessions?.lastEntryId(this.lease.forkId, sessionId);
-      return entryId ? { sessionId, entryId } : undefined;
-    } catch (error) {
-      this.options.onError?.(error);
-      return undefined;
+    const answer = this.turnAnswer;
+    const sessions = this.options.engine.sessions;
+    if (!sessionId || !answer || !sessions) return undefined;
+    for (let look = 1; ; look += 1) {
+      try {
+        const entryId = sessions.lastEntryId(this.lease.forkId, sessionId, answer);
+        if (entryId) return { sessionId, entryId };
+      } catch (error) {
+        this.options.onError?.(error);
+        return undefined;
+      }
+      if (look === 5) return undefined;
+      await sleep(this.timings.sessionEntryWaitMs);
     }
   }
 

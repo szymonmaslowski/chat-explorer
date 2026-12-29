@@ -22,6 +22,8 @@ export interface SessionOperationsCheck {
 const containerProjects = '/home/agent/.claude/projects';
 const checkTimeoutMs = 2 * 60_000;
 
+const answerId = (uuid: string) => `msg_check_${uuid}`;
+
 const entry = (
   sessionId: string,
   uuid: string,
@@ -40,7 +42,13 @@ const entry = (
     message:
       role === 'user'
         ? { role, content: text }
-        : { role, type: 'message', model: 'check', content: [{ type: 'text', text }] },
+        : {
+            id: answerId(uuid),
+            role,
+            type: 'message',
+            model: 'check',
+            content: [{ type: 'text', text }],
+          },
   }) + '\n';
 
 // The session id of a run's first stream line, its `system/init`.
@@ -105,7 +113,7 @@ export async function checkSessionOperations(image: string): Promise<SessionOper
     const file = join(source, '-home-agent', `${sessionId}.jsonl`);
     writeFileSync(file, entry(sessionId, ids[0], null, 'user', 'first question'));
     appendFileSync(file, entry(sessionId, ids[1], ids[0], 'assistant', 'first answer'));
-    const recorded = lastEntryId(file);
+    const recorded = lastEntryId(file, { id: answerId(ids[1]), parts: 1 });
     if (recorded !== ids[1]) return failed("The turn's last entry was not read from the file.");
     appendFileSync(file, entry(sessionId, ids[2], ids[1], 'user', 'second question'));
     appendFileSync(file, entry(sessionId, ids[3], ids[2], 'assistant', 'second answer'));

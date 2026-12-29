@@ -505,9 +505,9 @@ export function claudeCodeEngine(options: ClaudeEngineOptions): Engine {
     forkFolders(options, { forkId, explorationId: '', coding: false }).sessions;
   return {
     sessions: {
-      lastEntryId(forkId, sessionId) {
+      lastEntryId(forkId, sessionId, answer) {
         const file = sessionFile(sessionsOf(forkId), sessionId);
-        return file && lastEntryId(file);
+        return file && lastEntryId(file, answer);
       },
       copy: (fromForkId, toForkId, sessionId) =>
         copySessionFile(sessionsOf(fromForkId), sessionsOf(toForkId), sessionId),
