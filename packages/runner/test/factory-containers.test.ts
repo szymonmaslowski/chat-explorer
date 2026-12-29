@@ -104,7 +104,13 @@ describe("a factory phase's container", () => {
 describe("a workspace scan's container", () => {
   it('has no network, reads the workspace read-only and writes only the shadow repository', () => {
     const args = scanDockerArguments(
-      { forkId: 'fork000001', explorationId: 'chat000001', previous: null, startSnapshot: null },
+      {
+        forkId: 'fork000001',
+        explorationId: 'chat000001',
+        previous: null,
+        reviewed: null,
+        startSnapshot: null,
+      },
       options,
     );
 
@@ -142,7 +148,10 @@ describe('the review credential', () => {
       claudeDockerArguments(fork, options),
       phaseDockerArguments(phase('builder', { signing }), options),
       phaseDockerArguments(phase('reviewer'), options),
-      scanDockerArguments({ ...fork, previous: null, startSnapshot: null }, options),
+      scanDockerArguments(
+        { ...fork, previous: null, reviewed: null, startSnapshot: null },
+        options,
+      ),
     ];
 
     expect(() => pick(['reviewApp'])).toThrow(RunRefusedError);

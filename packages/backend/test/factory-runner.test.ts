@@ -44,6 +44,9 @@ function fakeFactoryEngine(replies: Reply[]) {
             path: 'app',
             head,
             base: request.previous?.[0]?.base ?? head,
+            diffFrom: request.previous?.[0]?.base ?? head,
+            roundFrom: null,
+            branch: 'main',
             clean: true,
             uncommitted: null,
             remotes: [],
@@ -196,6 +199,36 @@ describe('a factory run driven by the runner', () => {
     expect(phases[3]!.sent[0]).toContain('"note": "Renamed"');
     expect(run()).toMatchObject({ round: 2, progress: { doneScan: { repos: [{ path: 'app' }] } } });
     expect(lastMessage().text.startsWith(factoryMessagePrefix)).toBe(true);
+  });
+
+  it('tells each scan the heads the last review saw, for the round to diff from', async () => {
+    const { makeRunner, factory, mainForkId, run, scans } = setup([
+      builderReply(),
+      JSON.stringify({
+        verdict: 'changes_requested',
+        summary: 'One nit',
+        previous: [],
+        findings: [finding],
+      }),
+      builderReply([{ findingId: 'f1', status: 'fixed', note: 'Renamed' }]),
+      JSON.stringify({
+        verdict: 'approved',
+        summary: 'Ready',
+        previous: [{ findingId: 'f1', status: 'resolved', note: '' }],
+        findings: [],
+      }),
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'done');
+
+    expect(scans.map((scan) => scan.reviewed)).toEqual([
+      null,
+      null,
+      [{ path: 'app', head: sha(2) }],
+      [{ path: 'app', head: sha(3) }],
+    ]);
   });
 
   it('stops failed, with no Done state, when a head moves after the approving review', async () => {

@@ -4,7 +4,7 @@ import {
   type FactoryRun,
   type OpenFinding,
 } from '@chat-explorer/shared/factory.js';
-import type { ScanResult } from '../scan/workspace-scan.mjs';
+import type { ScannedRepo, ScanResult } from '../scan/workspace-scan.mjs';
 import { outsideDiffFile, reviewerMessage } from '../src/factory/phase-messages.js';
 import {
   parseBuilderReport,
@@ -87,13 +87,19 @@ describe("reading a phase's final reply", () => {
   });
 });
 
-const scanResult = (outside: ScanResult['outside']['changes'] = []): ScanResult => ({
+const scanResult = (
+  outside: ScanResult['outside']['changes'] = [],
+  repo: Partial<ScannedRepo> = {},
+): ScanResult => ({
   snapshot: sha('a'),
   repos: [
     {
       path: 'app',
       head: sha('c'),
       base: sha('b'),
+      diffFrom: sha('b'),
+      roundFrom: null,
+      branch: 'main',
       clean: true,
       uncommitted: null,
       remotes: [],
@@ -110,6 +116,7 @@ const scanResult = (outside: ScanResult['outside']['changes'] = []): ScanResult 
         { path: 'app/pnpm-lock.yaml', ranges: [], nameOnly: true, untracked: false },
       ],
       moreChanges: 0,
+      ...repo,
     },
   ],
   removed: [{ path: 'old', head: sha('d') }],
@@ -169,6 +176,45 @@ describe("the Reviewer's message", () => {
     expect(first).toContain(`git diff ${sha('b')}`);
     expect(first).not.toContain(`git diff ${sha('e')} HEAD`);
     expect(second).toContain(`git diff ${sha('e')} HEAD`);
+  });
+
+  it("starts the whole run's and the round's diffs where the scan says their histories meet", () => {
+    const scan = scanResult([], { diffFrom: sha('f'), roundFrom: sha('9') });
+
+    const message = reviewerMessage({ run: run(2), workspace: '/w', scan });
+
+    expect(message).toContain(`Whole run: \`git diff ${sha('f')}\``);
+    expect(message).toContain(`This round: \`git diff ${sha('9')} HEAD\``);
+  });
+
+  // A run that started with the repository on `branch`.
+  const startedOn = (branch: string | null): FactoryRun => {
+    const started = run(1);
+    const repo = { path: 'app', head: sha('b'), base: sha('b'), branch, clean: true };
+    const startScan = { snapshot: sha('a'), repos: [{ ...repo, uncommitted: null, remotes: [] }] };
+    return {
+      ...started,
+      progress: { ...started.progress, startScan: { ...startScan, removed: [], takenAt: 0 } },
+    };
+  };
+
+  it.each([
+    ['another branch', 'docs-a', 'feature-b', 'branch: `docs-a` → `feature-b`'],
+    [
+      'a detached HEAD',
+      'docs-a',
+      null,
+      `branch: \`docs-a\` → detached at ${sha('c').slice(0, 12)}`,
+    ],
+    ['the same branch', 'feature-b', 'feature-b', 'branch `feature-b`, HEAD'],
+  ])('names the branch, and the one at the start when it is on %s now', (_, before, now, line) => {
+    const message = reviewerMessage({
+      run: startedOn(before),
+      workspace: '/w',
+      scan: scanResult([], { branch: now }),
+    });
+
+    expect(message).toContain(line);
   });
 
   it('points at the diff file only when files outside any repository changed', () => {

@@ -256,6 +256,20 @@ function baseOfNewRepo(cwd, head) {
   return merged.ok ? merged.output.trim() : null;
 }
 
+// The newest commit both histories share, or null when they share none or one is missing. A diff
+// from there leaves out what only the other line of history has, as after a switch of branch.
+function mergeBase(cwd, first, second) {
+  if (first === null || second === null) return null;
+  const result = git(['merge-base', first, second], { cwd, allowFailure: true });
+  return result.ok ? result.output.trim() : null;
+}
+
+// The checked-out branch's short name, or null on a detached HEAD.
+function branchOf(cwd) {
+  const result = git(['symbolic-ref', '-q', '--short', 'HEAD'], { cwd, allowFailure: true });
+  return result.ok ? result.output.trim() : null;
+}
+
 function headOf(cwd) {
   const result = git(['rev-parse', '--verify', '-q', 'HEAD'], { cwd, allowFailure: true });
   return result.ok ? result.output.trim() : null;
@@ -395,10 +409,10 @@ function snapshot(options, repos) {
 }
 
 // `previous`: the repositories the run's last scan recorded, or null for the start scan, where
-// every repository starts at its head. `startSnapshot`: the start scan's, which the files outside
-// any repository are diffed against.
+// every repository starts at its head. `reviewed`: their heads the last review saw, or null before
+// any. `startSnapshot`: the start scan's, which the files outside any repository are diffed against.
 export function scanWorkspace(options) {
-  const { previous, startSnapshot } = options;
+  const { previous, reviewed, startSnapshot } = options;
   ensureShadow(options);
   const repos = findRepos(options);
   const before = new Map((previous ?? []).map((repo) => [repo.path, repo]));
@@ -420,11 +434,18 @@ export function scanWorkspace(options) {
     const mismatches = headMismatches(cwd, head);
     const untracked = untrackedFiles(cwd, head);
     const uncommitted = uncommittedDigest(cwd, trackedStatus, mismatches, untracked);
-    const changes = repoChanges(cwd, base, path === '.' ? '' : path, untracked);
+    const diffFrom = mergeBase(cwd, base, head) ?? base;
+    const reviewedHead = reviewed?.find((repo) => repo.path === path)?.head ?? null;
+    const roundFrom =
+      reviewedHead === null ? null : (mergeBase(cwd, reviewedHead, head) ?? reviewedHead);
+    const changes = repoChanges(cwd, diffFrom, path === '.' ? '' : path, untracked);
     return {
       path,
       head,
       base,
+      diffFrom,
+      roundFrom,
+      branch: branchOf(cwd),
       clean: uncommitted === null,
       uncommitted,
       changes,

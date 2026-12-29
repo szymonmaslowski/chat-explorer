@@ -15,6 +15,7 @@ const repoScan = z.object({
   path: z.string().max(1_000),
   head: sha.nullable(),
   base: sha.nullable(),
+  branch: z.string().min(1).max(255).nullable(),
   clean: z.boolean(),
   uncommitted: z
     .string()

@@ -64,11 +64,13 @@ export interface PhaseRunSpec {
 }
 
 // A scan of a coding fork's workspace for its factory run. `previous`: the repositories the run's
-// last scan recorded, null for its first.
+// last scan recorded, null for its first. `reviewed`: their heads the last review saw, null before
+// any.
 export interface ScanRequest {
   forkId: string;
   explorationId: string;
   previous: { path: string; head: string | null; base: string | null }[] | null;
+  reviewed: { path: string; head: string | null }[] | null;
   startSnapshot: string | null;
 }
 

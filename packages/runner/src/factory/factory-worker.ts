@@ -55,10 +55,11 @@ class InterruptedError extends Error {}
 
 const toWorkspaceScan = (result: ScanResult): WorkspaceScan => ({
   snapshot: result.snapshot,
-  repos: result.repos.map(({ path, head, base, clean, uncommitted, remotes }) => ({
+  repos: result.repos.map(({ path, head, base, branch, clean, uncommitted, remotes }) => ({
     path,
     head,
     base,
+    branch,
     clean,
     uncommitted,
     remotes,
@@ -189,6 +190,8 @@ export class FactoryWorker {
         forkId: this.run.forkId,
         explorationId: this.run.explorationId,
         previous: previous?.repos.map(({ path, head, base }) => ({ path, head, base })) ?? null,
+        reviewed:
+          this.run.progress.reviewedScan?.repos.map(({ path, head }) => ({ path, head })) ?? null,
         startSnapshot,
       }),
     );
