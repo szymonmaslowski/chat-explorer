@@ -187,6 +187,21 @@ describe("the Reviewer's message", () => {
     expect(message).toContain(`This round: \`git diff ${sha('9')} HEAD\``);
   });
 
+  it("tells how to list the commits of the start and the reviewed head that HEAD's history left out", () => {
+    const scan = scanResult([], { diffFrom: sha('f'), roundFrom: sha('9') });
+
+    const message = reviewerMessage({ run: run(2), workspace: '/w', scan });
+
+    expect(message).toContain(`\`git log ${sha('f')}..${sha('b')}\``);
+    expect(message).toContain(`\`git log ${sha('9')}..${sha('e')}\``);
+  });
+
+  it("adds nothing to the whole run's range when HEAD's history has the start", () => {
+    const message = reviewerMessage({ run: run(1), workspace: '/w', scan: scanResult() });
+
+    expect(message).toContain('plus uncommitted and untracked files). This round');
+  });
+
   // A run that started with the repository on `branch`.
   const startedOn = (branch: string | null): FactoryRun => {
     const started = run(1);

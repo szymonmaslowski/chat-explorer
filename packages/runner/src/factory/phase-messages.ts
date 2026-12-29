@@ -35,13 +35,20 @@ function branchOf(repo: ScannedRepo, start: RepoScan | undefined) {
   return `branch: ${branchName(start.branch, start.head)} → ${now}`;
 }
 
+// A diff from where `from`'s history meets HEAD's hides what only `from` had, as after a reset or a
+// switch of branch, so the Reviewer is told how to see those commits.
+function leftOut(what: string, from: string | null, meetsAt: string | null) {
+  if (from === null || meetsAt === null || from === meetsAt) return '';
+  return ` (${what} ${short(from)} isn't in HEAD's history: \`git log ${meetsAt}..${from}\` lists its commits that HEAD doesn't have)`;
+}
+
 // What each repository's diffs are: from the run's start, and from what the last review saw. Both
 // start where the earlier commit's history meets HEAD's, so a switch of branch brings in no commit
 // of the other branch.
 function rangesOf(scan: ScanResult, start: WorkspaceScan | null, reviewed: WorkspaceScan | null) {
   return scan.repos.map((repo) => {
     const whole = repo.diffFrom
-      ? `\`git diff ${repo.diffFrom}\` (${short(repo.diffFrom)}..HEAD, plus uncommitted and untracked files)`
+      ? `\`git diff ${repo.diffFrom}\` (${short(repo.diffFrom)}..HEAD, plus uncommitted and untracked files)${leftOut('the start', repo.base, repo.diffFrom)}`
       : `\`git diff ${emptyTree}\` (every commit is new, plus untracked files)`;
     const before = reviewed?.repos.find((earlier) => earlier.path === repo.path)?.head ?? null;
     const round =
@@ -49,7 +56,7 @@ function rangesOf(scan: ScanResult, start: WorkspaceScan | null, reviewed: Works
         ? 'the same as the whole run'
         : before === repo.head
           ? 'no new commit since the last review'
-          : `\`git diff ${repo.roundFrom ?? before} HEAD\``;
+          : `\`git diff ${repo.roundFrom ?? before} HEAD\`${leftOut('the reviewed head', before, repo.roundFrom)}`;
     const state = repo.clean ? 'clean' : 'has uncommitted changes';
     const startRepo = start?.repos.find((earlier) => earlier.path === repo.path);
     return `- \`${repo.path}\`: ${branchOf(repo, startRepo)}, HEAD ${short(repo.head)}, ${state}. Whole run: ${whole}. This round: ${round}.`;

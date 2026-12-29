@@ -154,6 +154,20 @@ describe.skipIf(!hasGit)('scanning a workspace (needs git)', () => {
     expect(scan().repos[0]).toMatchObject({ base: docsHead, diffFrom: docsHead, branch: 'docs-a' });
   });
 
+  it("starts the whole run's diff at HEAD when the branch was reset to an older commit", () => {
+    const { workspace, scan } = setup();
+    const { app, mainHead, docsHead } = onDocsBranch(workspace);
+    scan();
+    git(app, 'reset', '-q', '--hard', mainHead);
+
+    expect(scan().repos[0]).toMatchObject({
+      base: docsHead,
+      diffFrom: mainHead,
+      branch: 'docs-a',
+      changes: [],
+    });
+  });
+
   it("starts the whole run's diff at the start when the new history shares no commit with it", () => {
     const { workspace, scan } = setup();
     const { app, docsHead } = onDocsBranch(workspace);
