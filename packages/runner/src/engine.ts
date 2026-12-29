@@ -97,8 +97,8 @@ export interface EngineRun {
 // happen while an engine runs on the session, as at a turn's end: two writers on one session
 // corrupt it without an error.
 export interface EngineSessions {
-  // The id of the session's newest entry, read after a turn: where a later run can cut it. Null
-  // when the session or its entries can't be found.
+  // The id of the session's newest answer entry, read after a turn: where the turn ended and a
+  // later run can cut it. Null when the session or its entries can't be found.
   lastEntryId(forkId: string, sessionId: string): string | null;
   // Gives another fork the session under the same id. Does nothing when it already has it.
   copy(fromForkId: string, toForkId: string, sessionId: string): void;
