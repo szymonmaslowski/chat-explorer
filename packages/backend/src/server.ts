@@ -27,7 +27,7 @@ import { leaseMs, RunStore } from './store/runs.js';
 import { ChatStore } from './store/store.js';
 
 export const portInUseExitCode = 3;
-// The tools port is taken; the main port may be free.
+// The tools port is held by another program; the main port may be free.
 export const toolsPortInUseExitCode = 4;
 
 // The backend in this process: the store, the API and the web UI on the configured port. The
@@ -115,30 +115,44 @@ export function startBackend(options: {
 
   const server = createServer(getRequestListener(app.fetch));
 
-  // Exiting with 0 when another chat-explorer daemon holds the port stops launchd from retrying.
-  server.on('error', async (error: NodeJS.ErrnoException) => {
+  // Both listeners bind in the same tick, so both may fail: the first one decides the exit.
+  let exitingForTakenPort = false;
+  // Exiting with 0 when another chat-explorer daemon holds the ports stops launchd from retrying.
+  const exitForTakenPort = async (
+    error: NodeJS.ErrnoException,
+    message: string,
+    exitCode: number,
+  ) => {
     if (error.code !== 'EADDRINUSE') throw error;
+    if (exitingForTakenPort) return;
+    exitingForTakenPort = true;
     database.close();
-    if ((await probe(config.baseUrl)).state === 'running') {
+    const daemon = await probe(config.baseUrl);
+    // When only the tools port is taken, this process's own main listener answers the probe.
+    if (daemon.state === 'running' && daemon.health.pid !== process.pid) {
       console.log(`chat-explorer is already running on port ${config.port}.`);
       process.exit(0);
+    } else {
+      console.error(message);
+      process.exit(exitCode);
     }
-    console.error(`Port ${config.port} is already in use.`);
-    process.exit(portInUseExitCode);
-  });
+  };
+
+  server.on('error', (error: NodeJS.ErrnoException) =>
+    exitForTakenPort(error, `Port ${config.port} is already in use.`, portInUseExitCode),
+  );
 
   // Coding containers reach only this one, through the egress proxy.
   const toolsServer = createServer(
     getRequestListener(createToolsApp({ store, runs, toolsPort: config.toolsPort }).fetch),
   );
-  toolsServer.on('error', (error: NodeJS.ErrnoException) => {
-    if (error.code !== 'EADDRINUSE') throw error;
-    console.error(
+  toolsServer.on('error', (error: NodeJS.ErrnoException) =>
+    exitForTakenPort(
+      error,
       `The tools port ${config.toolsPort} is already in use. Set CHAT_EXPLORER_TOOLS_PORT to use a different port.`,
-    );
-    database.close();
-    process.exit(toolsPortInUseExitCode);
-  });
+      toolsPortInUseExitCode,
+    ),
+  );
   toolsServer.listen(config.toolsPort, '127.0.0.1');
 
   server.listen(config.port, '127.0.0.1', () => {
