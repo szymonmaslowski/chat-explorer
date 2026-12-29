@@ -11,8 +11,9 @@ export const briefInstructionsMaxLength = 4_000;
 export interface ForkBrief {
   forkId: string;
   text: string;
-  // When the Brief was last confirmed, as the Brief view says: written anew, or kept by a reply that
-  // says it still holds. It keeps the shared timestamp name.
+  // When the Brief was last written anew, or kept by a reply that says it still holds: the Brief
+  // view's "Last confirmed unchanged", once that came after the writing. It keeps the shared
+  // timestamp name.
   updatedAt: number;
   // The reply the Brief came with; it describes the fork up to there. Null only for a Brief written
   // with the old tool on a fork that had no message yet. A reply that says the Brief still holds
