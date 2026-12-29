@@ -488,7 +488,7 @@ describe('the egress proxy', () => {
 });
 
 describe('the start file', () => {
-  it('read the proxy options from the environment when the start file runs', async () => {
+  it('reads the proxy options from the environment and listens on their port', async () => {
     const freePort = () =>
       new Promise<number>((resolve) => {
         const probe = net.createServer().listen(0, () => {
@@ -526,6 +526,7 @@ describe('the start file', () => {
     } finally {
       child.kill();
       if (child.exitCode === null && child.signalCode === null) await once(child, 'exit');
+      rmSync(folder, { recursive: true, force: true });
     }
   });
 });
