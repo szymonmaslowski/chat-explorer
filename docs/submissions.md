@@ -27,7 +27,7 @@ The queue means an answer lands right after the message it answers. A second sub
 
 ## Which forks wait for an answer
 
-`pendingForks` lists the forks whose tip is a user message. Every unanswered user message at the end of a fork comes back together, and the agent answers them in one reply. A fork is new when it needs a summary, or when its unanswered messages start right after its base message, so nothing on it has been answered yet.
+`pendingForks` lists the forks whose tip is a user message. Every unanswered user message at the end of a fork comes back together, and the agent answers them in one reply. A fork is new when it needs a summary, or when it has a parent fork and its unanswered messages start right after its base message, so nothing on it has been answered yet.
 
 Waiting for an answer lives in the messages, not in a record of what was handed out. A fork stays pending until its answer is written, so if a session loses `await_feedback`'s result, or dies before it answers, the fork is handed out again: to the session's next call, or to whoever takes the fork next. The runner decides what it has already handled from its own record: see [runner.md](runner.md) and [agent-context.md](agent-context.md).
 
