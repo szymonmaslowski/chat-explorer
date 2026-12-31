@@ -165,6 +165,9 @@ interface FactoryPhaseFields {
   exit: ContainerExit | null;
   // The runner's clock jumped during the phase, as when the computer slept.
   hostSlept: boolean;
+  // Why its container stopped before it answered the first time, for a phase resumed once in its
+  // session after that, as when the host slept; null for a phase never resumed.
+  resumedAfter: string | null;
   // A Builder phase that answered: the scan taken after it.
   afterScan: PhaseScan | null;
   // Its transcript hit the cap, and later entries were dropped.
@@ -181,8 +184,9 @@ export type FactoryPhase = FactoryPhaseFields &
   );
 
 // What a phase did, as its engine reported it: its text, each tool call with a short summary of
-// its input, and each tool call's result.
-export const transcriptEntryKinds = ['text', 'tool', 'tool-result'] as const;
+// its input, and each tool call's result. A `resumed` entry marks where the phase went on in its
+// session after its container stopped, with why it stopped.
+export const transcriptEntryKinds = ['text', 'tool', 'tool-result', 'resumed'] as const;
 export type TranscriptEntryKind = (typeof transcriptEntryKinds)[number];
 
 // A long entry keeps its start and its end, where a test or build output has its counts and

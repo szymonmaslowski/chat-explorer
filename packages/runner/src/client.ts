@@ -227,6 +227,14 @@ export class RunnerClient {
     });
   }
 
+  // The phase goes on in its session after its container stopped, for `reason`.
+  factoryPhaseResume(runId: string, leaseId: string, phaseId: string, reason: string) {
+    return this.post<FactoryPhase>(`/api/runner/factory/${runId}/phases/${phaseId}/resume`, {
+      leaseId,
+      reason,
+    });
+  }
+
   factoryTranscript(
     runId: string,
     leaseId: string,

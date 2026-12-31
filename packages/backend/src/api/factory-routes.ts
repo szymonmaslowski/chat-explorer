@@ -130,6 +130,7 @@ const phaseEndBody = z.object({
   report: z.union([builderReport, reviewerReport]).nullable(),
   afterScan: phaseScan.nullable(),
 });
+const phaseResumeBody = z.object({ leaseId: z.string(), reason: text });
 const transcriptBody = z.object({
   leaseId: z.string(),
   entries: z
@@ -218,6 +219,12 @@ export function registerFactoryRoutes(app: Hono, factory: FactoryStore) {
     return context.json(factory.endPhase(runId, leaseId, phaseId, end));
   });
 
+  app.post('/api/runner/factory/:runId/phases/:phaseId/resume', async (context) => {
+    const { leaseId, reason } = phaseResumeBody.parse(await context.req.json());
+    const { runId, phaseId } = context.req.param();
+    return context.json(factory.resumePhase(runId, leaseId, phaseId, reason));
+  });
+
   app.post('/api/runner/factory/:runId/phases/:phaseId/transcript', async (context) => {
     const { leaseId, entries } = transcriptBody.parse(await context.req.json());
     const { runId, phaseId } = context.req.param();
@@ -238,14 +245,20 @@ export function registerFactoryRoutes(app: Hono, factory: FactoryStore) {
 }
 
 // What the page reads of a fork's factory runs: its list of runs, one run with its phases, and a
-// phase's transcript a page at a time. The page follows them live through the chat's events.
-export function registerFactoryReadRoutes(app: Hono, factory: FactoryStore) {
+// phase's transcript a page at a time, which it follows live through the chat's events. And the
+// page's Stop on a running run.
+export function registerFactoryPageRoutes(app: Hono, factory: FactoryStore) {
   app.get('/api/forks/:id/factory-runs', (context) =>
     context.json(factory.runsOf(context.req.param('id'))),
   );
 
   app.get('/api/factory-runs/:id', (context) =>
     context.json(factory.runDetail(context.req.param('id'))),
+  );
+
+  // A decision the user makes now, so the page calls it directly, never later from its outbox.
+  app.post('/api/factory-runs/:id/stop', (context) =>
+    context.json(factory.stopRun(context.req.param('id'), 'Stopped from the page.')),
   );
 
   app.get('/api/factory-phases/:id/transcript', (context) => {

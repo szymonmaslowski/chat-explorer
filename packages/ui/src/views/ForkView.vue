@@ -14,6 +14,7 @@ import CommentLayer from '../components/CommentLayer.vue';
 import ConfirmButton from '../components/ConfirmButton.vue';
 import ExplorationHeader from '../components/ExplorationHeader.vue';
 import ForkArchiveControl from '../components/ForkArchiveControl.vue';
+import FactoryView from '../components/FactoryView.vue';
 import ForkBriefView from '../components/ForkBriefView.vue';
 import ForkTitleIcons from '../components/ForkTitleIcons.vue';
 import ConversationMessage from '../components/ConversationMessage.vue';
@@ -76,6 +77,8 @@ const nearBottomPx = 200;
 const route = useRoute();
 const router = useRouter();
 const view = computed(() => forkPageView(route.query));
+const openFactory = () =>
+  router.replace({ path: route.path, query: { ...route.query, view: 'factory' } });
 const { mapColumn } = useLayout();
 const commentLayer = ref<InstanceType<typeof CommentLayer> | null>(null);
 // Narrower than the text and the comment rail together, comments list under their messages.
@@ -567,6 +570,19 @@ watch(
         </button>
       </template>
       <template v-if="fork" #actions="{ close, inMenu }">
+        <!-- Only a coding fork can start a factory run, so only one may have runs to show. -->
+        <button
+          v-if="fork.coding && view !== 'factory'"
+          type="button"
+          :role="inMenu ? 'menuitem' : undefined"
+          :class="{ 'icon-button': !inMenu }"
+          title="Show the factory runs"
+          @click="(close(), openFactory())"
+        >
+          <MediaIcon name="factory" /><span :class="{ 'visually-hidden': !inMenu }"
+            >Factory runs</span
+          >
+        </button>
         <ConfirmButton
           v-if="lastUnread"
           label="Mark read"
@@ -621,6 +637,8 @@ watch(
       <p v-else-if="state.status === 'deleted'" class="muted">This chat was deleted.</p>
       <p v-else-if="state.status === 'error'" class="muted">Could not load this chat.</p>
       <p v-else-if="!fork" class="muted">This fork does not exist.</p>
+
+      <FactoryView v-else-if="view === 'factory'" :fork-id="fork.id" :connected="state.connected" />
 
       <ForkBriefView
         v-else-if="view === 'brief'"

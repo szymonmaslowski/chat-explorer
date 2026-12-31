@@ -27,6 +27,7 @@ export interface FactoryPhaseRow {
   failure: string | null;
   exit: string | null;
   host_slept: number;
+  resumed_after: string | null;
   report: string | null;
   after_scan: string | null;
   transcript_entries: number;
@@ -73,6 +74,7 @@ export function toFactoryPhase(row: FactoryPhaseRow): FactoryPhase {
     failure: row.failure,
     exit: exitOf(row.exit),
     hostSlept: row.host_slept === 1,
+    resumedAfter: row.resumed_after,
     afterScan: parsed<PhaseScan>(row.after_scan),
     transcriptTruncated: row.transcript_truncated === 1,
     backfilled: row.backfilled === 1,
