@@ -64,9 +64,20 @@ export interface FactoryWorkerOptions {
   timings: FactoryTimings;
   onError?: (error: unknown) => void;
   onReplaced?: (reason: string) => void;
+  // The wall clock the sleep watch reads; tests move it to stand for a sleep.
+  now?: () => number;
 }
 
 const roleNames: Record<FactoryPhaseRole, string> = { builder: 'Builder', reviewer: 'Reviewer' };
+
+// What a phase resumed in its session after its container stopped is told first.
+export const resumeNote =
+  'Your container was stopped before you answered, probably because the host slept. Your work so far is in the workspace: check it and carry on, then reply with the JSON as before.';
+
+// A container that stopped with no answer, no error code and nothing on its standard error was
+// stopped from outside rather than crashing.
+const interruptedExit = (exit: ContainerExit) =>
+  (exit.code === 0 || exit.code === null) && exit.stderrTail === '';
 
 // A phase that couldn't give a result: the run stops failed, with this as the reason.
 class PhaseFailedError extends Error {
@@ -408,7 +419,7 @@ export class FactoryWorker {
       : null;
     let phaseId: string | null = null;
     let transcript: TranscriptReporter | null = null;
-    const watch = new SleepWatch(this.options.timings.sleepCheckMs);
+    const watch = new SleepWatch(this.options.timings.sleepCheckMs, this.options.now);
     try {
       await this.unlessInterrupted(engine.ready?.() ?? Promise.resolve());
       watch.start();
@@ -426,51 +437,78 @@ export class FactoryWorker {
         this.options.timings.transcriptFlushMs,
         (error) => this.onReportError(error),
       );
-      const phase = engine.startPhase({
-        forkId: this.run.forkId,
-        explorationId: this.run.explorationId,
-        role,
-        model: phaseModel,
-        sessionId,
-        resume: known !== undefined,
-        network: phaseNetwork(config),
-        signing,
-        tmpFiles,
-      });
-      this.phase = phase;
-      const reporter = transcript;
-      const turns = this.turns(
-        phase,
-        role,
-        async (startedSession) => {
-          if (this.sessions[role] === startedSession) return;
-          this.sessions[role] = startedSession;
-          await client.factorySession(this.run.id, this.lease.leaseId, role, startedSession);
-        },
-        (entry) => reporter.add(entry),
-      );
-      try {
-        phase.send(message);
-        const first = await this.unlessInterrupted(turns.next());
+      // A container stopped by the host, as when it slept, cost the phase nothing but its turn: the
+      // phase goes on once in its session. A second stop, or a crash, fails it.
+      let resumedAfter: string | null = null;
+      for (;;) {
+        const started = this.sessions[role];
+        const phase = engine.startPhase({
+          forkId: this.run.forkId,
+          explorationId: this.run.explorationId,
+          role,
+          model: phaseModel,
+          sessionId: started ?? sessionId,
+          resume: started !== undefined,
+          network: phaseNetwork(config),
+          signing,
+          tmpFiles,
+        });
+        this.phase = phase;
+        const reporter = transcript;
+        const turns = this.turns(
+          phase,
+          role,
+          async (startedSession) => {
+            if (this.sessions[role] === startedSession) return;
+            this.sessions[role] = startedSession;
+            await client.factorySession(this.run.id, this.lease.leaseId, role, startedSession);
+          },
+          (entry) => reporter.add(entry),
+        );
         try {
-          return { reply: parse(first), phaseId, watch };
-        } catch (error) {
-          if (!(error instanceof PhaseOutputError)) throw error;
-          phase.send(jsonRetryPrompt);
-          const second = await this.unlessInterrupted(turns.next());
+          // A session that never started has nothing to go on from, so it gets the message again.
+          phase.send(resumedAfter !== null && started !== undefined ? resumeNote : message);
+          const first = await this.unlessInterrupted(turns.next());
           try {
-            return { reply: parse(second), phaseId, watch };
-          } catch (retryError) {
-            if (!(retryError instanceof PhaseOutputError)) throw retryError;
-            throw new PhaseFailedError(
-              `The ${roleNames[role]}'s reply wasn't the JSON asked for, twice: ${retryError.message}`,
-            );
+            return { reply: parse(first), phaseId, watch };
+          } catch (error) {
+            if (!(error instanceof PhaseOutputError)) throw error;
+            phase.send(jsonRetryPrompt);
+            const second = await this.unlessInterrupted(turns.next());
+            try {
+              return { reply: parse(second), phaseId, watch };
+            } catch (retryError) {
+              if (!(retryError instanceof PhaseOutputError)) throw retryError;
+              throw new PhaseFailedError(
+                `The ${roleNames[role]}'s reply wasn't the JSON asked for, twice: ${retryError.message}`,
+              );
+            }
           }
+        } catch (error) {
+          const exit = error instanceof PhaseFailedError ? error.exit : null;
+          if (!exit || this.interrupt) throw error;
+          watch.tick();
+          if (resumedAfter === null && (watch.slept || interruptedExit(exit))) {
+            resumedAfter = watch.slept ? 'the computer slept during the phase' : exitReason(exit);
+            await transcript.flush();
+            await client.factoryPhaseResume(
+              this.run.id,
+              this.lease.leaseId,
+              recordId,
+              resumedAfter,
+            );
+            continue;
+          }
+          if (resumedAfter === null) throw error;
+          throw new PhaseFailedError(
+            `The ${roleNames[role]}'s container stopped before it answered, twice: first ${resumedAfter}; then ${exitReason(exit)}.`,
+            exit,
+          );
+        } finally {
+          phase.stop();
+          await turns.exited;
+          this.phase = null;
         }
-      } finally {
-        phase.stop();
-        await turns.exited;
-        this.phase = null;
       }
     } catch (error) {
       await transcript?.flush();
