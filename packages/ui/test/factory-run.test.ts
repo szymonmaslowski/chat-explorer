@@ -39,6 +39,7 @@ const phase = (
     failure: null,
     exit: null,
     hostSlept: false,
+    resumedAfter: null,
     afterScan: null,
     transcriptTruncated: false,
     backfilled: false,
@@ -179,12 +180,28 @@ describe("a phase's transcript steps", () => {
 
     expect(
       steps.map((step) =>
-        step.kind === 'text' ? ['text', step.text] : [step.summary, step.result?.text ?? null],
+        step.kind === 'step' ? [step.summary, step.result?.text ?? null] : [step.kind, step.text],
       ),
     ).toEqual([
       ['text', 'Looking.'],
       ['Running pnpm test', '3 passed'],
       ['Reading a.ts', 'contents of a.ts'],
+    ]);
+  });
+
+  it('marks where the phase went on after its container stopped, between its steps', () => {
+    const steps = transcriptSteps([
+      entry(1, 'tool', 'Running pnpm test', 'a'),
+      entry(2, 'resumed', 'Resumed after: the computer slept during the phase'),
+      entry(3, 'tool', 'Running pnpm build', 'b'),
+    ]);
+
+    expect(
+      steps.map((step) => (step.kind === 'step' ? step.summary : [step.kind, step.text])),
+    ).toEqual([
+      'Running pnpm test',
+      ['resumed', 'Resumed after: the computer slept during the phase'],
+      'Running pnpm build',
     ]);
   });
 

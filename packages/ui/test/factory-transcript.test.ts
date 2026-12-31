@@ -78,4 +78,18 @@ describe("a running phase's transcript", () => {
 
     expect(view.get('.summary').text()).toContain('Transcript · 2 steps');
   });
+
+  it('shows the line where the phase went on after its container stopped', async () => {
+    daemon.push({
+      ...step(2, ''),
+      kind: 'resumed',
+      toolName: null,
+      stepId: null,
+      text: 'Resumed after: exited with code 0',
+    });
+
+    const view = await mountTranscript();
+
+    expect(view.get('li.resumed').text()).toBe('Resumed after: exited with code 0');
+  });
 });
