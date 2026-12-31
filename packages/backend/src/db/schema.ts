@@ -692,4 +692,10 @@ export const migrations = [
   ALTER TABLE factory_runs ADD COLUMN phase_history INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE factory_runs ADD COLUMN gates TEXT NOT NULL DEFAULT '[]';
   `,
+  `
+  -- Phase records and transcript entries the factory backfill rebuilt from a run's session files,
+  -- for runs from before phases were recorded, as against those the runner reported live.
+  ALTER TABLE factory_phases ADD COLUMN backfilled INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE factory_transcript_entries ADD COLUMN backfilled INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

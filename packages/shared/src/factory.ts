@@ -169,6 +169,9 @@ interface FactoryPhaseFields {
   afterScan: PhaseScan | null;
   // Its transcript hit the cap, and later entries were dropped.
   transcriptTruncated: boolean;
+  // Rebuilt from the phase's session file by the factory backfill, for a run from before phases
+  // were recorded, rather than reported by the runner as it ran. Such a record has no scans.
+  backfilled: boolean;
 }
 
 export type FactoryPhase = FactoryPhaseFields &
@@ -205,6 +208,8 @@ export interface NewTranscriptEntry {
 export interface TranscriptEntry extends NewTranscriptEntry {
   // Increasing within a phase, so a page reads on after the last one it has.
   id: number;
+  // Rebuilt from the phase's session file, as its phase was.
+  backfilled: boolean;
   phaseId: string;
   runId: string;
   createdAt: number;

@@ -49,7 +49,7 @@ export const factoryLeaseMs = 60_000;
 // How long post_review_gate waits for the runner's verdict.
 export const gateWaitMs = 60_000;
 
-interface FactoryRunRow {
+export interface FactoryRunRow {
   id: string;
   fork_id: string;
   exploration_id: string;
@@ -69,7 +69,7 @@ interface FactoryRunRow {
   gates: string;
 }
 
-const toFactoryRun = (row: FactoryRunRow): FactoryRun => ({
+export const toFactoryRun = (row: FactoryRunRow): FactoryRun => ({
   id: row.id,
   forkId: row.fork_id,
   explorationId: row.exploration_id,
