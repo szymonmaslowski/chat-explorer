@@ -7,12 +7,15 @@ import { onFactoryEvent } from '../stores/factory-events';
 
 // What a phase did, shown as the conversation shows a turn's steps: one line while folded, open
 // while the phase runs, and each step opens to the result that came back for it. Its entries load
-// when it opens; those that arrive live are added as they come.
+// when it opens; those that arrive live are added as they come. Live events are lost while the
+// chat's connection is down, so it reads on from where it read when the connection comes back, when
+// the phase ends, and when it opens again.
 const props = defineProps<{
   phaseId: string;
   running: boolean;
   truncated: boolean;
   backfilled: boolean;
+  connected: boolean;
 }>();
 const emit = defineEmits<{ grew: [] }>();
 
@@ -25,22 +28,39 @@ watch(
   (running) => !running && (open.value = false),
 );
 
-async function load() {
-  try {
-    let after = 0;
-    for (;;) {
-      const page = await api.factoryTranscript(props.phaseId, after);
-      for (const entry of page.entries) entries.value.set(entry.id, entry);
-      if (page.nextAfter === null) break;
-      after = page.nextAfter;
+// The newest entry read in order from the daemon: those after it may be missing, as live events
+// don't say whether any came before them unseen.
+let readUpTo = 0;
+let reading: Promise<void> | null = null;
+
+function readOn() {
+  reading ??= (async () => {
+    try {
+      for (;;) {
+        const page = await api.factoryTranscript(props.phaseId, readUpTo);
+        for (const entry of page.entries) entries.value.set(entry.id, entry);
+        readUpTo = page.entries.at(-1)?.id ?? readUpTo;
+        if (page.nextAfter === null) break;
+      }
+      loaded.value = true;
+      failed.value = false;
+    } catch {
+      failed.value = true;
+    } finally {
+      reading = null;
     }
-    loaded.value = true;
-    failed.value = false;
-  } catch {
-    failed.value = true;
-  }
+  })();
+  return reading;
 }
-watch(open, (isOpen) => isOpen && !loaded.value && void load(), { immediate: true });
+watch(open, (isOpen) => isOpen && void readOn(), { immediate: true });
+watch(
+  () => props.connected,
+  (connected) => connected && loaded.value && void readOn().then(() => emit('grew')),
+);
+watch(
+  () => props.running,
+  (running) => !running && loaded.value && void readOn(),
+);
 
 const stopListening = onFactoryEvent((event) => {
   if (event.type !== 'factory-transcript.added' || event.phaseId !== props.phaseId) return;

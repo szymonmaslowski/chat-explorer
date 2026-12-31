@@ -11,6 +11,8 @@ const props = defineProps<{
   phase: FactoryPhase;
   // By finding, the round of the review that later resolved it.
   resolvedIn: Map<string, number>;
+  // Whether the chat's live connection is open, which its transcript reads on from when it returns.
+  connected: boolean;
 }>();
 const emit = defineEmits<{ grew: [] }>();
 
@@ -121,6 +123,7 @@ const lines = (finding: Finding) =>
       :running="running"
       :truncated="phase.transcriptTruncated"
       :backfilled="phase.backfilled"
+      :connected="connected"
       @grew="emit('grew')"
     />
   </article>

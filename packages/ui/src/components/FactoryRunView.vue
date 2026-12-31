@@ -166,6 +166,7 @@ async function stop() {
           :key="phase.id"
           :phase="phase"
           :resolved-in="resolvedIn"
+          :connected="connected"
           @grew="onGrew"
         />
 
