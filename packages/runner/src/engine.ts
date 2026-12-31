@@ -7,6 +7,8 @@ import type { Credential } from './access-config.js';
 export type EngineEvent =
   | { type: 'session'; sessionId: string; model: string }
   | { type: 'tool'; name: string; summary: string }
+  // What a tool call returned, as text; `failed` when the tool reported an error.
+  | { type: 'tool-result'; text: string; failed: boolean }
   | { type: 'text'; text: string }
   // `cacheLifetimeMs`: how long the provider keeps the request's prompt cache; null when unknown.
   | { type: 'usage'; model: string; contextTokens: number; cacheLifetimeMs: number | null }

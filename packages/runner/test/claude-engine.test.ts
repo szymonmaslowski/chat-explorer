@@ -81,6 +81,26 @@ describe('reading Claude Code stream-json', () => {
     expect(toolSummary('Bash', { command: 'npm test' })).toBe('Running npm test');
   });
 
+  it("reads a tool call's result, as text, and whether it failed, leaving out a subagent's", () => {
+    const result = (parent: string | null, content: unknown, isError = false) =>
+      JSON.stringify({
+        type: 'user',
+        parent_tool_use_id: parent,
+        message: { content: [{ type: 'tool_result', content, is_error: isError }] },
+      });
+
+    const events = [
+      result(null, 'line one\nline two'),
+      result(null, [{ type: 'text', text: 'Not found' }], true),
+      result('toolu_1', 'inside a subagent'),
+    ].flatMap(parseClaudeStreamLine);
+
+    expect(events).toEqual([
+      { type: 'tool-result', text: 'line one\nline two', failed: false },
+      { type: 'tool-result', text: 'Not found', failed: true },
+    ]);
+  });
+
   it('writes a user message as one line of JSON', () => {
     expect(JSON.parse(streamUserMessage('Hi'))).toEqual({
       type: 'user',
