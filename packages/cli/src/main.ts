@@ -44,6 +44,8 @@ Commands:
   dictation uninstall         Delete the Whisper models
   speech install              Install Chatterbox, the natural voice for reading aloud
   speech uninstall            Delete Chatterbox and the rendered speech
+  factory-backfill [--apply]  Rebuild the phases of factory runs from before phases were recorded,
+                              from their session files; a dry run unless --apply
   mcp                         Run the stdio MCP server (used by the Claude Code plugin)
   hook <name>                 Run a Claude Code hook handler (used by the plugin)
   --version                   Print the version`;
@@ -59,6 +61,25 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   async runner() {
     Object.assign(process.env, runnerSettingsEnv(loadSettings(config)));
     await import('@chat-explorer/runner/main.js');
+  },
+  async 'factory-backfill'(args) {
+    const { values } = parseArgs({ args, options: { apply: { type: 'boolean' } } });
+    const { backfillFactoryRuns, BackfillRefusedError, describeBackfill } =
+      await import('./factory-backfill.js');
+    const apply = values.apply ?? false;
+    try {
+      const report = backfillFactoryRuns({
+        databasePath: config.databasePath,
+        home: config.home,
+        runnerPath: config.runnerPath,
+        apply,
+      });
+      for (const line of describeBackfill(report, apply)) console.log(line);
+    } catch (error) {
+      if (!(error instanceof BackfillRefusedError)) throw error;
+      console.error(error.message);
+      process.exitCode = 1;
+    }
   },
   async start() {
     const { health, started } = await ensureRunning();
