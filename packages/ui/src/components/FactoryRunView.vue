@@ -6,6 +6,7 @@ import { formatDateTime } from '../lib/date-time';
 import {
   factorySections,
   formatDuration,
+  mergePhases,
   pullRequestUrl,
   resolvedRounds,
   runFailed,
@@ -42,12 +43,25 @@ async function following(change: () => void) {
   if (wasAtEnd) toEnd();
 }
 
-async function load(first: boolean) {
+// Every phase that came live, kept so a read can't take one back: the run's update that starts a
+// read can come just before a new phase, which the read may predate.
+const livePhases = new Map<string, FactoryPhase>();
+// Reads can finish in another order than they started: one older than the read shown is stale.
+let readsStarted = 0;
+let readShown = 0;
+
+async function load() {
+  const read = ++readsStarted;
   try {
     const loaded = await api.factoryRun(props.runId);
-    await following(() => (detail.value = loaded));
+    if (read < readShown) return;
+    readShown = read;
+    const opening = detail.value === null;
+    await following(
+      () => (detail.value = { ...loaded, phases: mergePhases(loaded.phases, livePhases.values()) }),
+    );
     failedToLoad.value = false;
-    if (first) {
+    if (opening) {
       await nextTick();
       toEnd();
     }
@@ -55,27 +69,27 @@ async function load(first: boolean) {
     failedToLoad.value = detail.value === null;
   }
 }
-onMounted(() => load(true));
+onMounted(load);
 watch(
   () => props.connected,
-  (connected) => connected && void load(false),
+  (connected) => connected && void load(),
 );
 
-const byStart = (first: FactoryPhase, second: FactoryPhase) => first.startedAt - second.startedAt;
 const stopListening = onFactoryEvent((event) => {
-  if (!detail.value) return;
-  // The run's own record carries what its summary leaves out, such as the Done scan.
-  if (event.type === 'factory-run.updated' && event.run.id === props.runId) void load(false);
   if (event.type === 'factory-phase.updated' && event.phase.runId === props.runId) {
-    const { phase } = event;
+    const known = livePhases.get(event.phase.id);
+    const [phase] = mergePhases(known ? [known] : [], [event.phase]);
+    livePhases.set(phase!.id, phase!);
     const current = detail.value;
-    void following(() => {
-      detail.value = {
-        ...current,
-        phases: [...current.phases.filter((each) => each.id !== phase.id), phase].sort(byStart),
-      };
-    });
+    if (current) {
+      void following(() => {
+        detail.value = { ...current, phases: mergePhases(current.phases, [phase!]) };
+      });
+    }
   }
+  // The run's own record carries what its summary leaves out, such as the Done scan. An update
+  // before the first read is answered may be newer than that read, so it reads too.
+  if (event.type === 'factory-run.updated' && event.run.id === props.runId) void load();
 });
 onBeforeUnmount(stopListening);
 const onGrew = () => void following(() => {});
