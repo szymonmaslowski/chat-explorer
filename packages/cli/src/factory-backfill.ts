@@ -8,7 +8,7 @@ import {
   writeBackfilledPhases,
   type BackfilledPhase,
 } from '@chat-explorer/backend/store/factory-backfill.js';
-import { factoryFolders } from '@chat-explorer/runner/claude-engine.js';
+import { factoryFolders, type ClaudeEnginePaths } from '@chat-explorer/runner/claude-engine.js';
 import { phaseModel } from '@chat-explorer/runner/factory/factory-worker.js';
 import {
   parseBuilderReport,
@@ -289,11 +289,13 @@ export function backfillFactoryRuns(options: {
   databasePath: string;
   // The data directory, whose `backups/` gets the copy.
   home: string;
-  runnerPath: string;
+  // The runner's engine paths, as `runnerEnginePaths` gives them, under which each fork's factory
+  // sessions are.
+  enginePaths: ClaudeEnginePaths;
   apply: boolean;
   now?: () => number;
 }): BackfillReport {
-  const { databasePath, home, runnerPath, apply } = options;
+  const { databasePath, home, enginePaths, apply } = options;
   const now = options.now ?? Date.now;
   if (!existsSync(databasePath)) throw new BackfillRefusedError(`No database at ${databasePath}.`);
   const probe = new DatabaseSync(databasePath, { readOnly: true });
@@ -308,7 +310,6 @@ export function backfillFactoryRuns(options: {
   }
   const database = new Database(databasePath);
   try {
-    const forksPath = join(runnerPath, 'forks');
     const report: BackfillReport = { planned: [], unmatched: [], written: [], backupPath: null };
     for (const run of runsWithoutPhaseHistory(database)) {
       // Its history isn't final: the next runner resumes it and records its phases live.
@@ -319,7 +320,7 @@ export function backfillFactoryRuns(options: {
         });
         continue;
       }
-      const folders = factoryFolders({ forksPath }, run.forkId);
+      const folders = factoryFolders(enginePaths, run.forkId);
       const sessions = {
         builder: readSessionEvents(folders.builderSessions),
         reviewer: readSessionEvents(folders.reviewerSessions),

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Database } from '@chat-explorer/backend/db/database.js';
 import { EventBus } from '@chat-explorer/backend/store/event-bus.js';
 import { ChatStore } from '@chat-explorer/backend/store/store.js';
+import { runnerEnginePaths } from '@chat-explorer/runner/engine-paths.js';
 import { jsonRetryPrompt } from '@chat-explorer/runner/factory/phase-output.js';
 import { transcriptEntryHeadLength } from '@chat-explorer/shared/factory.js';
 import { backfillFactoryRuns, BackfillRefusedError } from '../src/factory-backfill.js';
@@ -144,7 +145,17 @@ function setup() {
     writeFileSync(join(factory, folder, '-workspace', 'session-1.jsonl'), `${lines.join('\n')}\n`);
   }
   const backfill = (apply: boolean) =>
-    backfillFactoryRuns({ databasePath, home, runnerPath, apply, now: () => at(1_000) });
+    backfillFactoryRuns({
+      databasePath,
+      home,
+      enginePaths: runnerEnginePaths({
+        runnerPath,
+        filesPath: join(home, 'files'),
+        workspacesPath: join(home, 'workspaces'),
+      }),
+      apply,
+      now: () => at(1_000),
+    });
   const read = <Row>(sql: string) => {
     const reader = new Database(databasePath);
     try {

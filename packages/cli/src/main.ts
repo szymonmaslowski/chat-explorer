@@ -66,12 +66,13 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     const { values } = parseArgs({ args, options: { apply: { type: 'boolean' } } });
     const { backfillFactoryRuns, BackfillRefusedError, describeBackfill } =
       await import('./factory-backfill.js');
+    const { runnerEnginePaths } = await import('@chat-explorer/runner/engine-paths.js');
     const apply = values.apply ?? false;
     try {
       const report = backfillFactoryRuns({
         databasePath: config.databasePath,
         home: config.home,
-        runnerPath: config.runnerPath,
+        enginePaths: runnerEnginePaths(config),
         apply,
       });
       for (const line of describeBackfill(report, apply)) console.log(line);
