@@ -6,6 +6,7 @@ import type {
   PhaseRunSpec,
   ScanRequest,
 } from '@chat-explorer/runner/engine.js';
+import { resumeNote } from '@chat-explorer/runner/factory/factory-worker.js';
 import { Runner } from '@chat-explorer/runner/runner.js';
 import { defaultCodingLimits } from '@chat-explorer/runner/runner-config.js';
 import { factoryMessagePrefix } from '../src/store/store.js';
@@ -26,7 +27,7 @@ type Reply =
   | string
   | 'hang'
   | { reply: string; then: () => void }
-  | { exit: { code: number | null; error?: string } };
+  | { exit: { code: number | null; error?: string }; sleptMs?: number };
 
 // Phases that answer each message with the next scripted reply, or with none when the script says
 // to hang, as a phase still working does. The workspace's one repository moves to a new head with
@@ -91,6 +92,8 @@ function fakeFactoryEngine(replies: Reply[]) {
           if (next === undefined || next === 'hang') return;
           if (typeof next !== 'string' && 'exit' in next) {
             const { exit } = next;
+            // The host slept this long while the phase ran, as its wall clock shows.
+            sleepClock.offset += next.sleptMs ?? 0;
             setTimeout(() => exitListeners.forEach((listener) => listener(exit)));
             return;
           }
@@ -148,6 +151,10 @@ afterEach(async () => {
   await Promise.all(runners.splice(0).map((runner) => runner.stop()));
 });
 
+// How far a sleep put the phases' wall clock ahead of the timers.
+const sleepClock = { offset: 0 };
+afterEach(() => (sleepClock.offset = 0));
+
 function setup(replies: Reply[]) {
   const context = createTestApp();
   const conversation = seedConversation(context.store);
@@ -174,7 +181,7 @@ function setup(replies: Reply[]) {
       toolsUrl: 'http://tools',
       maxParallel: 2,
       timings: { claimWaitMs: 50, heartbeatMs: 20, retryMs: 10 },
-      factory: { workspaceOf: () => '/workspace' },
+      factory: { workspaceOf: () => '/workspace', now: () => Date.now() + sleepClock.offset },
     });
     runners.push(runner);
     return runner;
@@ -466,5 +473,120 @@ describe('a factory run driven by the runner', () => {
       sessionId: phases[0]!.spec.sessionId,
     });
     expect(phases[0]).toMatchObject({ killed: true });
+  });
+});
+
+describe('a phase whose container stops before it answers', () => {
+  const approve = JSON.stringify({
+    verdict: 'approved',
+    summary: 'Ready',
+    previous: [],
+    findings: [],
+  });
+  // Each container the phases ran in: its role, whether it resumed a session, and which.
+  const containers = (phases: FakePhase[]) =>
+    phases.map((phase) => [phase.spec.role, phase.spec.resume, phase.spec.sessionId]);
+
+  it('goes on once in its session after the host slept, and the run reaches Done', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup([
+      { exit: { code: 137, error: 'Killed' }, sleptMs: 10 * 60_000 },
+      builderReply(),
+      approve,
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'done');
+
+    const session = phases[0]!.spec.sessionId;
+    expect(containers(phases).slice(0, 2)).toEqual([
+      ['builder', false, session],
+      ['builder', true, session],
+    ]);
+    expect(phases[1]!.sent).toEqual([resumeNote]);
+    expect(factory.runDetail(run().id).phases[0]).toMatchObject({
+      outcome: 'answered',
+      resumedAfter: 'the computer slept during the phase',
+      hostSlept: true,
+    });
+  });
+
+  it('goes on once after an exit with code 0 and nothing on its standard error', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup([
+      { exit: { code: 0 } },
+      builderReply(),
+      approve,
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'done');
+
+    expect(containers(phases).map(([role, resume]) => [role, resume])).toEqual([
+      ['builder', false],
+      ['builder', true],
+      ['reviewer', false],
+    ]);
+  });
+
+  it('stops the run failed, with both reasons, when the resumed phase stops too', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup([
+      { exit: { code: 0 } },
+      { exit: { code: null } },
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    expect(phases).toHaveLength(2);
+    expect(run()).toMatchObject({
+      stopReason: 'failed',
+      progress: {
+        stopDetail:
+          "The Builder's container stopped before it answered, twice: first exited with code 0; then stopped with no exit code.",
+      },
+    });
+  });
+
+  it('fails at once, with no resume, when the container exits with an error code and stderr', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup([
+      { exit: { code: 1, error: 'Error: cannot find module' } },
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    expect(phases).toHaveLength(1);
+    expect(run().progress.stopDetail).toBe(
+      "The Builder's container stopped before it answered: exited with code 1: Error: cannot find module.",
+    );
+  });
+
+  it('keeps why it went on in the phase record, and marks it in the transcript', async () => {
+    const { makeRunner, factory, mainForkId, run } = setup([
+      { exit: { code: 0 } },
+      builderReply(),
+      approve,
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'done');
+
+    const [building] = factory.runDetail(run().id).phases;
+    expect(building).toMatchObject({ resumedAfter: 'exited with code 0', outcome: 'answered' });
+    expect(
+      factory.transcript(building!.id, 0, 20).entries.map((entry) => [entry.kind, entry.text]),
+    ).toEqual([
+      ['text', 'Looking at the task.'],
+      ['tool', 'Running pnpm test'],
+      ['tool-result', 'Tests 3 passed'],
+      ['resumed', 'Resumed after: exited with code 0'],
+      ['text', 'Looking at the task.'],
+      ['tool', 'Running pnpm test'],
+      ['tool-result', 'Tests 3 passed'],
+    ]);
   });
 });

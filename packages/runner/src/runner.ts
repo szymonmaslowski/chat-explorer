@@ -52,7 +52,12 @@ export interface RunnerOptions {
   // The backend refused this runner because another one works for it now.
   onReplaced?: (reason: string) => void;
   // Factory runs, for an engine that runs phases: where a run's phases see the workspace.
-  factory?: { workspaceOf: (run: FactoryRun) => string; timings?: Partial<FactoryTimings> };
+  factory?: {
+    workspaceOf: (run: FactoryRun) => string;
+    timings?: Partial<FactoryTimings>;
+    // The wall clock a phase's sleep watch reads; tests move it to stand for a sleep.
+    now?: () => number;
+  };
   // Answers post_review_gate; none without the review credential in the runner's config.
   reviewGate?: ReviewGate;
 }
@@ -202,6 +207,7 @@ export class Runner {
       },
       onError: this.options.onError,
       onReplaced: this.options.onReplaced,
+      now: factory.now,
     });
     const done = worker.drive().finally(() => {
       this.factoryWorkers.delete(lease.run.id);

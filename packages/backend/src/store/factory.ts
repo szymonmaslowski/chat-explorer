@@ -570,6 +570,28 @@ export class FactoryStore {
     return this.publishPhase(phaseId, run.exploration_id);
   }
 
+  // The runner goes on with an open phase in its session once, after its container stopped without
+  // answering: the phase keeps why, and its transcript a marker where it went on.
+  resumePhase(runId: string, leaseId: string, phaseId: string, reason: string) {
+    const run = this.requireLease(runId, leaseId);
+    const phase = this.requirePhaseRow(runId, phaseId);
+    if (phase.ended_at !== null) throw new StoreError('invalid', 'The phase has already ended.');
+    if (phase.resumed_after !== null) {
+      throw new StoreError('invalid', 'The phase was already resumed once.');
+    }
+    this.db.run('UPDATE factory_phases SET resumed_after = ? WHERE id = ?', reason, phaseId);
+    this.addTranscript(runId, leaseId, phaseId, [
+      {
+        kind: 'resumed',
+        toolName: null,
+        stepId: null,
+        text: `Resumed after: ${reason}`,
+        truncated: false,
+      },
+    ]);
+    return this.publishPhase(phaseId, run.exploration_id);
+  }
+
   // Adds what the phase did, each entry cut to its cap, until the phase's transcript is full;
   // later entries are dropped and the phase marked as truncated.
   addTranscript(runId: string, leaseId: string, phaseId: string, entries: NewTranscriptEntry[]) {

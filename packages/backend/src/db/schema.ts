@@ -698,4 +698,28 @@ export const migrations = [
   ALTER TABLE factory_phases ADD COLUMN backfilled INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE factory_transcript_entries ADD COLUMN backfilled INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- A phase resumed once in its session after its container stopped without answering, as when
+  -- the host slept, and why it stopped then. The transcript gets a marker entry where it resumed,
+  -- a kind of its own, so its table is built again with the wider check and every row copied.
+  ALTER TABLE factory_phases ADD COLUMN resumed_after TEXT;
+  CREATE TABLE factory_transcript_entries_resumable (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    phase_id TEXT NOT NULL REFERENCES factory_phases (id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('text', 'tool', 'tool-result', 'resumed')),
+    tool_name TEXT,
+    step_id TEXT,
+    text TEXT NOT NULL,
+    truncated INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    backfilled INTEGER NOT NULL DEFAULT 0
+  );
+  INSERT INTO factory_transcript_entries_resumable
+    (id, phase_id, kind, tool_name, step_id, text, truncated, created_at, backfilled)
+    SELECT id, phase_id, kind, tool_name, step_id, text, truncated, created_at, backfilled
+    FROM factory_transcript_entries;
+  DROP TABLE factory_transcript_entries;
+  ALTER TABLE factory_transcript_entries_resumable RENAME TO factory_transcript_entries;
+  CREATE INDEX factory_transcript_by_phase ON factory_transcript_entries (phase_id, id);
+  `,
 ];
