@@ -86,7 +86,7 @@ export const forkFolders = (
 // A fork's factory folders, beside its own and outside any workspace: the phases' sessions, the
 // Builder's signing key while it runs, the Reviewer's /tmp, and the shadow repository the scans
 // snapshot the workspace in, which no agent's container ever mounts.
-export const factoryFolders = (paths: ClaudeEnginePaths, forkId: string) => ({
+export const factoryFolders = (paths: Pick<ClaudeEnginePaths, 'forksPath'>, forkId: string) => ({
   builderSessions: join(paths.forksPath, forkId, 'factory', 'builder-projects'),
   reviewerSessions: join(paths.forksPath, forkId, 'factory', 'reviewer-projects'),
   credentials: join(paths.forksPath, forkId, 'factory', 'credentials'),
