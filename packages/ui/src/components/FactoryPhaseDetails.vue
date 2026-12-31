@@ -46,6 +46,9 @@ const lines = (finding: Finding) =>
         <template v-if="phase.endedAt"> to {{ formatDateTime(phase.endedAt) }}</template>
       </span>
       <span v-if="phase.backfilled" class="backfilled">Rebuilt from the session file</span>
+      <span v-if="phase.resumedAfter" class="backfilled resumed"
+        >Resumed once after: {{ phase.resumedAfter }}</span
+      >
     </header>
 
     <ul v-if="phase.inputScan.repos.length > 0" class="repos">

@@ -76,14 +76,16 @@ export function resolvedRounds(phases: FactoryPhase[]) {
 // by its summary with the result that came back for it, matched by the step they share.
 export type TranscriptStep =
   | { kind: 'text'; id: number; text: string }
+  // Where the phase went on in its session after its container stopped.
+  | { kind: 'resumed'; id: number; text: string }
   | { kind: 'step'; id: number; summary: string; result: TranscriptEntry | null };
 
 export function transcriptSteps(entries: TranscriptEntry[]): TranscriptStep[] {
   const steps: TranscriptStep[] = [];
   const byStep = new Map<string, Extract<TranscriptStep, { kind: 'step' }>>();
   for (const entry of entries) {
-    if (entry.kind === 'text') {
-      steps.push({ kind: 'text', id: entry.id, text: entry.text });
+    if (entry.kind === 'text' || entry.kind === 'resumed') {
+      steps.push({ kind: entry.kind, id: entry.id, text: entry.text });
       continue;
     }
     const waiting = entry.stepId === null ? undefined : byStep.get(entry.stepId);

@@ -112,7 +112,9 @@ const resultParts = (text: string) => {
       <p v-else-if="steps.length === 0" class="muted">No step yet.</p>
       <ol v-else class="steps">
         <li v-for="step in steps" :key="step.id" :class="step.kind">
-          <template v-if="step.kind === 'text'">{{ step.text }}</template>
+          <template v-if="step.kind === 'text' || step.kind === 'resumed'">{{
+            step.text
+          }}</template>
           <template v-else>
             <button
               type="button"
@@ -197,6 +199,14 @@ const resultParts = (text: string) => {
   padding-left: 0.5rem;
   white-space: pre-wrap;
   font-style: italic;
+}
+
+/* Where the phase went on after its container stopped: a line across the steps. */
+.steps li.resumed {
+  margin: 0.4rem 0;
+  padding: 0.2rem 0.5rem;
+  border-top: 1px dashed var(--border);
+  color: var(--text);
 }
 
 .result {
