@@ -59,7 +59,7 @@ function chooseWorkingOnly(shown: boolean) {
   workingOnly.value = shown;
   storeWorkingOnly(props.explorationId, shown);
 }
-const workingForks = computed(() => workingForkIds(state.value.forkRuns));
+const workingForks = computed(() => workingForkIds(state.value));
 
 // The board's column names stick just under the map's own header, which grows when its title
 // wraps. The map's own: beside a fork, the fork's header is on the page too.

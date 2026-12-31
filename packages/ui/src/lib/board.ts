@@ -1,4 +1,5 @@
-import type { BoardColumn, Fork, ForkRun } from '@shared/types';
+import type { BoardColumn, Fork, ForkRun, SessionStatus } from '@shared/types';
+import { followsSession } from './read-state';
 
 export const mapViews = ['board', 'graph'] as const;
 export type MapView = (typeof mapViews)[number];
@@ -55,11 +56,24 @@ export function storeWorkingOnly(explorationId: string, shown: boolean) {
   } catch {}
 }
 
-// The forks with a turn running now, whether the runner or an attached terminal session holds it.
-// A fork waiting for the usage limit or for memory is paused, not working.
-export function workingForkIds(forkRuns: Map<string, ForkRun>) {
+// The forks with a turn running now, whether the runner or an attached terminal session holds it. A fork
+// that follows the session's state works while the session does, but only with a terminal
+// attached: without one, the session's state mirrors the runner across the whole chat. A fork
+// waiting for the usage limit or for memory is paused, not working.
+export function workingForkIds(input: {
+  forks: Map<string, Fork>;
+  forkRuns: Map<string, ForkRun>;
+  terminalAttached: boolean;
+  sessionStatus: SessionStatus;
+}) {
+  const sessionWorking = input.terminalAttached && input.sessionStatus === 'working';
   return new Set(
-    [...forkRuns.values()].filter((run) => run.status === 'working').map((run) => run.forkId),
+    [...input.forks.values()]
+      .filter((fork) => {
+        const run = input.forkRuns.get(fork.id);
+        return run?.status === 'working' || (sessionWorking && followsSession(fork, run));
+      })
+      .map((fork) => fork.id),
   );
 }
 

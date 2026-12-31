@@ -25,11 +25,15 @@ export function awaitsAnswer(
   return last?.role === 'user' && last.id !== run?.handledUpTo;
 }
 
-// The run a fork's status shows, with an unanswered message as waiting. A fork the terminal
-// session holds shows the session's state instead, and so does the main fork until a runner has run
-// it, since the terminal answers the main fork: for those this is undefined.
+// A fork the terminal session holds follows the session's state rather than its run, and so does
+// the main fork until a runner has run it, since the terminal answers the main fork.
+export const followsSession = (fork: Fork, run: ForkRun | undefined) =>
+  Boolean(run?.heldByTerminal) || (!run && fork.parentForkId === null);
+
+// The run a fork's status shows, with an unanswered message as waiting. Undefined for a fork that
+// follows the session's state instead.
 export function shownRun(fork: Fork, messages: Map<string, MessageHead>, run: ForkRun | undefined) {
-  if (run?.heldByTerminal || (!run && fork.parentForkId === null)) return undefined;
+  if (followsSession(fork, run)) return undefined;
   return { status: run?.status ?? 'idle', awaitingAnswer: awaitsAnswer(fork, messages, run) };
 }
 
