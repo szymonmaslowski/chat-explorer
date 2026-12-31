@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkspaceScan } from '@chat-explorer/shared/factory.js';
-import { factoryLeaseMs } from '../src/store/factory.js';
+import type { FactoryRun, WorkspaceScan } from '@chat-explorer/shared/factory.js';
+import { endMessage, factoryLeaseMs } from '../src/store/factory.js';
 import { factoryMessagePrefix } from '../src/store/store.js';
 import { createTestApp, seedConversation, testMachineToken } from './helpers.js';
 
@@ -179,7 +179,62 @@ describe('the end of a factory run', () => {
   });
 });
 
+describe('the end message', () => {
+  // A run ended Done, or Stopped by the fork, with no other run of the fork active, and what its
+  // message says after the workspace's state.
+  const ends: [string, (context: ReturnType<typeof setup>) => FactoryRun, string][] = [
+    ['done', (context) => doneRun(context), 'To land a repository as a pull request'],
+    [
+      'stopped',
+      ({ factory, mainForkId }) => {
+        factory.start(mainForkId, 'Add a button');
+        return factory.requestStop(mainForkId, 'Wrong task');
+      },
+      'Nothing it built has passed the review.',
+    ],
+  ];
+
+  it.each(ends)(
+    'tells the fork its workspace is writable again once the %s run leaves none active',
+    (_, end, rest) => {
+      const run = end(setup());
+
+      expect(endMessage(run, false)).toContain(`The workspace is writable again. ${rest}`);
+    },
+  );
+
+  it.each(ends)(
+    'leaves out that the workspace is writable while another run of the fork is active (%s)',
+    (_, end, rest) => {
+      const run = end(setup());
+
+      const message = endMessage(run, true);
+
+      expect(message).toContain(rest);
+      expect(message).not.toContain('writable');
+    },
+  );
+});
+
 describe('stopping a factory run', () => {
+  it("stops the fork's active run from the page, and refuses one that has ended", async () => {
+    const { factory, mainForkId, request } = setup();
+    const ended = factory.start(mainForkId, 'Add a button');
+    factory.requestStop(mainForkId, 'Wrong task');
+    const active = factory.start(mainForkId, 'Add a button again');
+
+    const stopped = await request(`/api/factory-runs/${active.id}/stop`, { method: 'POST' });
+    const refused = await request(`/api/factory-runs/${ended.id}/stop`, { method: 'POST' });
+
+    expect(await stopped.json()).toMatchObject({ id: active.id, state: 'stopped' });
+    expect(factory.latestRun(mainForkId)).toMatchObject({
+      id: active.id,
+      stopReason: 'cancelled',
+      progress: { stopDetail: 'Stopped from the page.' },
+    });
+    expect(refused.status).toBe(400);
+  });
+
   it('ends a run no runner holds at once', () => {
     const { factory, mainForkId } = setup();
     factory.start(mainForkId, 'Add a button');

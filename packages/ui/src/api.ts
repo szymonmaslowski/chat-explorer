@@ -4,6 +4,7 @@ import type {
   RequestDecision,
   RequestDraft,
 } from '@shared/requests';
+import type { FactoryRunDetail, FactoryRunSummary, TranscriptPage } from '@shared/factory';
 import type { ClaudeModel } from '@shared/models';
 import type { ForkNetwork } from '@shared/network';
 import type {
@@ -149,6 +150,12 @@ export const api = {
     }),
   stopFork: (forkId: string) =>
     call<{ stopping: boolean }>(`/api/forks/${forkId}/stop`, { json: {} }),
+  factoryRuns: (forkId: string) => call<FactoryRunSummary[]>(`/api/forks/${forkId}/factory-runs`),
+  factoryRun: (runId: string) => call<FactoryRunDetail>(`/api/factory-runs/${runId}`),
+  factoryTranscript: (phaseId: string, after: number) =>
+    call<TranscriptPage>(`/api/factory-phases/${phaseId}/transcript?after=${after}&limit=500`),
+  stopFactoryRun: (runId: string) =>
+    call<FactoryRunSummary>(`/api/factory-runs/${runId}/stop`, { method: 'POST' }),
   setDefaultPage: (explorationId: string, defaultPage: ChatDefaultPage) =>
     call<Exploration>(`/api/explorations/${explorationId}`, {
       method: 'PATCH',

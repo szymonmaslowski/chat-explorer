@@ -20,7 +20,8 @@ import { notOffline, offline } from '../lib/online';
 
 // With a fork, the title is the fork's, under the path to it: the chat, then the forks above it.
 // Beside the main column, as `side`, the status and theme stay with the main column's header.
-// On a fork's page, `view` is the part shown, which the Brief toggle changes.
+// On a fork's page, `view` is the part shown, which the Brief toggle changes, and from the factory
+// runs, takes back to the Thread.
 const props = defineProps<{
   state: ExplorationState;
   page: Exclude<LayoutPage, 'chats'>;
@@ -45,13 +46,16 @@ const links = computed(() => {
 
 const router = useRouter();
 const route = useRoute();
-// One button flips the page between its two parts; it names the part it shows next.
+// One button flips the page between the Brief and the Thread; it names the part it shows next.
+// From the factory runs it goes back to the Thread.
 const otherView = computed<ForkPageView>(() => (props.view === 'thread' ? 'brief' : 'thread'));
 const toggleLabel = computed(() =>
   otherView.value === 'thread' ? 'Show the Thread' : 'Show the Brief',
 );
-const toggleView = () =>
-  router.replace({ path: route.path, query: { ...route.query, view: otherView.value } });
+const toggleView = () => {
+  const { run: _run, ...query } = route.query;
+  return router.replace({ path: route.path, query: { ...query, view: otherView.value } });
+};
 const onSettings = computed(() => props.page === 'settings');
 const pageUrl = computed(() => {
   const chat = `/e/${props.state.explorationId}`;
@@ -183,7 +187,7 @@ const forksBetween = computed(() =>
           </div>
         </div>
         <div v-if="fork" class="title-actions">
-          <slot v-if="view !== 'brief'" name="pinned-actions" />
+          <slot v-if="view !== 'brief' && view !== 'factory'" name="pinned-actions" />
           <button
             v-if="view"
             type="button"
