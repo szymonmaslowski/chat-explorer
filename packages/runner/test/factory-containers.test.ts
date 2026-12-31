@@ -88,16 +88,6 @@ describe("a factory phase's container", () => {
     },
   );
 
-  it.each(['builder', 'reviewer'] as const)(
-    "keeps the %s's container once it stops, under its own name, so the runtime can say why",
-    (role) => {
-      const args = phaseDockerArguments(phase(role), options);
-
-      expect(args).not.toContain('--rm');
-      expect(args).toEqual(expect.arrayContaining(['--name', 'chat-explorer-phase-fork000001']));
-    },
-  );
-
   it('lets the Reviewer read and run commands, but not edit files', () => {
     const tools = (role: PhaseRunSpec['role']) => {
       const args = phaseDockerArguments(phase(role), options);

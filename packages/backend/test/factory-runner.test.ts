@@ -8,7 +8,6 @@ import type {
 } from '@chat-explorer/runner/engine.js';
 import { Runner } from '@chat-explorer/runner/runner.js';
 import { defaultCodingLimits } from '@chat-explorer/runner/runner-config.js';
-import type { ContainerExit } from '@chat-explorer/shared/factory.js';
 import { factoryMessagePrefix } from '../src/store/store.js';
 import { createTestApp, seedConversation, testMachineToken } from './helpers.js';
 
@@ -21,8 +20,13 @@ interface FakePhase {
 
 const sha = (index: number) => index.toString(16).padStart(40, '0');
 
-// A scripted reply, a phase that hangs, or one whose container stops without answering.
-type Reply = string | 'hang' | { reply: string; then: () => void } | { exit: ContainerExit };
+// A scripted reply, a phase that hangs, or one whose container stops without answering, with the
+// exit code and standard error its process gives.
+type Reply =
+  | string
+  | 'hang'
+  | { reply: string; then: () => void }
+  | { exit: { code: number | null; error?: string } };
 
 // Phases that answer each message with the next scripted reply, or with none when the script says
 // to hang, as a phase still working does. The workspace's one repository moves to a new head with
@@ -32,8 +36,6 @@ function fakeFactoryEngine(replies: Reply[]) {
   const scans: ScanRequest[] = [];
   // `scanError`: set, the next scans fail with it, as a scan container that fails.
   const workspace: { head: number; scanError: string | null } = { head: 1, scanError: null };
-  // The phase containers removed and started, in order.
-  const containerCalls: string[] = [];
   const engine: Engine = {
     complete: async () => 'topic',
     start: () => {
@@ -64,13 +66,9 @@ function fakeFactoryEngine(replies: Reply[]) {
         outside: { changes: [], moreChanges: 0, diff: '' },
       };
     },
-    async removePhaseContainer(forkId) {
-      containerCalls.push(`remove ${forkId}`);
-    },
     startPhase(spec) {
-      containerCalls.push(`start ${spec.forkId}`);
       const listeners: ((event: EngineEvent) => void)[] = [];
-      const exitListeners: ((result: { code: number | null; exit?: ContainerExit }) => void)[] = [];
+      const exitListeners: ((result: { code: number | null; error?: string }) => void)[] = [];
       const phase: FakePhase = { spec, sent: [], stopped: false, killed: false };
       phases.push(phase);
       const exit = () =>
@@ -93,9 +91,7 @@ function fakeFactoryEngine(replies: Reply[]) {
           if (next === undefined || next === 'hang') return;
           if (typeof next !== 'string' && 'exit' in next) {
             const { exit } = next;
-            setTimeout(() =>
-              exitListeners.forEach((listener) => listener({ code: exit.code, exit })),
-            );
+            setTimeout(() => exitListeners.forEach((listener) => listener(exit)));
             return;
           }
           const reply = typeof next === 'string' ? next : next.reply;
@@ -123,7 +119,7 @@ function fakeFactoryEngine(replies: Reply[]) {
       };
     },
   };
-  return { engine, phases, scans, workspace, containerCalls };
+  return { engine, phases, scans, workspace };
 }
 
 const until = async (condition: () => boolean, timeoutMs = 3_000) => {
@@ -338,43 +334,25 @@ describe('a factory run driven by the runner', () => {
   });
 
   it('records why a phase failed whose container stopped without answering, in words and as facts', async () => {
-    const exit: ContainerExit = {
-      code: 137,
-      signal: 'SIGKILL',
-      outOfMemory: true,
-      memoryLimit: '2g',
-      stderrTail: '',
-    };
-    const { makeRunner, factory, mainForkId, run } = setup([{ exit }]);
+    const { makeRunner, factory, mainForkId, run } = setup([
+      { exit: { code: 1, error: 'npm warn old lockfile\nError: cannot find module' } },
+    ]);
     factory.start(mainForkId, 'Add a save button');
 
     makeRunner().start();
     await until(() => run().state === 'stopped');
 
     const failure =
-      "The Builder's container stopped before it answered: out of memory (2 GB limit).";
+      "The Builder's container stopped before it answered: exited with code 1: npm warn old lockfile\nError: cannot find module.";
     expect(factory.runDetail(run().id).phases).toMatchObject([
-      { outcome: 'failed', failure, exit, hostSlept: false },
+      {
+        outcome: 'failed',
+        failure,
+        exit: { code: 1, stderrTail: 'npm warn old lockfile\nError: cannot find module' },
+        hostSlept: false,
+      },
     ]);
     expect(run().progress.stopDetail).toBe(failure);
-  });
-
-  it('removes a phase container left behind before it starts each phase', async () => {
-    const { makeRunner, factory, mainForkId, run, containerCalls } = setup([
-      builderReply(),
-      JSON.stringify({ verdict: 'approved', summary: 'Ready', previous: [], findings: [] }),
-    ]);
-    factory.start(mainForkId, 'Add a save button');
-
-    makeRunner().start();
-    await until(() => run().state === 'done');
-
-    expect(containerCalls).toEqual([
-      `remove ${mainForkId}`,
-      `start ${mainForkId}`,
-      `remove ${mainForkId}`,
-      `start ${mainForkId}`,
-    ]);
   });
 
   it('keeps the reply of a Builder phase that answered when the scan after it fails', async () => {
