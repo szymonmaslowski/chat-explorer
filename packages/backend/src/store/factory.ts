@@ -112,15 +112,17 @@ const findingsText = (findings: OpenFinding[]) =>
     .join('\n');
 
 // What the fork reads when its run ends: a message under the factory's header, which wakes it.
-export function endMessage(run: FactoryRun) {
+// `anotherRunActive`: another run of the fork holds the workspace, so it stays read-only.
+export function endMessage(run: FactoryRun, anotherRunActive = false) {
   const rounds = `${run.round} review round${run.round === 1 ? '' : 's'}`;
+  const writable = anotherRunActive ? '' : 'The workspace is writable again. ';
   if (run.state === 'done') {
     return [
       `The factory run is Done after ${rounds}: the Reviewer approved with nothing open.`,
       `**Summary:** ${run.progress.reviewSummary ?? ''}`,
       `**Builder's report:** ${run.progress.builderReport?.summary ?? ''}\nChecks: ${run.progress.builderReport?.checks ?? ''}`,
       `**Reviewed state:**\n${scanText(run.progress.doneScan)}`,
-      'The workspace is writable again. To land a repository as a pull request, push it and open the pull request, then call post_review_gate with its number and the repository path. The gate passes only for the head reviewed here, so commit nothing more before it.',
+      `${writable}To land a repository as a pull request, push it and open the pull request, then call post_review_gate with its number and the repository path. The gate passes only for the head reviewed here, so commit nothing more before it.`,
     ].join('\n\n');
   }
   const reason = run.stopReason ? stopReasonText[run.stopReason] : 'it stopped';
@@ -129,7 +131,7 @@ export function endMessage(run: FactoryRun) {
     run.progress.findings.length > 0
       ? `\n\n**Findings still open:**\n${findingsText(run.progress.findings)}`
       : '';
-  return `The factory run Stopped after ${rounds}, because ${reason}.${detail}${open}\n\nThe workspace is writable again. Nothing it built has passed the review.`;
+  return `The factory run Stopped after ${rounds}, because ${reason}.${detail}${open}\n\n${writable}Nothing it built has passed the review.`;
 }
 
 // Factory runs: started by a fork's tool, driven by the runner, ended with a message to the fork.
@@ -228,6 +230,15 @@ export class FactoryStore {
     );
     this.wake();
     return run;
+  }
+
+  // The page's Stop on one run: only while it is the fork's active run.
+  stopRun(runId: string, reason: string) {
+    const run = this.requireRun(runId);
+    if (this.activeRun(run.forkId)?.id !== runId) {
+      throw new StoreError('invalid', 'This factory run has already ended.');
+    }
+    return factoryRunSummary(this.requestStop(run.forkId, reason));
   }
 
   // A run waits until nothing that can write holds its fork: the turn that started it has ended,
@@ -438,7 +449,10 @@ export class FactoryStore {
     }
     this.publishRun(updated);
     if (ended) {
-      this.chats.addFactoryMessage(updated.forkId, endMessage(updated));
+      this.chats.addFactoryMessage(
+        updated.forkId,
+        endMessage(updated, this.activeRun(updated.forkId) !== null),
+      );
       // The fork's container, read-only during the run, gives way to a writable one.
       this.forks.restart(updated.forkId);
     }
