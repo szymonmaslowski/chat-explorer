@@ -8,6 +8,7 @@ import {
 import {
   factorySections,
   formatDuration,
+  mergePhases,
   pullRequestUrl,
   resolvedRounds,
   runFailed,
@@ -110,6 +111,32 @@ describe("a factory run's sections", () => {
     expect(sections).toMatchObject([
       { title: 'Building', startedAt: 10, endedAt: null, phases: [{ id: 'p1' }, { id: 'p2' }] },
     ]);
+  });
+});
+
+describe("merging a run's read with the phases that came live", () => {
+  const running = phase('p1', 'builder', 'building', 0, 10, null);
+  const done = phase('p1', 'builder', 'building', 0, 10, 20);
+  const resumed = { ...running, resumedAfter: 'The container stopped.' };
+  const truncated = { ...running, transcriptTruncated: true };
+
+  it.each([
+    ['a live copy that predates its end', [done], [running], [done]],
+    ['a read that predates its end', [running], [done], [done]],
+    [
+      'copies that each saw one of its marks',
+      [resumed],
+      [truncated],
+      [{ ...resumed, transcriptTruncated: true }],
+    ],
+  ])('keeps all a phase has done, from %s', (_, read, live, merged) => {
+    expect(mergePhases(read, live)).toEqual(merged);
+  });
+
+  it('adds a phase only a live event brought, in the order the phases started', () => {
+    const reviewing = phase('p2', 'reviewer', 'reviewing', 1, 30, null);
+
+    expect(mergePhases([done], [reviewing])).toEqual([done, reviewing]);
   });
 });
 

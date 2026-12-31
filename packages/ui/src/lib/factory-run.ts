@@ -58,6 +58,28 @@ export function factorySections(detail: FactoryRunDetail): FactorySection[] {
   return sections;
 }
 
+// A phase only moves on, by marks it never loses: it ends, it may resume once, its transcript may
+// reach its cap, each apart from the others. So two copies of it, from a read and a live event that
+// came in either order, join into the one that has the marks of both.
+export function joinPhaseCopies(first: FactoryPhase, second: FactoryPhase): FactoryPhase {
+  return {
+    ...(first.endedAt === null ? second : first),
+    resumedAfter: first.resumedAfter ?? second.resumedAfter,
+    transcriptTruncated: first.transcriptTruncated || second.transcriptTruncated,
+  };
+}
+
+// A read's phases with those that came live, by id, in the order they started. A read the daemon
+// answered before a phase began, or before it moved on, can't then take back what came live after.
+export function mergePhases(read: FactoryPhase[], live: Iterable<FactoryPhase>) {
+  const byId = new Map(read.map((phase) => [phase.id, phase]));
+  for (const phase of live) {
+    const known = byId.get(phase.id);
+    byId.set(phase.id, known ? joinPhaseCopies(known, phase) : phase);
+  }
+  return [...byId.values()].sort((first, second) => first.startedAt - second.startedAt);
+}
+
 // By finding, the round of the review that marked it resolved.
 export function resolvedRounds(phases: FactoryPhase[]) {
   const rounds = new Map<string, number>();
