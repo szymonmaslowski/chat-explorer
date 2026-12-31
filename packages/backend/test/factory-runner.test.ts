@@ -30,7 +30,8 @@ type Reply = string | 'hang' | { reply: string; then: () => void } | { exit: Con
 function fakeFactoryEngine(replies: Reply[]) {
   const phases: FakePhase[] = [];
   const scans: ScanRequest[] = [];
-  const workspace = { head: 1 };
+  // `scanError`: set, the next scans fail with it, as a scan container that fails.
+  const workspace: { head: number; scanError: string | null } = { head: 1, scanError: null };
   // The phase containers removed and started, in order.
   const containerCalls: string[] = [];
   const engine: Engine = {
@@ -40,6 +41,7 @@ function fakeFactoryEngine(replies: Reply[]) {
     },
     async scanWorkspace(request) {
       scans.push(request);
+      if (workspace.scanError) throw new Error(workspace.scanError);
       const head = sha(workspace.head);
       return {
         snapshot: sha(100),
@@ -373,6 +375,32 @@ describe('a factory run driven by the runner', () => {
       `remove ${mainForkId}`,
       `start ${mainForkId}`,
     ]);
+  });
+
+  it('keeps the reply of a Builder phase that answered when the scan after it fails', async () => {
+    let failScans = () => {};
+    const { makeRunner, factory, mainForkId, run, workspace } = setup([
+      { reply: builderReply(), then: () => failScans() },
+    ]);
+    failScans = () => (workspace.scanError = 'The workspace scan failed: disk full');
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    expect(factory.runDetail(run().id).phases).toMatchObject([
+      {
+        role: 'builder',
+        outcome: 'answered',
+        failure: null,
+        report: { summary: 'Built the button' },
+        afterScan: null,
+      },
+    ]);
+    expect(run()).toMatchObject({
+      stopReason: 'failed',
+      progress: { stopDetail: 'The workspace scan failed: disk full' },
+    });
   });
 
   it('records a phase the fork stopped as cancelled, with its reason', async () => {

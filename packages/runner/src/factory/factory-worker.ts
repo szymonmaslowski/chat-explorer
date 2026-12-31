@@ -278,7 +278,15 @@ export class FactoryWorker {
         {},
         (text) => parseBuilderReport(text),
       );
-      const scan = await this.scanSince(before);
+      // The phase answered whatever the scan after it gives: a scan that fails stops the run, with
+      // its error as the run's stop detail, and the phase keeps its reply.
+      let scan: ScanResult;
+      try {
+        scan = await this.scanSince(before);
+      } catch (error) {
+        await this.endPhase(phaseId, reply, null, watch.slept);
+        throw error;
+      }
       this.lastScan = scan;
       await this.endPhase(phaseId, reply, phaseScanOf(scan), watch.slept);
       await this.report({ type: 'built', report: reply, scan: toWorkspaceScan(scan) });
