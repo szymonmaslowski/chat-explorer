@@ -56,22 +56,28 @@ export function storeWorkingOnly(explorationId: string, shown: boolean) {
   } catch {}
 }
 
-// The forks with a turn running now, whether the runner or an attached terminal session holds it. A fork
-// that follows the session's state works while the session does, but only with a terminal
-// attached: without one, the session's state mirrors the runner across the whole chat. A fork
-// waiting for the usage limit or for memory is paused, not working.
+// The forks at work now: those with a turn running, whether the runner or an attached terminal
+// session holds it, and those whose factory run goes on after their own turn ended. A fork that
+// follows the session's state works while the session does, but only with a terminal attached:
+// without one, the session's state mirrors the runner across the whole chat. A fork waiting for the
+// usage limit or for memory is paused, not working.
 export function workingForkIds(input: {
   forks: Map<string, Fork>;
   forkRuns: Map<string, ForkRun>;
   terminalAttached: boolean;
   sessionStatus: SessionStatus;
+  factoryForkIds: Set<string>;
 }) {
   const sessionWorking = input.terminalAttached && input.sessionStatus === 'working';
   return new Set(
     [...input.forks.values()]
       .filter((fork) => {
         const run = input.forkRuns.get(fork.id);
-        return run?.status === 'working' || (sessionWorking && followsSession(fork, run));
+        return (
+          run?.status === 'working' ||
+          (sessionWorking && followsSession(fork, run)) ||
+          input.factoryForkIds.has(fork.id)
+        );
       })
       .map((fork) => fork.id),
   );

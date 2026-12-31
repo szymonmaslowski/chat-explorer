@@ -14,6 +14,7 @@ const outboxFile = join(uiSource, 'stores', 'outbox.ts');
 
 // Reads change nothing, so they need no outbox.
 const reads = [
+  'activeFactoryRuns',
   'attemptActivities',
   'changes',
   'codingCapacity',

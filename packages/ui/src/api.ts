@@ -151,6 +151,8 @@ export const api = {
   stopFork: (forkId: string) =>
     call<{ stopping: boolean }>(`/api/forks/${forkId}/stop`, { json: {} }),
   factoryRuns: (forkId: string) => call<FactoryRunSummary[]>(`/api/forks/${forkId}/factory-runs`),
+  activeFactoryRuns: (explorationId: string) =>
+    call<FactoryRunSummary[]>(`/api/explorations/${explorationId}/factory-runs/active`),
   factoryRun: (runId: string) => call<FactoryRunDetail>(`/api/factory-runs/${runId}`),
   factoryTranscript: (phaseId: string, after: number) =>
     call<TranscriptPage>(`/api/factory-phases/${phaseId}/transcript?after=${after}&limit=500`),

@@ -10,6 +10,7 @@ import {
   detachFakeSession,
   test,
 } from './helpers';
+import { factoryFork } from './factory-helpers';
 
 test.use({ graphByDefault: false });
 
@@ -158,6 +159,26 @@ test('the working filter counts the main fork while an attached terminal session
   await expect(cards(page)).toHaveCount(1);
 
   await detachFakeSession(request);
+  await expect(filter(page)).toHaveText('Working (0)');
+  await expect(cards(page)).toHaveCount(0);
+});
+
+test('the working filter counts a fork while its factory run goes on after its turn', async ({
+  page,
+  request,
+}) => {
+  const { explorationId, startRun } = await factoryFork(request);
+  await page.goto(`/e/${explorationId}/map`);
+  await filter(page).click();
+  await expect(filter(page)).toHaveText('Working (0)');
+
+  const run = await startRun('Add a save button');
+  await expect(filter(page)).toHaveText('Working (1)');
+  await expect(page.locator('.main-row .board-card')).toHaveCount(1);
+  await page.reload();
+  await expect(filter(page)).toHaveText('Working (1)');
+
+  await run.report({ type: 'stop', reason: 'cancelled' });
   await expect(filter(page)).toHaveText('Working (0)');
   await expect(cards(page)).toHaveCount(0);
 });
