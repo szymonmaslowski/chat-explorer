@@ -56,7 +56,14 @@ function fakeFactoryEngine(replies: Reply[]) {
         ],
         removed: [],
         outside: { changes: [], moreChanges: 0, diff: '' },
-        phaseDiff: null,
+        // After a Builder phase, a diff of what it did, as the scan makes it.
+        phaseDiff: request.phaseDiffSince
+          ? {
+              repos: [{ path: 'app', diff: `+head ${workspace.head}` }],
+              outside: '',
+              truncated: false,
+            }
+          : null,
       };
     },
     startPhase(spec) {
@@ -73,6 +80,13 @@ function fakeFactoryEngine(replies: Reply[]) {
           listeners.forEach((listener) =>
             listener({ type: 'session', sessionId: spec.sessionId, model: 'opus' }),
           );
+          // What the phase does, for its transcript.
+          const work: EngineEvent[] = [
+            { type: 'text', text: 'Looking at the task.' },
+            { type: 'tool', name: 'Bash', summary: 'Running pnpm test' },
+            { type: 'tool-result', text: 'Tests 3 passed', failed: false },
+          ];
+          work.forEach((event) => listeners.forEach((listener) => listener(event)));
           const next = replies.shift();
           if (next === undefined || next === 'hang') return;
           const reply = typeof next === 'string' ? next : next.reply;
@@ -229,6 +243,101 @@ describe('a factory run driven by the runner', () => {
       null,
       [{ path: 'app', head: sha(2) }],
       [{ path: 'app', head: sha(3) }],
+    ]);
+  });
+
+  it('records each phase with its message, input, output and transcript across a run to Done', async () => {
+    const { makeRunner, factory, mainForkId, run } = setup([
+      builderReply(),
+      JSON.stringify({
+        verdict: 'changes_requested',
+        summary: 'One nit',
+        previous: [],
+        findings: [finding],
+      }),
+      builderReply([{ findingId: 'f1', status: 'fixed', note: 'Renamed' }]),
+      JSON.stringify({
+        verdict: 'approved',
+        summary: 'Ready',
+        previous: [{ findingId: 'f1', status: 'resolved', note: '' }],
+        findings: [],
+      }),
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'done');
+
+    const { phases } = factory.runDetail(run().id);
+    expect(
+      phases.map((phase) => [phase.role, phase.state, phase.round, phase.outcome, phase.model]),
+    ).toEqual([
+      ['builder', 'building', 0, 'answered', 'opus'],
+      ['reviewer', 'reviewing', 1, 'answered', 'opus'],
+      ['builder', 'fixing', 1, 'answered', 'opus'],
+      ['reviewer', 'reviewing', 2, 'answered', 'opus'],
+    ]);
+    expect(phases[0]).toMatchObject({
+      message: expect.stringContaining('Add a save button'),
+      report: { summary: 'Built the button' },
+      afterScan: { repos: [{ path: 'app', head: sha(2) }] },
+      diff: { repos: [{ path: 'app', diff: '+head 2' }], truncated: false },
+      endedAt: expect.any(Number),
+    });
+    expect(phases[1]).toMatchObject({
+      inputScan: { repos: [{ path: 'app', head: sha(2), changes: [{ path: 'app/a.ts' }] }] },
+      report: { verdict: 'changes_requested', findings: [{ id: 'f1' }] },
+    });
+    expect(
+      factory.transcript(phases[2]!.id, 0, 10).entries.map((entry) => [entry.kind, entry.text]),
+    ).toEqual([
+      ['text', 'Looking at the task.'],
+      ['tool', 'Running pnpm test'],
+      ['tool-result', 'Tests 3 passed'],
+    ]);
+  });
+
+  it('records a phase whose reply was not the JSON twice as failed, with why', async () => {
+    const { makeRunner, factory, mainForkId, run } = setup(['Done!', 'Still prose']);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    expect(factory.runDetail(run().id).phases).toMatchObject([
+      {
+        role: 'builder',
+        outcome: 'failed',
+        failure: expect.stringMatching(/JSON asked for, twice/),
+      },
+    ]);
+  });
+
+  it("reports a phase's transcript while the phase still works", async () => {
+    const { makeRunner, factory, mainForkId, run } = setup(['hang']);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    const transcript = () => {
+      const phase = factory.runDetail(run().id).phases[0];
+      return phase ? factory.transcript(phase.id, 0, 10).entries : [];
+    };
+    await until(() => transcript().length === 3);
+
+    expect(factory.runDetail(run().id).phases[0]).toMatchObject({ outcome: null, endedAt: null });
+  });
+
+  it('records a phase the fork stopped as cancelled, with its reason', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup(['hang']);
+    factory.start(mainForkId, 'Add a save button');
+    makeRunner().start();
+    await until(() => phases.length === 1);
+
+    factory.requestStop(mainForkId, 'Wrong task');
+    await until(() => run().state === 'stopped');
+
+    expect(factory.runDetail(run().id).phases).toMatchObject([
+      { role: 'builder', outcome: 'cancelled', failure: 'Wrong task' },
     ]);
   });
 

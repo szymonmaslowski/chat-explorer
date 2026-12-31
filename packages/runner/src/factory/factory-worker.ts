@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import {
   awaitsDoneScan,
+  cappedEntry,
   isActiveFactoryState,
+  phaseDiffMaxLength,
   phaseOf,
+  type BuilderReport,
   type FactoryLease,
   type FactoryPhaseRole,
   type FactoryRun,
+  type NewTranscriptEntry,
+  type PhaseScan,
+  type ReviewerReport,
   type WorkspaceScan,
 } from '@chat-explorer/shared/factory.js';
 import type { ClaudeModel } from '@chat-explorer/shared/models.js';
@@ -30,9 +36,18 @@ export interface FactoryTimings {
   heartbeatMs: number;
   // A phase that reports nothing for this long is stuck, and the run stops failed.
   stuckMs: number;
+  // How long a phase's transcript entries wait to go to the daemon together.
+  transcriptFlushMs: number;
 }
 
-export const defaultFactoryTimings: FactoryTimings = { heartbeatMs: 20_000, stuckMs: 15 * 60_000 };
+export const defaultFactoryTimings: FactoryTimings = {
+  heartbeatMs: 20_000,
+  stuckMs: 15 * 60_000,
+  transcriptFlushMs: 1_000,
+};
+
+// A batch goes at once when it has this many entries.
+const transcriptBatchSize = 50;
 
 export interface FactoryWorkerOptions {
   client: RunnerClient;
@@ -67,6 +82,86 @@ const toWorkspaceScan = (result: ScanResult): WorkspaceScan => ({
   removed: result.removed,
   takenAt: Date.now(),
 });
+
+// A phase's input as its record keeps it: a scan with its index, from the Reviewer's message.
+const phaseScanOf = (result: ScanResult): PhaseScan => ({
+  repos: result.repos.map(
+    ({ path, branch, head, base, diffFrom, roundFrom, clean, changes, moreChanges }) => ({
+      path,
+      branch,
+      head,
+      base,
+      diffFrom,
+      roundFrom,
+      clean,
+      changes,
+      moreChanges,
+    }),
+  ),
+  outside: { changes: result.outside.changes, moreChanges: result.outside.moreChanges },
+  takenAt: Date.now(),
+});
+
+// A Builder's input: the run's last scan, which keeps no index.
+const phaseScanOfStored = (scan: WorkspaceScan): PhaseScan => ({
+  repos: scan.repos.map(({ path, branch, head, base, clean }) => ({
+    path,
+    branch: branch ?? null,
+    head,
+    base,
+    diffFrom: null,
+    roundFrom: null,
+    clean,
+    changes: [],
+    moreChanges: 0,
+  })),
+  outside: { changes: [], moreChanges: 0 },
+  takenAt: scan.takenAt,
+});
+
+// What a phase did, as transcript entries, sent to the daemon in batches, in order.
+class TranscriptReporter {
+  private pending: NewTranscriptEntry[] = [];
+  private sending: Promise<void> = Promise.resolve();
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(
+    private readonly send: (entries: NewTranscriptEntry[]) => Promise<unknown>,
+    private readonly flushMs: number,
+    private readonly onError: (error: unknown) => void,
+  ) {}
+
+  add(entry: Omit<NewTranscriptEntry, 'truncated'>) {
+    this.pending.push(cappedEntry(entry));
+    if (this.pending.length >= transcriptBatchSize) void this.flush();
+    else this.timer ??= setTimeout(() => void this.flush(), this.flushMs);
+  }
+
+  // Sends what waits, and resolves once every batch so far has gone.
+  flush() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const batch = this.pending.splice(0);
+    if (batch.length > 0) {
+      this.sending = this.sending
+        .then(() => this.send(batch))
+        .then(
+          () => {},
+          (error: unknown) => this.onError(error),
+        );
+    }
+    return this.sending;
+  }
+}
+
+const transcriptEntryOf = (event: EngineEvent): Omit<NewTranscriptEntry, 'truncated'> | null => {
+  if (event.type === 'text') return { kind: 'text', toolName: null, text: event.text };
+  if (event.type === 'tool') return { kind: 'tool', toolName: event.name, text: event.summary };
+  if (event.type === 'tool-result') {
+    return { kind: 'tool-result', toolName: null, text: event.text };
+  }
+  return null;
+};
 
 // One factory run, driven from the state it is in: a run claimed after a restart picks up the
 // phase that was cut off, resuming its session.
@@ -154,11 +249,20 @@ export class FactoryWorker {
     }
     const workspace = this.options.workspaceOf(run);
     if (phaseOf(run.state) === 'builder') {
-      const reply = await this.runPhase('builder', builderMessage({ run, workspace }), {}, (text) =>
-        parseBuilderReport(text),
+      const before = run.progress.builtScan ?? run.progress.startScan;
+      const { reply, phaseId } = await this.runPhase(
+        'builder',
+        builderMessage({ run, workspace }),
+        phaseScanOfStored(before),
+        {},
+        (text) => parseBuilderReport(text),
       );
-      const scan = await this.scanSince(run.progress.builtScan ?? run.progress.startScan);
+      const scan = await this.scanSince(before, {
+        snapshot: before.snapshot,
+        maxLength: phaseDiffMaxLength,
+      });
       this.lastScan = scan;
+      await this.endPhase(phaseId, reply, phaseScanOf(scan), scan.phaseDiff);
       await this.report({ type: 'built', report: reply, scan: toWorkspaceScan(scan) });
       return;
     }
@@ -171,18 +275,72 @@ export class FactoryWorker {
         ? { [outsideDiffFile.replace(/^\/tmp\//, '')]: scan.outside.diff }
         : {};
     const openIds = run.progress.findings.map((finding) => finding.id);
-    const review = await this.runPhase('reviewer', message, files, (text) =>
-      parseReviewerReport(text, openIds),
+    const { reply: review, phaseId } = await this.runPhase(
+      'reviewer',
+      message,
+      phaseScanOf(scan),
+      files,
+      (text) => parseReviewerReport(text, openIds),
     );
     this.lastScan = null;
+    await this.endPhase(phaseId, review, null, null);
     await this.report({ type: 'reviewed', report: review });
   }
 
-  private scanSince(previous: WorkspaceScan | null) {
-    return this.scan(previous, this.run.progress.startScan?.snapshot ?? null);
+  // A phase that answered ends with its report, and a Builder's with the scan after it.
+  private async endPhase(
+    phaseId: string,
+    report: BuilderReport | ReviewerReport,
+    afterScan: PhaseScan | null,
+    diff: ScanResult['phaseDiff'],
+  ) {
+    await this.options.client
+      .factoryPhaseEnd(this.run.id, this.lease.leaseId, phaseId, {
+        outcome: 'answered',
+        failure: null,
+        report,
+        afterScan,
+        diff,
+      })
+      .catch((error: unknown) => this.onReportError(error));
   }
 
-  private async scan(previous: WorkspaceScan | null, startSnapshot: string | null) {
+  // A phase that didn't answer ends with why. A lease another runner holds now leaves its record
+  // to that runner.
+  private async endUnanswered(phaseId: string, error: unknown) {
+    if (error instanceof StaleLeaseError || error instanceof RunnerReplacedError) return;
+    const interrupt = this.interrupt;
+    const end =
+      interrupt && 'cancelled' in interrupt
+        ? { outcome: 'cancelled' as const, failure: interrupt.cancelled }
+        : interrupt
+          ? { outcome: 'interrupted' as const, failure: 'The runner stopped.' }
+          : {
+              outcome: 'failed' as const,
+              failure: error instanceof Error ? error.message : String(error),
+            };
+    await this.options.client
+      .factoryPhaseEnd(this.run.id, this.lease.leaseId, phaseId, {
+        ...end,
+        report: null,
+        afterScan: null,
+        diff: null,
+      })
+      .catch((reportError: unknown) => this.onReportError(reportError));
+  }
+
+  private scanSince(
+    previous: WorkspaceScan | null,
+    phaseDiffSince: { snapshot: string; maxLength: number } | null = null,
+  ) {
+    return this.scan(previous, this.run.progress.startScan?.snapshot ?? null, phaseDiffSince);
+  }
+
+  private async scan(
+    previous: WorkspaceScan | null,
+    startSnapshot: string | null,
+    phaseDiffSince: { snapshot: string; maxLength: number } | null = null,
+  ) {
     const { engine } = this.options;
     if (!engine.scanWorkspace) throw new PhaseFailedError('This runner cannot scan workspaces.');
     const result = await this.unlessInterrupted(
@@ -193,7 +351,7 @@ export class FactoryWorker {
         reviewed:
           this.run.progress.reviewedScan?.repos.map(({ path, head }) => ({ path, head })) ?? null,
         startSnapshot,
-        phaseDiffSince: null,
+        phaseDiffSince,
       }),
     );
     // A repository removed earlier in the run stays reported, since the review covers the whole run.
@@ -204,12 +362,15 @@ export class FactoryWorker {
     return { ...result, removed: previous === null ? result.removed : removed };
   }
 
+  // Runs a phase from its message to a reply that parses, recording it as it starts, its transcript
+  // as it works, and how it ended when it didn't answer. The caller ends an answered one.
   private async runPhase<Reply>(
     role: FactoryPhaseRole,
     message: string,
+    inputScan: PhaseScan,
     tmpFiles: Record<string, string>,
     parse: (text: string) => Reply,
-  ): Promise<Reply> {
+  ): Promise<{ reply: Reply; phaseId: string }> {
     const { engine, config, memoryGate, client } = this.options;
     if (!engine.startPhase) throw new PhaseFailedError('This runner cannot run factory phases.');
     const known = this.sessions[role];
@@ -225,8 +386,24 @@ export class FactoryWorker {
     const release = memoryGate
       ? await this.unlessInterrupted(memoryGate.acquire(gateKey, this.abort.signal, () => {}))
       : null;
+    let phaseId: string | null = null;
+    let transcript: TranscriptReporter | null = null;
     try {
       await this.unlessInterrupted(engine.ready?.() ?? Promise.resolve());
+      const record = await client.factoryPhaseStart(this.run.id, this.lease.leaseId, {
+        role,
+        model: phaseModel,
+        effort: null,
+        message,
+        inputScan,
+      });
+      phaseId = record.id;
+      const recordId = record.id;
+      transcript = new TranscriptReporter(
+        (entries) => client.factoryTranscript(this.run.id, this.lease.leaseId, recordId, entries),
+        this.options.timings.transcriptFlushMs,
+        (error) => this.onReportError(error),
+      );
       const phase = engine.startPhase({
         forkId: this.run.forkId,
         explorationId: this.run.explorationId,
@@ -239,22 +416,28 @@ export class FactoryWorker {
         tmpFiles,
       });
       this.phase = phase;
-      const turns = this.turns(phase, role, async (startedSession) => {
-        if (this.sessions[role] === startedSession) return;
-        this.sessions[role] = startedSession;
-        await client.factorySession(this.run.id, this.lease.leaseId, role, startedSession);
-      });
+      const reporter = transcript;
+      const turns = this.turns(
+        phase,
+        role,
+        async (startedSession) => {
+          if (this.sessions[role] === startedSession) return;
+          this.sessions[role] = startedSession;
+          await client.factorySession(this.run.id, this.lease.leaseId, role, startedSession);
+        },
+        (entry) => reporter.add(entry),
+      );
       try {
         phase.send(message);
         const first = await this.unlessInterrupted(turns.next());
         try {
-          return parse(first);
+          return { reply: parse(first), phaseId };
         } catch (error) {
           if (!(error instanceof PhaseOutputError)) throw error;
           phase.send(jsonRetryPrompt);
           const second = await this.unlessInterrupted(turns.next());
           try {
-            return parse(second);
+            return { reply: parse(second), phaseId };
           } catch (retryError) {
             if (!(retryError instanceof PhaseOutputError)) throw retryError;
             throw new PhaseFailedError(
@@ -267,7 +450,12 @@ export class FactoryWorker {
         await turns.exited;
         this.phase = null;
       }
+    } catch (error) {
+      await transcript?.flush();
+      if (phaseId !== null) await this.endUnanswered(phaseId, error);
+      throw error;
     } finally {
+      await transcript?.flush();
       release?.();
     }
   }
@@ -277,6 +465,7 @@ export class FactoryWorker {
     phase: EngineRun,
     role: FactoryPhaseRole,
     onSession: (sessionId: string) => Promise<void>,
+    onTranscript: (entry: Omit<NewTranscriptEntry, 'truncated'>) => void,
   ) {
     const answers: string[] = [];
     let failure: Error | null = null;
@@ -301,6 +490,8 @@ export class FactoryWorker {
       if (event.type === 'session') {
         void onSession(event.sessionId).catch((error: unknown) => this.onReportError(error));
       }
+      const entry = transcriptEntryOf(event);
+      if (entry) onTranscript(entry);
       if (event.type !== 'turn-finished') return;
       if (event.failed) {
         failure = new PhaseFailedError(
