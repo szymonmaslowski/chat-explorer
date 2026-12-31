@@ -556,8 +556,6 @@ export class FactoryStore {
     return this.publishPhase(phaseId, run.exploration_id);
   }
 
-  // Adds what the phase did, each entry cut to its cap, until the phase's transcript is full;
-  // later entries are dropped and the phase marked as truncated.
   // The runner goes on with an open phase in its session once, after its container stopped without
   // answering: the phase keeps why, and its transcript a marker where it went on.
   resumePhase(runId: string, leaseId: string, phaseId: string, reason: string) {
@@ -580,6 +578,8 @@ export class FactoryStore {
     return this.publishPhase(phaseId, run.exploration_id);
   }
 
+  // Adds what the phase did, each entry cut to its cap, until the phase's transcript is full;
+  // later entries are dropped and the phase marked as truncated.
   addTranscript(runId: string, leaseId: string, phaseId: string, entries: NewTranscriptEntry[]) {
     const run = this.requireLease(runId, leaseId);
     const phase = this.requirePhaseRow(runId, phaseId);
