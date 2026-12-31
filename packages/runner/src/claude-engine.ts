@@ -1,5 +1,4 @@
 import type { CompletionModel } from '@chat-explorer/shared/models.js';
-import type { ContainerExit } from '@chat-explorer/shared/factory.js';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -7,7 +6,6 @@ import { createInterface } from 'node:readline';
 import { parseClaudeStreamLine, streamUserMessage } from './claude-stream.js';
 import { randomBytes } from 'node:crypto';
 import { runtime } from './container-runtime.js';
-import { inspectAndRemove, removeLeftover } from './factory/phase-exit.js';
 import {
   credentialsMount,
   githubTokenFile,
@@ -275,11 +273,10 @@ export function phaseContainerArguments(spec: PhaseRunSpec, options: ContainerOp
   const folders = factoryFolders(options, spec.forkId);
   const limits = options.codingLimits;
   const builder = spec.role === 'builder';
-  // No `--rm`: the runtime still has the container once it stops, to say why, and the engine
-  // removes it then.
   return [
     'run',
     '--interactive',
+    '--rm',
     '--name',
     phaseContainerName(spec.forkId),
     '--cap-drop',
@@ -423,17 +420,11 @@ export const claudeCompletionArguments = (
 
 // A container attached to this process as one engine run: its stream-json events, its exit, and a
 // stop that escalates to a kill.
-// `inspect`: for a container started without `--rm`, reads why it stopped and removes it.
 function attachRun(
   child: ChildProcessWithoutNullStreams,
   name: string,
   pass: EgressPass,
   cleanUp: () => void,
-  inspect?: (process: {
-    code: number | null;
-    signal: string | null;
-    stderr: string;
-  }) => Promise<ContainerExit>,
 ): EngineRun {
   const ended = () => {
     pass.close();
@@ -456,20 +447,15 @@ function attachRun(
     onEvent: (listener) => eventListeners.push(listener),
     onExit: (listener) => {
       let reported = false;
-      const report = (result: { code: number | null; error?: string; exit?: ContainerExit }) => {
+      const report = (result: { code: number | null; error?: string }) => {
         if (reported) return;
         reported = true;
         listener(result);
       };
       child.on('error', (error) => report({ code: null, error: error.message }));
-      child.on('exit', (code, signal) => {
-        const result = code === 0 ? { code } : { code, error: errorOutput.trim() || undefined };
-        if (!inspect) return report(result);
-        void inspect({ code, signal, stderr: errorOutput }).then(
-          (exit) => report({ ...result, exit }),
-          () => report(result),
-        );
-      });
+      child.on('exit', (code) =>
+        report(code === 0 ? { code } : { code, error: errorOutput.trim() || undefined }),
+      );
     },
     allowHosts: (hosts) => pass.allow(hosts),
     stop: (stopOptions) => {
@@ -583,16 +569,10 @@ export function claudeCodeEngine(options: ClaudeEngineOptions): Engine {
         ...process.env,
         ...pass.environment,
       });
-      const name = phaseContainerName(spec.forkId);
-      return attachRun(
-        child,
-        name,
-        pass,
-        () => removeCredentialFiles(folders.credentials),
-        (process) => inspectAndRemove(runtime, name, process, options.codingLimits.memory),
+      return attachRun(child, phaseContainerName(spec.forkId), pass, () =>
+        removeCredentialFiles(folders.credentials),
       );
     },
-    removePhaseContainer: (forkId) => removeLeftover(runtime, phaseContainerName(forkId)),
     async scanWorkspace(request) {
       mkdirSync(factoryFolders(options, request.forkId).shadow, { recursive: true });
       const result = await runtime.command(scanDockerArguments(request, options), {

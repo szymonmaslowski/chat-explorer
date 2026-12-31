@@ -21,7 +21,7 @@ import type { Engine, EngineEvent, EngineRun } from '../engine.js';
 import type { MemoryGate } from '../memory-gate.js';
 import type { RunnerConfig } from '../runner-config.js';
 import { phaseNetwork } from '../run-spec.js';
-import { exitReason, hostSleptNote } from './phase-exit.js';
+import { containerExitOf, exitReason, hostSleptNote } from './phase-failure.js';
 import { builderMessage, outsideDiffFile, reviewerMessage } from './phase-messages.js';
 import { SleepWatch } from './sleep-watch.js';
 import {
@@ -411,9 +411,6 @@ export class FactoryWorker {
     const watch = new SleepWatch(this.options.timings.sleepCheckMs);
     try {
       await this.unlessInterrupted(engine.ready?.() ?? Promise.resolve());
-      await this.unlessInterrupted(
-        engine.removePhaseContainer?.(this.run.forkId) ?? Promise.resolve(),
-      );
       watch.start();
       const record = await client.factoryPhaseStart(this.run.id, this.lease.leaseId, {
         role,
@@ -535,10 +532,10 @@ export class FactoryWorker {
     const exited = new Promise<void>((resolve) =>
       phase.onExit((result) => {
         clearInterval(stuckCheck);
-        const why = result.exit ? exitReason(result.exit) : result.error;
+        const exit = containerExitOf(result.code, result.error ?? '');
         failure ??= new PhaseFailedError(
-          `The ${roleNames[role]}'s container stopped before it answered${why ? `: ${why}` : ''}.`,
-          result.exit ?? null,
+          `The ${roleNames[role]}'s container stopped before it answered: ${exitReason(exit)}.`,
+          exit,
         );
         wake();
         resolve();
