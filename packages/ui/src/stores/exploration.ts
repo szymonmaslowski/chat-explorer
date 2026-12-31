@@ -48,6 +48,7 @@ import {
   renumberGroup,
   sortedGroups,
 } from '../lib/notes';
+import { emitFactoryEvent, factoryEventTypes, isFactoryEvent } from './factory-events';
 import { outbox, subjectOf, type Change } from './outbox';
 
 export interface ExplorationState {
@@ -122,6 +123,7 @@ const eventTypes: ExplorationEvent['type'][] = [
   'exploration.updated',
   'exploration.deleted',
   'session.status',
+  ...factoryEventTypes,
 ];
 
 const sameValue = <Value>(shown: Value, next: Value) =>
@@ -1064,6 +1066,7 @@ function createExplorationStore(explorationId: string) {
         type,
         (data: string) => {
           const event: ExplorationEvent & { seq?: number } = JSON.parse(data);
+          if (isFactoryEvent(event)) return emitFactoryEvent(event);
           applyServerEvent(state, event);
           // Without a copy loaded yet there is nothing the number could be the state of.
           if (!catchingUp && !behind && state.exploration && event.seq !== undefined) {
