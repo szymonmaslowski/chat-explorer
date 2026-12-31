@@ -8,6 +8,7 @@ import type {
 } from '@chat-explorer/runner/engine.js';
 import { Runner } from '@chat-explorer/runner/runner.js';
 import { defaultCodingLimits } from '@chat-explorer/runner/runner-config.js';
+import type { ContainerExit } from '@chat-explorer/shared/factory.js';
 import { factoryMessagePrefix } from '../src/store/store.js';
 import { createTestApp, seedConversation, testMachineToken } from './helpers.js';
 
@@ -26,7 +27,8 @@ type Reply =
   | string
   | 'hang'
   | { reply: string; then: () => void }
-  | { exit: { code: number | null; error?: string } };
+  // `exit.exit`: what the container runtime said of the container, as the engine reads it.
+  | { exit: { code: number | null; error?: string; exit?: ContainerExit } };
 
 // Phases that answer each message with the next scripted reply, or with none when the script says
 // to hang, as a phase still working does. The workspace's one repository moves to a new head with
@@ -68,7 +70,11 @@ function fakeFactoryEngine(replies: Reply[]) {
     },
     startPhase(spec) {
       const listeners: ((event: EngineEvent) => void)[] = [];
-      const exitListeners: ((result: { code: number | null; error?: string }) => void)[] = [];
+      const exitListeners: ((result: {
+        code: number | null;
+        error?: string;
+        exit?: ContainerExit;
+      }) => void)[] = [];
       const phase: FakePhase = { spec, sent: [], stopped: false, killed: false };
       phases.push(phase);
       const exit = () =>
@@ -331,6 +337,26 @@ describe('a factory run driven by the runner', () => {
     await until(() => transcript().length === 3);
 
     expect(factory.runDetail(run().id).phases[0]).toMatchObject({ outcome: null, endedAt: null });
+  });
+
+  it('records out of memory from the container runtime, worded with the limit', async () => {
+    const exit: ContainerExit = {
+      code: 137,
+      stderrTail: '',
+      outOfMemory: true,
+      signal: 'SIGKILL',
+      memoryLimit: '2g',
+    };
+    const { makeRunner, factory, mainForkId, run } = setup([{ exit: { code: 137, exit } }]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    const failure =
+      "The Builder's container stopped before it answered: out of memory (2 GB limit).";
+    expect(factory.runDetail(run().id).phases).toMatchObject([{ failure, exit }]);
+    expect(run().progress.stopDetail).toBe(failure);
   });
 
   it('records why a phase failed whose container stopped without answering, in words and as facts', async () => {

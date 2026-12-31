@@ -426,7 +426,7 @@ export class FactoryWorker {
         this.options.timings.transcriptFlushMs,
         (error) => this.onReportError(error),
       );
-      const phase = engine.startPhase({
+      const phase = await engine.startPhase({
         forkId: this.run.forkId,
         explorationId: this.run.explorationId,
         role,
@@ -437,6 +437,11 @@ export class FactoryWorker {
         signing,
         tmpFiles,
       });
+      // A stop that came while it started found no phase to stop.
+      if (this.interrupt) {
+        phase.stop({ immediately: true });
+        throw new InterruptedError();
+      }
       this.phase = phase;
       const reporter = transcript;
       const turns = this.turns(
@@ -532,7 +537,7 @@ export class FactoryWorker {
     const exited = new Promise<void>((resolve) =>
       phase.onExit((result) => {
         clearInterval(stuckCheck);
-        const exit = containerExitOf(result.code, result.error ?? '');
+        const exit = result.exit ?? containerExitOf(result.code, result.error ?? '');
         failure ??= new PhaseFailedError(
           `The ${roleNames[role]}'s container stopped before it answered: ${exitReason(exit)}.`,
           exit,

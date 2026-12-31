@@ -121,6 +121,9 @@ const phaseEndBody = z.object({
     .object({
       code: z.number().int().nullable(),
       stderrTail: z.string().max(4_000),
+      outOfMemory: z.boolean(),
+      signal: z.string().max(20).nullable(),
+      memoryLimit: z.string().max(20).nullable(),
     })
     .nullable(),
   hostSlept: z.boolean(),

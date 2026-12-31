@@ -684,6 +684,10 @@ async function probeFactoryContainers() {
     });
     // What the stand-in daemon saw while this container ran, apart from the other probes.
     const seenBefore = daemon.seen.length;
+    // A phase's container stays once it stops, and the engine removes it before and after a phase
+    // runs; these probes start containers without the engine, so they remove them the same way.
+    const name = args[args.indexOf('--name') + 1]!;
+    await run('docker', ['rm', '--force', name]).catch(() => {});
     try {
       const { stdout } = await run('docker', [...args, ...probeArgs], {
         timeout: 90_000,
@@ -695,6 +699,7 @@ async function probeFactoryContainers() {
       };
     } finally {
       pass.close();
+      await run('docker', ['rm', '--force', name]).catch(() => {});
     }
   };
   try {

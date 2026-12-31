@@ -128,12 +128,18 @@ export interface PhaseScan {
 export const factoryPhaseOutcomes = ['answered', 'failed', 'cancelled', 'interrupted'] as const;
 export type FactoryPhaseOutcome = (typeof factoryPhaseOutcomes)[number];
 
-// What is known of a phase's container that stopped without answering: the exit code its
-// process gave, null when it gave none, and the last lines it wrote to its standard error. Whether
-// it ran out of memory, and the signal that stopped it, aren't recorded yet.
+// What is known of a phase's container that stopped without answering: the exit code, null when
+// there was none, and the last lines it wrote to its standard error; and from the container
+// runtime, read before the container was removed, whether the kernel killed it for going over its
+// memory limit, and the signal that stopped it.
 export interface ContainerExit {
   code: number | null;
   stderrTail: string;
+  outOfMemory: boolean;
+  // Such as SIGKILL, or null.
+  signal: string | null;
+  // As the runner's config gives it, such as `6g`; null when not known.
+  memoryLimit: string | null;
 }
 
 interface FactoryPhaseFields {

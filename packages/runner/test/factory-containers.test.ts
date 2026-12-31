@@ -88,6 +88,26 @@ describe("a factory phase's container", () => {
     },
   );
 
+  it("keeps a phase's container once it stops, under its name, while a scan's goes by itself", () => {
+    const scan = scanDockerArguments(
+      {
+        forkId: 'fork000001',
+        explorationId: 'chat000001',
+        previous: null,
+        reviewed: null,
+        startSnapshot: null,
+      },
+      options,
+    );
+
+    for (const role of ['builder', 'reviewer'] as const) {
+      const args = phaseDockerArguments(phase(role), options);
+      expect(args).not.toContain('--rm');
+      expect(args).toEqual(expect.arrayContaining(['--name', 'chat-explorer-phase-fork000001']));
+    }
+    expect(scan).toContain('--rm');
+  });
+
   it('lets the Reviewer read and run commands, but not edit files', () => {
     const tools = (role: PhaseRunSpec['role']) => {
       const args = phaseDockerArguments(phase(role), options);

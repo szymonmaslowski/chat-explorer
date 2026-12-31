@@ -49,6 +49,14 @@ export interface TranscriptEntryRow {
 
 const parsed = <Value>(json: string | null) => (json === null ? null : (JSON.parse(json) as Value));
 
+// An exit stored before the runtime's facts were read has none of them.
+const exitOf = (json: string | null): ContainerExit | null => {
+  const exit = parsed<Partial<ContainerExit>>(json);
+  return exit
+    ? { outOfMemory: false, signal: null, memoryLimit: null, code: null, stderrTail: '', ...exit }
+    : null;
+};
+
 export function toFactoryPhase(row: FactoryPhaseRow): FactoryPhase {
   const fields = {
     id: row.id,
@@ -63,7 +71,7 @@ export function toFactoryPhase(row: FactoryPhaseRow): FactoryPhase {
     endedAt: row.ended_at,
     outcome: row.outcome,
     failure: row.failure,
-    exit: parsed<ContainerExit>(row.exit),
+    exit: exitOf(row.exit),
     hostSlept: row.host_slept === 1,
     afterScan: parsed<PhaseScan>(row.after_scan),
     transcriptTruncated: row.transcript_truncated === 1,
