@@ -92,6 +92,7 @@ const scanResult = (
   repo: Partial<ScannedRepo> = {},
 ): ScanResult => ({
   snapshot: sha('a'),
+  phaseDiff: null,
   repos: [
     {
       path: 'app',

@@ -193,6 +193,7 @@ export class FactoryWorker {
         reviewed:
           this.run.progress.reviewedScan?.repos.map(({ path, head }) => ({ path, head })) ?? null,
         startSnapshot,
+        phaseDiffSince: null,
       }),
     );
     // A repository removed earlier in the run stays reported, since the review covers the whole run.

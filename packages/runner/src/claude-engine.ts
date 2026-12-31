@@ -360,6 +360,7 @@ export function scanDockerArguments(request: ScanRequest, options: ContainerOpti
     shadow: shadowMount,
     previous: request.previous,
     reviewed: request.reviewed,
+    phaseDiffSince: request.phaseDiffSince,
     startSnapshot: request.startSnapshot,
   };
   return [
@@ -581,7 +582,10 @@ export function claudeCodeEngine(options: ClaudeEngineOptions): Engine {
       if (result.code !== 0) {
         throw new Error(`The workspace scan failed: ${result.output.trim().slice(-2_000)}`);
       }
-      const scan = checkedScan(JSON.parse(result.output.slice(result.output.indexOf('{'))));
+      const scan = checkedScan(
+        JSON.parse(result.output.slice(result.output.indexOf('{'))),
+        request.phaseDiffSince?.maxLength ?? 0,
+      );
       // The heads decide what the gate lets through, so they come from the host, not the scan.
       const work = forkFolders(options, { ...request, coding: true }).work;
       for (const repo of scan.repos) {

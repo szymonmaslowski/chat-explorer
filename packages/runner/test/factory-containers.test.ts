@@ -110,6 +110,7 @@ describe("a workspace scan's container", () => {
         previous: null,
         reviewed: null,
         startSnapshot: null,
+        phaseDiffSince: null,
       },
       options,
     );
@@ -149,7 +150,7 @@ describe('the review credential', () => {
       phaseDockerArguments(phase('builder', { signing }), options),
       phaseDockerArguments(phase('reviewer'), options),
       scanDockerArguments(
-        { ...fork, previous: null, reviewed: null, startSnapshot: null },
+        { ...fork, previous: null, reviewed: null, startSnapshot: null, phaseDiffSince: null },
         options,
       ),
     ];
@@ -202,7 +203,21 @@ afterEach(() => {
 describe("a scan's output", () => {
   const output = (path: string) => ({
     snapshot: 'a'.repeat(40),
-    repos: [{ path, head: 'b'.repeat(40), base: null, clean: true, changes: [], moreChanges: 0 }],
+    repos: [
+      {
+        path,
+        head: 'b'.repeat(40),
+        base: null,
+        diffFrom: null,
+        roundFrom: null,
+        branch: 'main',
+        clean: true,
+        uncommitted: null,
+        remotes: [],
+        changes: [],
+        moreChanges: 0,
+      },
+    ],
     removed: [],
     outside: { changes: [], moreChanges: 0, diff: '' },
   });
@@ -213,6 +228,26 @@ describe("a scan's output", () => {
 
   it('is refused with a head that is not a commit hash', () => {
     expect(() => checkedScan({ ...output('app'), snapshot: 'main' })).toThrow(ScanOutputError);
+  });
+
+  const withPhaseDiff = (path: string, diff: string) => ({
+    ...output('app'),
+    phaseDiff: { repos: [{ path, diff }], outside: '', truncated: false },
+  });
+
+  it.each([
+    ['over the cap it was given', withPhaseDiff('app', 'x'.repeat(11))],
+    ['for a repository outside the workspace', withPhaseDiff('../elsewhere', '+x')],
+  ])("is refused with a phase's diff %s", (_, scan) => {
+    expect(() => checkedScan(scan, 10)).toThrow(ScanOutputError);
+  });
+
+  it("carries a phase's diff within its cap", () => {
+    expect(checkedScan(withPhaseDiff('app', '+x'), 10).phaseDiff).toEqual({
+      repos: [{ path: 'app', diff: '+x' }],
+      outside: '',
+      truncated: false,
+    });
   });
 });
 

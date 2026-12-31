@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import type { ScanChange, ScanResult } from '../../scan/workspace-scan.mjs';
+import type { PhaseDiff, ScanChange, ScanResult } from '../../scan/workspace-scan.mjs';
 
 // The scan runs where the agents' files can reach it, so its output is checked like any input.
 export class ScanOutputError extends Error {}
@@ -71,16 +71,32 @@ function digest(value: unknown) {
   return value;
 }
 
+function phaseDiff(value: unknown, maxLength: number): PhaseDiff | null {
+  if (value === null || value === undefined) return null;
+  if (!isObject(value) || !Array.isArray(value.repos) || typeof value.outside !== 'string') {
+    fail('a bad phase diff');
+  }
+  const repos = value.repos.map((repo: unknown) => {
+    if (!isObject(repo) || typeof repo.diff !== 'string') fail('a bad phase diff');
+    return { path: repo.path === '.' ? '.' : path(repo.path), diff: repo.diff };
+  });
+  const length = repos.reduce((total, repo) => total + repo.diff.length, value.outside.length);
+  if (length > maxLength) fail('a phase diff over its cap');
+  return { repos, outside: value.outside, truncated: value.truncated === true };
+}
+
 const count = (value: unknown) =>
   Number.isInteger(value) && Number(value) >= 0 ? Number(value) : 0;
 
-export function checkedScan(value: unknown): ScanResult {
+// `phaseDiffMaxLength`: the cap the scan was given for the phase's diff.
+export function checkedScan(value: unknown, phaseDiffMaxLength = 0): ScanResult {
   if (!isObject(value) || !Array.isArray(value.repos) || !Array.isArray(value.removed)) {
     fail('something that is not a scan');
   }
   if (!isObject(value.outside) || typeof value.outside.diff !== 'string') fail('no outside diff');
   return {
     snapshot: sha(value.snapshot, false)!,
+    phaseDiff: phaseDiff(value.phaseDiff, phaseDiffMaxLength),
     repos: value.repos.map((repo: unknown) => {
       if (!isObject(repo)) fail('a bad repository');
       return {

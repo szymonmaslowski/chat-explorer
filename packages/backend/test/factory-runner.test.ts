@@ -56,6 +56,7 @@ function fakeFactoryEngine(replies: Reply[]) {
         ],
         removed: [],
         outside: { changes: [], moreChanges: 0, diff: '' },
+        phaseDiff: null,
       };
     },
     startPhase(spec) {
