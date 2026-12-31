@@ -202,7 +202,21 @@ afterEach(() => {
 describe("a scan's output", () => {
   const output = (path: string) => ({
     snapshot: 'a'.repeat(40),
-    repos: [{ path, head: 'b'.repeat(40), base: null, clean: true, changes: [], moreChanges: 0 }],
+    repos: [
+      {
+        path,
+        head: 'b'.repeat(40),
+        base: null,
+        diffFrom: null,
+        roundFrom: null,
+        branch: 'main',
+        clean: true,
+        uncommitted: null,
+        remotes: [],
+        changes: [],
+        moreChanges: 0,
+      },
+    ],
     removed: [],
     outside: { changes: [], moreChanges: 0, diff: '' },
   });
@@ -213,6 +227,10 @@ describe("a scan's output", () => {
 
   it('is refused with a head that is not a commit hash', () => {
     expect(() => checkedScan({ ...output('app'), snapshot: 'main' })).toThrow(ScanOutputError);
+  });
+
+  it('carries a valid scan', () => {
+    expect(checkedScan(output('app')).repos.map((repo) => repo.path)).toEqual(['app']);
   });
 });
 

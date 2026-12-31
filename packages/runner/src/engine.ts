@@ -6,7 +6,10 @@ import type { Credential } from './access-config.js';
 // What any engine reports while it works, in the runner's own terms, whatever its wire format.
 export type EngineEvent =
   | { type: 'session'; sessionId: string; model: string }
-  | { type: 'tool'; name: string; summary: string }
+  // `id`: the call's, which its result names as `toolUseId`, when the engine gives one.
+  | { type: 'tool'; name: string; summary: string; id?: string }
+  // What a tool call returned, as text; `failed` when the tool reported an error.
+  | { type: 'tool-result'; text: string; failed: boolean; toolUseId?: string }
   | { type: 'text'; text: string }
   // `cacheLifetimeMs`: how long the provider keeps the request's prompt cache; null when unknown.
   | { type: 'usage'; model: string; contextTokens: number; cacheLifetimeMs: number | null }

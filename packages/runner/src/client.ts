@@ -14,12 +14,19 @@ import {
 } from '@chat-explorer/shared/protocol.js';
 
 import type {
+  BuilderReport,
+  ContainerExit,
   FactoryEvent,
   FactoryLease,
+  FactoryPhase,
+  FactoryPhaseOutcome,
   FactoryPhaseRole,
   FactoryRun,
   GateRequest,
   GateVerdict,
+  NewTranscriptEntry,
+  PhaseScan,
+  ReviewerReport,
 } from '@chat-explorer/shared/factory.js';
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -185,6 +192,51 @@ export class RunnerClient {
       event,
     });
     return run;
+  }
+
+  factoryPhaseStart(
+    runId: string,
+    leaseId: string,
+    input: {
+      role: FactoryPhaseRole;
+      model: string;
+      effort: string | null;
+      message: string;
+      inputScan: PhaseScan;
+    },
+  ) {
+    return this.post<FactoryPhase>(`/api/runner/factory/${runId}/phases`, { leaseId, ...input });
+  }
+
+  factoryPhaseEnd(
+    runId: string,
+    leaseId: string,
+    phaseId: string,
+    end: {
+      outcome: FactoryPhaseOutcome;
+      failure: string | null;
+      exit: ContainerExit | null;
+      hostSlept: boolean;
+      report: BuilderReport | ReviewerReport | null;
+      afterScan: PhaseScan | null;
+    },
+  ) {
+    return this.post<FactoryPhase>(`/api/runner/factory/${runId}/phases/${phaseId}/end`, {
+      leaseId,
+      ...end,
+    });
+  }
+
+  factoryTranscript(
+    runId: string,
+    leaseId: string,
+    phaseId: string,
+    entries: NewTranscriptEntry[],
+  ) {
+    return this.post(`/api/runner/factory/${runId}/phases/${phaseId}/transcript`, {
+      leaseId,
+      entries,
+    });
   }
 
   async claimGate(waitMs: number, signal?: AbortSignal) {

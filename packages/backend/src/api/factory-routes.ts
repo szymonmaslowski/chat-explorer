@@ -1,8 +1,11 @@
 import {
+  factoryPhaseOutcomes,
   factoryPhaseRoles,
   factoryStopReasons,
   findingAnswerStatuses,
   findingSeverities,
+  transcriptEntryKinds,
+  transcriptEntryMaxLength,
 } from '@chat-explorer/shared/factory.js';
 import type { Hono } from 'hono';
 import { z } from 'zod';
@@ -76,6 +79,72 @@ const factoryEvent = z.discriminatedUnion('type', [
     detail: text.optional(),
   }),
 ]);
+const scanChange = z.object({
+  path: z.string().max(1_000),
+  ranges: z.array(z.tuple([z.number().int(), z.number().int()])).max(10_000),
+  nameOnly: z.boolean(),
+  untracked: z.boolean(),
+});
+const scanChanges = z.array(scanChange).max(1_000);
+const phaseScan = z.object({
+  repos: z
+    .array(
+      z.object({
+        path: z.string().max(1_000),
+        branch: z.string().min(1).max(255).nullable(),
+        head: sha.nullable(),
+        base: sha.nullable(),
+        diffFrom: sha.nullable(),
+        roundFrom: sha.nullable(),
+        clean: z.boolean(),
+        changes: scanChanges,
+        moreChanges: z.number().int().min(0),
+      }),
+    )
+    .max(500),
+  outside: z.object({ changes: scanChanges, moreChanges: z.number().int().min(0) }),
+  takenAt: z.number().int(),
+});
+const phaseStartBody = z.object({
+  leaseId: z.string(),
+  role: z.enum(factoryPhaseRoles),
+  model: z.string().min(1).max(100),
+  effort: z.string().max(100).nullable(),
+  message: z.string().max(1_000_000),
+  inputScan: phaseScan,
+});
+const phaseEndBody = z.object({
+  leaseId: z.string(),
+  outcome: z.enum(factoryPhaseOutcomes),
+  failure: text.nullable(),
+  exit: z
+    .object({
+      code: z.number().int().nullable(),
+      stderrTail: z.string().max(4_000),
+    })
+    .nullable(),
+  hostSlept: z.boolean(),
+  report: z.union([builderReport, reviewerReport]).nullable(),
+  afterScan: phaseScan.nullable(),
+});
+const transcriptBody = z.object({
+  leaseId: z.string(),
+  entries: z
+    .array(
+      z.object({
+        kind: z.enum(transcriptEntryKinds),
+        toolName: z.string().max(200).nullable(),
+        stepId: z.string().max(200).nullable(),
+        text: z.string().max(transcriptEntryMaxLength),
+        truncated: z.boolean(),
+      }),
+    )
+    .max(500),
+});
+const transcriptQuery = z.object({
+  after: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+});
 const claimBody = z.object({
   runnerId: z.string().min(1),
   waitMs: z.number().int().min(0).max(maxWaitMs).default(0),
@@ -135,6 +204,23 @@ export function registerFactoryRoutes(app: Hono, factory: FactoryStore) {
     return context.json({ run: factory.report(context.req.param('runId'), leaseId, event) });
   });
 
+  app.post('/api/runner/factory/:runId/phases', async (context) => {
+    const { leaseId, ...input } = phaseStartBody.parse(await context.req.json());
+    return context.json(factory.startPhase(context.req.param('runId'), leaseId, input), 201);
+  });
+
+  app.post('/api/runner/factory/:runId/phases/:phaseId/end', async (context) => {
+    const { leaseId, ...end } = phaseEndBody.parse(await context.req.json());
+    const { runId, phaseId } = context.req.param();
+    return context.json(factory.endPhase(runId, leaseId, phaseId, end));
+  });
+
+  app.post('/api/runner/factory/:runId/phases/:phaseId/transcript', async (context) => {
+    const { leaseId, entries } = transcriptBody.parse(await context.req.json());
+    const { runId, phaseId } = context.req.param();
+    return context.json(factory.addTranscript(runId, leaseId, phaseId, entries), 201);
+  });
+
   app.post('/api/runner/gates/claim', async (context) => {
     const { waitMs } = gateClaimBody.parse(await context.req.json());
     const gate = await factory.waitFor(() => factory.claimGate(), waitMs, context.req.raw.signal);
@@ -145,5 +231,22 @@ export function registerFactoryRoutes(app: Hono, factory: FactoryStore) {
     const { verdict } = verdictBody.parse(await context.req.json());
     factory.settleGate(context.req.param('gateId'), verdict);
     return context.json({ ok: true });
+  });
+}
+
+// What the page reads of a fork's factory runs: its list of runs, one run with its phases, and a
+// phase's transcript a page at a time. The page follows them live through the chat's events.
+export function registerFactoryReadRoutes(app: Hono, factory: FactoryStore) {
+  app.get('/api/forks/:id/factory-runs', (context) =>
+    context.json(factory.runsOf(context.req.param('id'))),
+  );
+
+  app.get('/api/factory-runs/:id', (context) =>
+    context.json(factory.runDetail(context.req.param('id'))),
+  );
+
+  app.get('/api/factory-phases/:id/transcript', (context) => {
+    const { after, limit } = transcriptQuery.parse(context.req.query());
+    return context.json(factory.transcript(context.req.param('id'), after, limit));
   });
 }

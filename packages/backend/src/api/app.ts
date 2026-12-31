@@ -49,6 +49,7 @@ import { requestDecisionSchema, requestDraftSchema } from './request-schemas.js'
 import { actionFromTool } from './request-tools.js';
 import { guardLocalRequests } from './guard.js';
 import { registerJobTools } from './job-tools.js';
+import { registerFactoryReadRoutes } from './factory-routes.js';
 import { registerRunnerRoutes } from './runner-routes.js';
 import { serveUi } from './static-ui.js';
 import { ProgressLines } from '../store/progress-lines.js';
@@ -732,6 +733,8 @@ export function createApp(options: AppOptions) {
     const { columnId, afterForkId } = moveForkBody.parse(await context.req.json());
     return context.json(store.moveFork(context.req.param('id'), columnId, afterForkId));
   });
+
+  registerFactoryReadRoutes(app, options.runs.factory);
 
   app.get('/api/forks/:id/reply-draft', (context) =>
     context.json(store.replyDraft(context.req.param('id'))),

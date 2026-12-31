@@ -7,6 +7,12 @@ interface ContentBlock {
   text?: string;
   name?: string;
   input?: Record<string, unknown>;
+  // A tool call's id, which its result names as `tool_use_id`.
+  id?: string;
+  tool_use_id?: string;
+  // A tool result's: its text, or blocks of it.
+  content?: string | { type: string; text?: string }[];
+  is_error?: boolean;
 }
 
 interface StreamUsage {
@@ -29,6 +35,12 @@ type StreamLine =
       result?: string;
       is_error: boolean;
       modelUsage?: Record<string, { contextWindow?: number }>;
+    }
+  // Tool results come back as the user's turn.
+  | {
+      type: 'user';
+      parent_tool_use_id: string | null;
+      message: { content: ContentBlock[] | string };
     }
   | { type: 'rate_limit_event'; rate_limit_info: { status: string; resetsAt?: number } }
   // Printed every 30 seconds while a foreground tool call runs.
@@ -73,6 +85,7 @@ export function parseClaudeStreamLine(raw: string): EngineEvent[] {
             type: 'tool',
             name: block.name,
             summary: toolSummary(block.name, block.input),
+            ...(block.id && { id: block.id }),
           });
         }
         if (block.type === 'text' && block.text?.trim() && line.parent_tool_use_id === null) {
@@ -88,6 +101,22 @@ export function parseClaudeStreamLine(raw: string): EngineEvent[] {
         });
       }
       return events;
+    }
+    case 'user': {
+      if (line.parent_tool_use_id !== null || typeof line.message.content === 'string') return [];
+      return line.message.content
+        .filter((block) => block.type === 'tool_result')
+        .map((block) => ({
+          type: 'tool-result' as const,
+          text:
+            typeof block.content === 'string'
+              ? block.content
+              : (block.content ?? [])
+                  .flatMap((part) => (part.type === 'text' && part.text ? [part.text] : []))
+                  .join('\n'),
+          failed: block.is_error === true,
+          ...(block.tool_use_id && { toolUseId: block.tool_use_id }),
+        }));
     }
     case 'result': {
       const windows = Object.values(line.modelUsage ?? {}).map((usage) => usage.contextWindow ?? 0);
