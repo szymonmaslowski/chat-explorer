@@ -39,6 +39,7 @@ const phase = (
     failure: null,
     exit: null,
     hostSlept: false,
+    resumedAfter: null,
     afterScan: null,
     transcriptTruncated: false,
     backfilled: false,
