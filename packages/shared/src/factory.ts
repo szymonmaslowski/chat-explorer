@@ -91,6 +91,173 @@ export interface WorkspaceScan {
   takenAt: number;
 }
 
+// One file in a scan's index of changed files: the new side's changed line ranges, or none for a
+// file listed by name only, such as a lockfile, a build or a binary.
+export interface ScanChange {
+  path: string;
+  ranges: [number, number][];
+  nameOnly: boolean;
+  untracked: boolean;
+}
+
+// A repository as a phase saw it: where it stood, and its ranges and index of changed files.
+export interface PhaseRepoScan {
+  path: string;
+  branch: string | null;
+  head: string | null;
+  base: string | null;
+  // Where the whole run's and this round's diffs start; null where the scan gave none.
+  diffFrom: string | null;
+  roundFrom: string | null;
+  clean: boolean;
+  changes: ScanChange[];
+  moreChanges: number;
+}
+
+// The scan a phase was based on, or the one taken after a Builder phase. A Builder's input is the
+// run's last scan, which keeps no index, so its repositories have no ranges or changes.
+export interface PhaseScan {
+  repos: PhaseRepoScan[];
+  outside: { changes: ScanChange[]; moreChanges: number };
+  takenAt: number;
+}
+
+// What one Builder phase changed: a unified diff per repository from its head before the phase,
+// uncommitted and new files included, and one of the files outside any repository. Lockfiles and
+// generated or binary files appear by name only. `truncated`: the cap cut it short.
+export interface PhaseDiff {
+  repos: { path: string; diff: string }[];
+  outside: string;
+  truncated: boolean;
+}
+
+// The most a phase's diff holds, in characters, across its repositories and the files outside.
+export const phaseDiffMaxLength = 200_000;
+
+// How a phase ended: with a reply that parsed, failed (a reply that wasn't the JSON twice, an
+// error, a phase that stopped making progress or whose container stopped), cancelled by the fork,
+// or interrupted by the runner stopping, after which the next runner runs the phase again.
+export const factoryPhaseOutcomes = ['answered', 'failed', 'cancelled', 'interrupted'] as const;
+export type FactoryPhaseOutcome = (typeof factoryPhaseOutcomes)[number];
+
+interface FactoryPhaseFields {
+  id: string;
+  runId: string;
+  // The state the run was in, so a Builder phase is building or fixing.
+  state: ActiveFactoryState;
+  // The run's round as the phase started: how many reviews had started.
+  round: number;
+  model: string;
+  // Null: phases have no effort setting yet.
+  effort: string | null;
+  // The exact message the phase was sent.
+  message: string;
+  inputScan: PhaseScan;
+  startedAt: number;
+  // Null while it runs.
+  endedAt: number | null;
+  outcome: FactoryPhaseOutcome | null;
+  // Why it didn't answer, for any outcome but answered.
+  failure: string | null;
+  // A Builder phase that answered: the scan taken after it, and what it changed.
+  afterScan: PhaseScan | null;
+  diff: PhaseDiff | null;
+  // Its transcript hit the cap, and later entries were dropped.
+  transcriptTruncated: boolean;
+}
+
+export type FactoryPhase = FactoryPhaseFields &
+  (
+    | { role: 'builder'; report: BuilderReport | null }
+    | { role: 'reviewer'; report: ReviewerReport | null }
+  );
+
+// What a phase did, as its engine reported it: its text, each tool call with a short summary of
+// its input, and each tool call's result.
+export const transcriptEntryKinds = ['text', 'tool', 'tool-result'] as const;
+export type TranscriptEntryKind = (typeof transcriptEntryKinds)[number];
+
+// The most one entry's text holds, and how many entries and characters a phase's transcript keeps.
+export const transcriptEntryMaxLength = 4_096;
+export const transcriptMaxEntries = 2_000;
+export const transcriptMaxLength = 2_000_000;
+
+export interface NewTranscriptEntry {
+  kind: TranscriptEntryKind;
+  // The tool's name, for a tool call.
+  toolName: string | null;
+  text: string;
+  // The text was cut to the entry's cap.
+  truncated: boolean;
+}
+
+export interface TranscriptEntry extends NewTranscriptEntry {
+  // Increasing within a phase, so a page reads on after the last one it has.
+  id: number;
+  phaseId: string;
+  runId: string;
+  createdAt: number;
+}
+
+export interface TranscriptPage {
+  entries: TranscriptEntry[];
+  // The id to read on after, or null when there was nothing more.
+  nextAfter: number | null;
+}
+
+// A post_review_gate call's outcome, kept on the run so a page can link the pull request.
+export interface GateRecord {
+  pullRequest: number;
+  repoPath: string;
+  verdict: GateVerdict;
+  decidedAt: number;
+}
+
+// A run as a fork's list of runs shows it.
+export interface FactoryRunSummary {
+  id: string;
+  forkId: string;
+  // The task's first line.
+  title: string;
+  state: FactoryState;
+  stopReason: FactoryStopReason | null;
+  round: number;
+  active: boolean;
+  createdAt: number;
+  endedAt: number | null;
+}
+
+// One run with its phases in the order they started. A run from before phases were recorded has
+// none, and `phaseHistory` false: its `progress` holds only what its newest phases left.
+export interface FactoryRunDetail {
+  run: FactoryRun;
+  phases: FactoryPhase[];
+  phaseHistory: boolean;
+  gates: GateRecord[];
+}
+
+export const factoryRunSummary = (run: FactoryRun): FactoryRunSummary => ({
+  id: run.id,
+  forkId: run.forkId,
+  title: run.task.split('\n')[0]!.trim(),
+  state: run.state,
+  stopReason: run.stopReason,
+  round: run.round,
+  active: isActiveFactoryState(run.state),
+  createdAt: run.createdAt,
+  endedAt: run.endedAt,
+});
+
+// Cuts a transcript entry's text to its cap.
+export function cappedEntry(entry: Omit<NewTranscriptEntry, 'truncated'>): NewTranscriptEntry {
+  const truncated = entry.text.length > transcriptEntryMaxLength;
+  return {
+    ...entry,
+    text: truncated ? entry.text.slice(0, transcriptEntryMaxLength) : entry.text,
+    truncated,
+  };
+}
+
 // The Reviewer's findings still open, with the Builder's answers once it has given them.
 export interface OpenFinding extends Finding {
   answer: FindingAnswer | null;

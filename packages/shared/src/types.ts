@@ -1,4 +1,5 @@
 import type { ForkBrief } from './brief.js';
+import type { FactoryPhase, FactoryRunSummary, TranscriptEntry } from './factory.js';
 import type { ClaudeModel } from './models.js';
 import type { CredentialType, ForkNetwork } from './network.js';
 import type { ActionRequest, AutonomousArea } from './requests.js';
@@ -460,6 +461,12 @@ export type ExplorationEvent =
   | { type: 'activities.interrupted'; forkId: string; attempt: number }
   | { type: 'request.created'; request: ActionRequest }
   | { type: 'request.updated'; request: ActionRequest }
+  // A factory run started, moved, ended or got a gate verdict.
+  | { type: 'factory-run.updated'; run: FactoryRunSummary }
+  // A phase started or ended.
+  | { type: 'factory-phase.updated'; phase: FactoryPhase }
+  // A phase's transcript grew, by these entries, in order.
+  | { type: 'factory-transcript.added'; phaseId: string; runId: string; entries: TranscriptEntry[] }
   | { type: 'session.attached'; shimId: string }
   | {
       type: 'session.status';

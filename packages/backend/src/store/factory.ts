@@ -1,11 +1,26 @@
 import { randomBytes } from 'node:crypto';
 import {
+  awaitsDoneScan,
+  cappedEntry,
   emptyFactoryProgress,
   factoryRoundLimit,
+  factoryRunSummary,
   FactoryTransitionError,
   isActiveFactoryState,
   nextFactoryStep,
+  phaseOf,
+  transcriptMaxEntries,
+  transcriptMaxLength,
+  type BuilderReport,
   type FactoryEvent,
+  type FactoryPhaseOutcome,
+  type FactoryRunDetail,
+  type GateRecord,
+  type NewTranscriptEntry,
+  type PhaseDiff,
+  type PhaseScan,
+  type ReviewerReport,
+  type TranscriptPage,
   type FactoryLease,
   type FactoryPhaseRole,
   type FactoryProgress,
@@ -21,6 +36,12 @@ import type { Database } from '../db/database.js';
 import { StoreError } from './errors.js';
 import { newId } from './ids.js';
 import type { EventBus } from './event-bus.js';
+import {
+  toFactoryPhase,
+  toTranscriptEntry,
+  type FactoryPhaseRow,
+  type TranscriptEntryRow,
+} from './factory-phases.js';
 import type { ChatStore } from './store.js';
 
 // As long as a fork's lease: a runner that stops heartbeating lets its runs go to the next one.
@@ -44,6 +65,8 @@ interface FactoryRunRow {
   created_at: number;
   updated_at: number;
   ended_at: number | null;
+  phase_history: number;
+  gates: string;
 }
 
 const toFactoryRun = (row: FactoryRunRow): FactoryRun => ({
@@ -172,8 +195,8 @@ export class FactoryStore {
       if (options.fresh) this.db.run('DELETE FROM factory_sessions WHERE fork_id = ?', forkId);
       this.db.run(
         `INSERT INTO factory_runs (id, fork_id, exploration_id, task, state, round, progress,
-           created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'building', 0, ?, ?, ?)`,
+           created_at, updated_at, phase_history)
+         VALUES (?, ?, ?, ?, 'building', 0, ?, ?, ?, 1)`,
         id,
         forkId,
         fork.exploration_id,
@@ -185,7 +208,9 @@ export class FactoryStore {
     });
     this.forks.restart(forkId);
     this.wake();
-    return this.requireRun(id);
+    const run = this.requireRun(id);
+    this.publishRun(run);
+    return run;
   }
 
   // A run no runner holds ends at once; one a runner holds ends once it has killed its phase.
@@ -291,15 +316,14 @@ export class FactoryStore {
   ): Promise<GateVerdict> {
     const fork = this.chats.requireWritableFork(forkId);
     const run = this.latestRun(forkId);
-    if (!run || run.state !== 'done' || !run.progress.doneScan) {
-      return {
+    if (!run) return { posted: false, reason: 'This fork has no factory run.' };
+    if (run.state !== 'done' || !run.progress.doneScan) {
+      return this.recordGate(run.id, pullRequest, repoPath, {
         posted: false,
-        reason: run?.endedAt
+        reason: run.endedAt
           ? "The fork's newest factory run didn't end Done, so nothing it built passed the review."
-          : run
-            ? 'The factory run is still active: wait for its end message.'
-            : 'This fork has no factory run.',
-      };
+          : 'The factory run is still active: wait for its end message.',
+      });
     }
     const id = `gate_${newId()}`;
     const request: GateRequest = {
@@ -315,7 +339,7 @@ export class FactoryStore {
         clearTimeout(timer);
         options.signal?.removeEventListener('abort', onAbort);
         this.gates.delete(id);
-        resolve(verdict);
+        resolve(this.recordGate(run.id, pullRequest, repoPath, verdict));
       };
       const onAbort = () => finish({ posted: false, reason: 'The call was cancelled.' });
       const timer = setTimeout(
@@ -405,12 +429,261 @@ export class FactoryStore {
     );
     const updated = this.requireRun(runId);
     if (ended) {
+      // A phase still open when its run ends, as one a stop cut off, ends with it.
+      this.closeOpenPhases(
+        runId,
+        updated.stopReason === 'cancelled' ? 'cancelled' : 'failed',
+        updated.progress.stopDetail ?? 'The run ended while the phase ran.',
+      );
+    }
+    this.publishRun(updated);
+    if (ended) {
       this.chats.addFactoryMessage(updated.forkId, endMessage(updated));
       // The fork's container, read-only during the run, gives way to a writable one.
       this.forks.restart(updated.forkId);
     }
     this.wake();
     return updated;
+  }
+
+  // A fork's runs, newest first, as its list of runs shows them.
+  runsOf(forkId: string) {
+    this.chats.fork(forkId);
+    return this.db
+      .all<FactoryRunRow>(
+        'SELECT * FROM factory_runs WHERE fork_id = ? ORDER BY created_at DESC, rowid DESC',
+        forkId,
+      )
+      .map((row) => factoryRunSummary(toFactoryRun(row)));
+  }
+
+  runDetail(runId: string): FactoryRunDetail {
+    const row = this.requireRow(runId);
+    return {
+      run: toFactoryRun(row),
+      phases: this.db
+        .all<FactoryPhaseRow>(
+          'SELECT * FROM factory_phases WHERE run_id = ? ORDER BY started_at, rowid',
+          runId,
+        )
+        .map(toFactoryPhase),
+      phaseHistory: row.phase_history === 1,
+      gates: JSON.parse(row.gates) as GateRecord[],
+    };
+  }
+
+  // The runner starts the phase the run's state calls for. One the previous runner left open, cut
+  // off by its stop, ends as interrupted: this one runs it again.
+  startPhase(
+    runId: string,
+    leaseId: string,
+    input: {
+      role: FactoryPhaseRole;
+      model: string;
+      effort: string | null;
+      message: string;
+      inputScan: PhaseScan;
+    },
+  ) {
+    const run = toFactoryRun(this.requireLease(runId, leaseId));
+    if (!isActiveFactoryState(run.state) || awaitsDoneScan(run) || !run.progress.startScan) {
+      throw new StoreError('invalid', `No phase runs while the run is ${run.state}.`);
+    }
+    if (phaseOf(run.state) !== input.role) {
+      throw new StoreError(
+        'invalid',
+        `The ${input.role} doesn't run while the run is ${run.state}.`,
+      );
+    }
+    const id = `phase_${newId()}`;
+    this.db.transaction(() => {
+      this.closeOpenPhases(runId, 'interrupted', 'The runner stopped before the phase ended.');
+      this.db.run(
+        `INSERT INTO factory_phases (id, run_id, role, state, round, model, effort, message,
+           input_scan, started_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        runId,
+        input.role,
+        run.state,
+        run.round,
+        input.model,
+        input.effort,
+        input.message,
+        JSON.stringify(input.inputScan),
+        this.now(),
+      );
+    });
+    return this.publishPhase(id, run.explorationId);
+  }
+
+  endPhase(
+    runId: string,
+    leaseId: string,
+    phaseId: string,
+    end: {
+      outcome: FactoryPhaseOutcome;
+      failure: string | null;
+      report: BuilderReport | ReviewerReport | null;
+      afterScan: PhaseScan | null;
+      diff: PhaseDiff | null;
+    },
+  ) {
+    const run = this.requireLease(runId, leaseId);
+    const phase = this.requirePhaseRow(runId, phaseId);
+    if (phase.ended_at !== null) throw new StoreError('invalid', 'The phase has already ended.');
+    if (end.report && 'verdict' in end.report !== (phase.role === 'reviewer')) {
+      throw new StoreError('invalid', `That isn't a ${phase.role}'s report.`);
+    }
+    if (end.outcome === 'answered' && !end.report) {
+      throw new StoreError('invalid', 'A phase that answered needs its report.');
+    }
+    const builderAnswer = end.outcome === 'answered' && phase.role === 'builder';
+    this.db.run(
+      `UPDATE factory_phases SET ended_at = ?, outcome = ?, failure = ?, report = ?, after_scan = ?,
+         diff = ?
+       WHERE id = ?`,
+      this.now(),
+      end.outcome,
+      end.outcome === 'answered' ? null : end.failure,
+      end.report ? JSON.stringify(end.report) : null,
+      builderAnswer && end.afterScan ? JSON.stringify(end.afterScan) : null,
+      builderAnswer && end.diff ? JSON.stringify(end.diff) : null,
+      phaseId,
+    );
+    return this.publishPhase(phaseId, run.exploration_id);
+  }
+
+  // Adds what the phase did, each entry cut to its cap, until the phase's transcript is full;
+  // later entries are dropped and the phase marked as truncated.
+  addTranscript(runId: string, leaseId: string, phaseId: string, entries: NewTranscriptEntry[]) {
+    const run = this.requireLease(runId, leaseId);
+    const phase = this.requirePhaseRow(runId, phaseId);
+    let count = phase.transcript_entries;
+    let length = phase.transcript_length;
+    let truncated = phase.transcript_truncated === 1;
+    const now = this.now();
+    const ids: number[] = [];
+    this.db.transaction(() => {
+      for (const entry of entries) {
+        const capped = cappedEntry(entry);
+        if (count >= transcriptMaxEntries || length + capped.text.length > transcriptMaxLength) {
+          truncated = true;
+          break;
+        }
+        const inserted = this.db.run(
+          `INSERT INTO factory_transcript_entries (phase_id, kind, tool_name, text, truncated,
+             created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          phaseId,
+          capped.kind,
+          capped.toolName,
+          capped.text,
+          capped.truncated || entry.truncated ? 1 : 0,
+          now,
+        );
+        ids.push(Number(inserted.lastInsertRowid));
+        count += 1;
+        length += capped.text.length;
+      }
+      this.db.run(
+        `UPDATE factory_phases SET transcript_entries = ?, transcript_length = ?,
+           transcript_truncated = ?
+         WHERE id = ?`,
+        count,
+        length,
+        truncated ? 1 : 0,
+        phaseId,
+      );
+    });
+    const added = ids.map((id) =>
+      toTranscriptEntry(
+        this.db.get<TranscriptEntryRow>(
+          'SELECT * FROM factory_transcript_entries WHERE id = ?',
+          id,
+        )!,
+        runId,
+      ),
+    );
+    if (added.length > 0) {
+      this.bus.publish(run.exploration_id, {
+        type: 'factory-transcript.added',
+        phaseId,
+        runId,
+        entries: added,
+      });
+    }
+    if (truncated && phase.transcript_truncated === 0)
+      this.publishPhase(phaseId, run.exploration_id);
+    return { added: added.length };
+  }
+
+  // A phase's transcript in order, `limit` entries at a time after the entry `after`.
+  transcript(phaseId: string, after: number, limit: number): TranscriptPage {
+    const phase = this.db.get<FactoryPhaseRow>(
+      'SELECT * FROM factory_phases WHERE id = ?',
+      phaseId,
+    );
+    if (!phase) throw new StoreError('not_found', `Factory phase ${phaseId} not found.`);
+    const rows = this.db.all<TranscriptEntryRow>(
+      `SELECT * FROM factory_transcript_entries WHERE phase_id = ? AND id > ? ORDER BY id LIMIT ?`,
+      phaseId,
+      after,
+      limit + 1,
+    );
+    const entries = rows.slice(0, limit).map((row) => toTranscriptEntry(row, phase.run_id));
+    return { entries, nextAfter: rows.length > limit ? entries.at(-1)!.id : null };
+  }
+
+  private recordGate(runId: string, pullRequest: number, repoPath: string, verdict: GateVerdict) {
+    const row = this.requireRow(runId);
+    const gates = JSON.parse(row.gates) as GateRecord[];
+    gates.push({ pullRequest, repoPath, verdict, decidedAt: this.now() });
+    this.db.run('UPDATE factory_runs SET gates = ? WHERE id = ?', JSON.stringify(gates), runId);
+    this.publishRun(toFactoryRun(row));
+    return verdict;
+  }
+
+  private closeOpenPhases(runId: string, outcome: FactoryPhaseOutcome, failure: string) {
+    const open = this.db.all<FactoryPhaseRow>(
+      'SELECT * FROM factory_phases WHERE run_id = ? AND ended_at IS NULL',
+      runId,
+    );
+    for (const phase of open) {
+      this.db.run(
+        'UPDATE factory_phases SET ended_at = ?, outcome = ?, failure = ? WHERE id = ?',
+        this.now(),
+        outcome,
+        failure,
+        phase.id,
+      );
+      this.publishPhase(phase.id, this.requireRow(runId).exploration_id);
+    }
+  }
+
+  private requirePhaseRow(runId: string, phaseId: string) {
+    const row = this.db.get<FactoryPhaseRow>(
+      'SELECT * FROM factory_phases WHERE id = ? AND run_id = ?',
+      phaseId,
+      runId,
+    );
+    if (!row) throw new StoreError('not_found', `Factory phase ${phaseId} not found.`);
+    return row;
+  }
+
+  private publishPhase(phaseId: string, explorationId: string) {
+    const phase = toFactoryPhase(
+      this.db.get<FactoryPhaseRow>('SELECT * FROM factory_phases WHERE id = ?', phaseId)!,
+    );
+    this.bus.publish(explorationId, { type: 'factory-phase.updated', phase });
+    return phase;
+  }
+
+  private publishRun(run: FactoryRun) {
+    this.bus.publish(run.explorationId, {
+      type: 'factory-run.updated',
+      run: factoryRunSummary(run),
+    });
   }
 
   private sessions(forkId: string) {

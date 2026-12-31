@@ -1,0 +1,80 @@
+import type {
+  ActiveFactoryState,
+  BuilderReport,
+  FactoryPhase,
+  FactoryPhaseOutcome,
+  FactoryPhaseRole,
+  PhaseDiff,
+  PhaseScan,
+  ReviewerReport,
+  TranscriptEntry,
+  TranscriptEntryKind,
+} from '@chat-explorer/shared/factory.js';
+
+export interface FactoryPhaseRow {
+  id: string;
+  run_id: string;
+  role: FactoryPhaseRole;
+  state: ActiveFactoryState;
+  round: number;
+  model: string;
+  effort: string | null;
+  message: string;
+  input_scan: string;
+  started_at: number;
+  ended_at: number | null;
+  outcome: FactoryPhaseOutcome | null;
+  failure: string | null;
+  report: string | null;
+  after_scan: string | null;
+  diff: string | null;
+  transcript_entries: number;
+  transcript_length: number;
+  transcript_truncated: number;
+}
+
+export interface TranscriptEntryRow {
+  id: number;
+  phase_id: string;
+  kind: TranscriptEntryKind;
+  tool_name: string | null;
+  text: string;
+  truncated: number;
+  created_at: number;
+}
+
+const parsed = <Value>(json: string | null) => (json === null ? null : (JSON.parse(json) as Value));
+
+export function toFactoryPhase(row: FactoryPhaseRow): FactoryPhase {
+  const fields = {
+    id: row.id,
+    runId: row.run_id,
+    state: row.state,
+    round: row.round,
+    model: row.model,
+    effort: row.effort,
+    message: row.message,
+    inputScan: JSON.parse(row.input_scan) as PhaseScan,
+    startedAt: row.started_at,
+    endedAt: row.ended_at,
+    outcome: row.outcome,
+    failure: row.failure,
+    afterScan: parsed<PhaseScan>(row.after_scan),
+    diff: parsed<PhaseDiff>(row.diff),
+    transcriptTruncated: row.transcript_truncated === 1,
+  };
+  return row.role === 'builder'
+    ? { ...fields, role: 'builder', report: parsed<BuilderReport>(row.report) }
+    : { ...fields, role: 'reviewer', report: parsed<ReviewerReport>(row.report) };
+}
+
+export const toTranscriptEntry = (row: TranscriptEntryRow, runId: string): TranscriptEntry => ({
+  id: row.id,
+  phaseId: row.phase_id,
+  runId,
+  kind: row.kind,
+  toolName: row.tool_name,
+  text: row.text,
+  truncated: row.truncated === 1,
+  createdAt: row.created_at,
+});

@@ -647,4 +647,47 @@ export const migrations = [
   ALTER TABLE fork_runs ADD COLUMN too_long_brief TEXT;
   ALTER TABLE fork_runs ADD COLUMN too_long_brief_length INTEGER;
   `,
+  `
+  -- One record per Builder or Reviewer phase of a factory run, in the order they started: the
+  -- message it was sent and the scan that was based on, how it ended and its parsed reply, and
+  -- for a Builder phase the scan after it and a capped diff of what it changed. The transcript
+  -- counters cap how much of what the phase did is kept.
+  CREATE TABLE factory_phases (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES factory_runs (id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('builder', 'reviewer')),
+    state TEXT NOT NULL CHECK (state IN ('building', 'reviewing', 'fixing')),
+    round INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    effort TEXT,
+    message TEXT NOT NULL,
+    input_scan TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    outcome TEXT CHECK (outcome IN ('answered', 'failed', 'cancelled', 'interrupted')),
+    failure TEXT,
+    report TEXT,
+    after_scan TEXT,
+    diff TEXT,
+    transcript_entries INTEGER NOT NULL DEFAULT 0,
+    transcript_length INTEGER NOT NULL DEFAULT 0,
+    transcript_truncated INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX factory_phases_by_run ON factory_phases (run_id, started_at);
+  -- What a phase did, as its engine reported it while it ran: text, tool calls and their results.
+  CREATE TABLE factory_transcript_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    phase_id TEXT NOT NULL REFERENCES factory_phases (id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('text', 'tool', 'tool-result')),
+    tool_name TEXT,
+    text TEXT NOT NULL,
+    truncated INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX factory_transcript_by_phase ON factory_transcript_entries (phase_id, id);
+  -- Runs started from now on record their phases; earlier ones keep only their progress. gates
+  -- holds the post_review_gate verdicts on the run, as JSON.
+  ALTER TABLE factory_runs ADD COLUMN phase_history INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE factory_runs ADD COLUMN gates TEXT NOT NULL DEFAULT '[]';
+  `,
 ];
