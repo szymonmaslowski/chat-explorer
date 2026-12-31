@@ -83,8 +83,8 @@ function fakeFactoryEngine(replies: Reply[]) {
           // What the phase does, for its transcript.
           const work: EngineEvent[] = [
             { type: 'text', text: 'Looking at the task.' },
-            { type: 'tool', name: 'Bash', summary: 'Running pnpm test' },
-            { type: 'tool-result', text: 'Tests 3 passed', failed: false },
+            { type: 'tool', name: 'Bash', summary: 'Running pnpm test', id: 'toolu_1' },
+            { type: 'tool-result', text: 'Tests 3 passed', failed: false, toolUseId: 'toolu_1' },
           ];
           work.forEach((event) => listeners.forEach((listener) => listener(event)));
           const next = replies.shift();
@@ -295,11 +295,13 @@ describe('a factory run driven by the runner', () => {
       report: { verdict: 'changes_requested', findings: [{ id: 'f1' }] },
     });
     expect(
-      factory.transcript(phases[2]!.id, 0, 10).entries.map((entry) => [entry.kind, entry.text]),
+      factory
+        .transcript(phases[2]!.id, 0, 10)
+        .entries.map((entry) => [entry.kind, entry.toolName, entry.stepId, entry.text]),
     ).toEqual([
-      ['text', 'Looking at the task.'],
-      ['tool', 'Running pnpm test'],
-      ['tool-result', 'Tests 3 passed'],
+      ['text', null, null, 'Looking at the task.'],
+      ['tool', 'Bash', 'toolu_1', 'Running pnpm test'],
+      ['tool-result', null, 'toolu_1', 'Tests 3 passed'],
     ]);
   });
 

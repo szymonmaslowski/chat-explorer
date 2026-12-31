@@ -114,7 +114,7 @@ describe('factory phase records', () => {
   ] as const)(
     'ends a phase still open as %s when the run stops that way',
     (reason, outcome, detail) => {
-      const { factory, claimedRun, startBuilder } = setup();
+      const { factory, mainForkId, claimedRun, startBuilder } = setup();
       const { run, leaseId } = claimedRun();
       startBuilder(run.id, leaseId);
 
@@ -122,6 +122,9 @@ describe('factory phase records', () => {
 
       expect(factory.runDetail(run.id).phases).toMatchObject([
         { outcome, failure: detail, endedAt: expect.any(Number) },
+      ]);
+      expect(factory.runsOf(mainForkId)).toMatchObject([
+        { state: 'stopped', stopReason: reason, stopDetail: detail, active: false },
       ]);
     },
   );
@@ -187,11 +190,24 @@ describe('a phase transcript', () => {
     const { run, leaseId } = claimedRun();
     const phase = startBuilder(run.id, leaseId);
     factory.addTranscript(run.id, leaseId, phase.id, [
-      { kind: 'text', toolName: null, text: 'Looking at the toolbar.', truncated: false },
-      { kind: 'tool', toolName: 'Read', text: 'Reading toolbar.ts', truncated: false },
+      {
+        kind: 'text',
+        toolName: null,
+        stepId: null,
+        text: 'Looking at the toolbar.',
+        truncated: false,
+      },
+      {
+        kind: 'tool',
+        toolName: 'Read',
+        stepId: 'toolu_1',
+        text: 'Reading toolbar.ts',
+        truncated: false,
+      },
       {
         kind: 'tool-result',
         toolName: null,
+        stepId: 'toolu_1',
         text: `${'a'.repeat(2_000)}${'b'.repeat(2_000)}${'c'.repeat(3_000)}`,
         truncated: false,
       },
@@ -200,12 +216,14 @@ describe('a phase transcript', () => {
     const first = factory.transcript(phase.id, 0, 2);
     const second = factory.transcript(phase.id, first.nextAfter!, 2);
 
-    expect(first.entries.map((entry) => [entry.kind, entry.toolName, entry.text])).toEqual([
-      ['text', null, 'Looking at the toolbar.'],
-      ['tool', 'Read', 'Reading toolbar.ts'],
+    expect(
+      first.entries.map((entry) => [entry.kind, entry.toolName, entry.stepId, entry.text]),
+    ).toEqual([
+      ['text', null, null, 'Looking at the toolbar.'],
+      ['tool', 'Read', 'toolu_1', 'Reading toolbar.ts'],
     ]);
     expect(second).toMatchObject({
-      entries: [{ kind: 'tool-result', truncated: true }],
+      entries: [{ kind: 'tool-result', stepId: 'toolu_1', truncated: true }],
       nextAfter: null,
     });
     expect(second.entries[0]!.text).toBe(
@@ -217,7 +235,13 @@ describe('a phase transcript', () => {
     const { factory, claimedRun, startBuilder } = setup();
     const { run, leaseId } = claimedRun();
     const phase = startBuilder(run.id, leaseId);
-    const entry = { kind: 'text' as const, toolName: null, text: 'step', truncated: false };
+    const entry = {
+      kind: 'text' as const,
+      toolName: null,
+      stepId: null,
+      text: 'step',
+      truncated: false,
+    };
 
     const { added } = factory.addTranscript(
       run.id,
@@ -237,7 +261,7 @@ describe("the page's factory reads", () => {
     const { run, leaseId } = claimedRun();
     const phase = startBuilder(run.id, leaseId);
     factory.addTranscript(run.id, leaseId, phase.id, [
-      { kind: 'text', toolName: null, text: 'On it.', truncated: false },
+      { kind: 'text', toolName: null, stepId: null, text: 'On it.', truncated: false },
     ]);
 
     const runs = await (await request(`/api/forks/${mainForkId}/factory-runs`)).json();
@@ -251,6 +275,7 @@ describe("the page's factory reads", () => {
         title: 'Add a button',
         state: 'building',
         stopReason: null,
+        stopDetail: null,
         round: 0,
         active: true,
         createdAt: run.createdAt,
@@ -268,7 +293,7 @@ describe('factory events', () => {
     const { run, leaseId } = claimedRun();
     const phase = startBuilder(run.id, leaseId);
     factory.addTranscript(run.id, leaseId, phase.id, [
-      { kind: 'text', toolName: null, text: 'On it.', truncated: false },
+      { kind: 'text', toolName: null, stepId: null, text: 'On it.', truncated: false },
     ]);
     factory.endPhase(run.id, leaseId, phase.id, {
       outcome: 'answered',

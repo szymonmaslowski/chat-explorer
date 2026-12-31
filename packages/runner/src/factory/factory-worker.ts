@@ -168,10 +168,18 @@ class TranscriptReporter {
 }
 
 const transcriptEntryOf = (event: EngineEvent): Omit<NewTranscriptEntry, 'truncated'> | null => {
-  if (event.type === 'text') return { kind: 'text', toolName: null, text: event.text };
-  if (event.type === 'tool') return { kind: 'tool', toolName: event.name, text: event.summary };
+  if (event.type === 'text')
+    return { kind: 'text', toolName: null, stepId: null, text: event.text };
+  if (event.type === 'tool') {
+    return { kind: 'tool', toolName: event.name, stepId: event.id ?? null, text: event.summary };
+  }
   if (event.type === 'tool-result') {
-    return { kind: 'tool-result', toolName: null, text: event.text };
+    return {
+      kind: 'tool-result',
+      toolName: null,
+      stepId: event.toolUseId ?? null,
+      text: event.text,
+    };
   }
   return null;
 };

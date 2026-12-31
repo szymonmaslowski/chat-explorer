@@ -574,12 +574,13 @@ export class FactoryStore {
           break;
         }
         const inserted = this.db.run(
-          `INSERT INTO factory_transcript_entries (phase_id, kind, tool_name, text, truncated,
-             created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO factory_transcript_entries (phase_id, kind, tool_name, step_id, text,
+             truncated, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
           phaseId,
           capped.kind,
           capped.toolName,
+          capped.stepId,
           capped.text,
           capped.truncated || entry.truncated ? 1 : 0,
           now,

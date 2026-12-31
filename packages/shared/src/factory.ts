@@ -195,6 +195,8 @@ export interface NewTranscriptEntry {
   kind: TranscriptEntryKind;
   // The tool's name, for a tool call.
   toolName: string | null;
+  // The tool call a step and its result share, so a page shows each result under its step.
+  stepId: string | null;
   text: string;
   // The text was cut to the entry's cap.
   truncated: boolean;
@@ -230,6 +232,7 @@ export interface FactoryRunSummary {
   title: string;
   state: FactoryState;
   stopReason: FactoryStopReason | null;
+  stopDetail: string | null;
   round: number;
   active: boolean;
   createdAt: number;
@@ -251,6 +254,7 @@ export const factoryRunSummary = (run: FactoryRun): FactoryRunSummary => ({
   title: run.task.split('\n')[0]!.trim(),
   state: run.state,
   stopReason: run.stopReason,
+  stopDetail: run.progress.stopDetail,
   round: run.round,
   active: isActiveFactoryState(run.state),
   createdAt: run.createdAt,

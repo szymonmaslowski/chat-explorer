@@ -137,6 +137,7 @@ const transcriptBody = z.object({
       z.object({
         kind: z.enum(transcriptEntryKinds),
         toolName: z.string().max(200).nullable(),
+        stepId: z.string().max(200).nullable(),
         text: z.string().max(transcriptEntryMaxLength),
         truncated: z.boolean(),
       }),

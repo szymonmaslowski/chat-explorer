@@ -7,6 +7,9 @@ interface ContentBlock {
   text?: string;
   name?: string;
   input?: Record<string, unknown>;
+  // A tool call's id, which its result names as `tool_use_id`.
+  id?: string;
+  tool_use_id?: string;
   // A tool result's: its text, or blocks of it.
   content?: string | { type: string; text?: string }[];
   is_error?: boolean;
@@ -82,6 +85,7 @@ export function parseClaudeStreamLine(raw: string): EngineEvent[] {
             type: 'tool',
             name: block.name,
             summary: toolSummary(block.name, block.input),
+            ...(block.id && { id: block.id }),
           });
         }
         if (block.type === 'text' && block.text?.trim() && line.parent_tool_use_id === null) {
@@ -111,6 +115,7 @@ export function parseClaudeStreamLine(raw: string): EngineEvent[] {
                   .flatMap((part) => (part.type === 'text' && part.text ? [part.text] : []))
                   .join('\n'),
           failed: block.is_error === true,
+          ...(block.tool_use_id && { toolUseId: block.tool_use_id }),
         }));
     }
     case 'result': {

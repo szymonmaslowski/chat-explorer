@@ -39,6 +39,7 @@ export interface TranscriptEntryRow {
   phase_id: string;
   kind: TranscriptEntryKind;
   tool_name: string | null;
+  step_id: string | null;
   text: string;
   truncated: number;
   created_at: number;
@@ -76,6 +77,7 @@ export const toTranscriptEntry = (row: TranscriptEntryRow, runId: string): Trans
   runId,
   kind: row.kind,
   toolName: row.tool_name,
+  stepId: row.step_id,
   text: row.text,
   truncated: row.truncated === 1,
   createdAt: row.created_at,
