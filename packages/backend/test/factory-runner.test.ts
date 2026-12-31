@@ -576,6 +576,63 @@ describe('a phase whose container stops before it answers', () => {
     });
   });
 
+  // What the container runtime said of a container a signal stopped, killed for memory or not.
+  const killed = (code: number | null, outOfMemory: boolean): ContainerExit => ({
+    code,
+    stderrTail: '',
+    outOfMemory,
+    signal: 'SIGKILL',
+    memoryLimit: '2g',
+  });
+
+  it('fails at once, with no resume, when the kernel killed it for memory, even after a sleep', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup([
+      { exit: { code: 137, exit: killed(137, true) }, sleptMs: 10 * 60_000 },
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    expect(phases).toHaveLength(1);
+    expect(run().progress.stopDetail).toBe(
+      "The Builder's container stopped before it answered: out of memory (2 GB limit). The computer slept during the phase.",
+    );
+  });
+
+  it('fails at once, with no resume, when a signal stopped it with no exit code and no sleep', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup([
+      { exit: { code: null, exit: killed(null, false) } },
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    expect(phases).toHaveLength(1);
+    expect(run().progress.stopDetail).toBe(
+      "The Builder's container stopped before it answered: killed by SIGKILL.",
+    );
+  });
+
+  it('goes on once after a signal stopped it while the host slept', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup([
+      { exit: { code: 137, exit: killed(137, false) }, sleptMs: 10 * 60_000 },
+      builderReply(),
+      approve,
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'done');
+
+    expect(phases.map((phase) => [phase.spec.role, phase.spec.resume])).toEqual([
+      ['builder', false],
+      ['builder', true],
+      ['reviewer', false],
+    ]);
+  });
+
   it('fails at once, with no resume, when the container exits with an error code and stderr', async () => {
     const { makeRunner, factory, mainForkId, run, phases } = setup([
       { exit: { code: 1, error: 'Error: cannot find module' } },

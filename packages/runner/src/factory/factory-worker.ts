@@ -74,10 +74,20 @@ const roleNames: Record<FactoryPhaseRole, string> = { builder: 'Builder', review
 export const resumeNote =
   'Your container was stopped before you answered, probably because the host slept. Your work so far is in the workspace: check it and carry on, then reply with the JSON as before.';
 
-// A container that stopped with no answer, no error code and nothing on its standard error was
-// stopped from outside rather than crashing.
+// A container that stopped with no answer, no error code, no signal and nothing on its standard
+// error was stopped from outside rather than crashing. Our own stops come only with a cancel or
+// after an answer, so a signal here is no interruption of ours.
 const interruptedExit = (exit: ContainerExit) =>
-  (exit.code === 0 || exit.code === null) && exit.stderrTail === '';
+  (exit.code === 0 || exit.code === null) &&
+  exit.signal === null &&
+  !exit.outOfMemory &&
+  exit.stderrTail === '';
+
+// Whether a phase whose container stopped goes on once in its session: after a sleep of the
+// computer, which can stop it by any means, or an interruption from outside. A container the kernel
+// killed for memory crashed, and would again, so it never does.
+const resumable = (exit: ContainerExit, hostSlept: boolean) =>
+  !exit.outOfMemory && (hostSlept || interruptedExit(exit));
 
 // A phase that couldn't give a result: the run stops failed, with this as the reason.
 class PhaseFailedError extends Error {
@@ -493,7 +503,7 @@ export class FactoryWorker {
           const exit = error instanceof PhaseFailedError ? error.exit : null;
           if (!exit || this.interrupt) throw error;
           watch.tick();
-          if (resumedAfter === null && (watch.slept || interruptedExit(exit))) {
+          if (resumedAfter === null && resumable(exit, watch.slept)) {
             resumedAfter = watch.slept ? 'the computer slept during the phase' : exitReason(exit);
             await transcript.flush();
             await client.factoryPhaseResume(
