@@ -12,6 +12,7 @@ import {
   transcriptMaxEntries,
   transcriptMaxLength,
   type BuilderReport,
+  type ContainerExit,
   type FactoryEvent,
   type FactoryPhaseOutcome,
   type FactoryRunDetail,
@@ -523,6 +524,8 @@ export class FactoryStore {
     end: {
       outcome: FactoryPhaseOutcome;
       failure: string | null;
+      exit: ContainerExit | null;
+      hostSlept: boolean;
       report: BuilderReport | ReviewerReport | null;
       afterScan: PhaseScan | null;
     },
@@ -538,11 +541,14 @@ export class FactoryStore {
     }
     const builderAnswer = end.outcome === 'answered' && phase.role === 'builder';
     this.db.run(
-      `UPDATE factory_phases SET ended_at = ?, outcome = ?, failure = ?, report = ?, after_scan = ?
+      `UPDATE factory_phases SET ended_at = ?, outcome = ?, failure = ?, exit = ?, host_slept = ?,
+         report = ?, after_scan = ?
        WHERE id = ?`,
       this.now(),
       end.outcome,
       end.outcome === 'answered' ? null : end.failure,
+      end.outcome === 'answered' || !end.exit ? null : JSON.stringify(end.exit),
+      end.hostSlept ? 1 : 0,
       end.report ? JSON.stringify(end.report) : null,
       builderAnswer && end.afterScan ? JSON.stringify(end.afterScan) : null,
       phaseId,

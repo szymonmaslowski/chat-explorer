@@ -117,6 +117,16 @@ const phaseEndBody = z.object({
   leaseId: z.string(),
   outcome: z.enum(factoryPhaseOutcomes),
   failure: text.nullable(),
+  exit: z
+    .object({
+      code: z.number().int().nullable(),
+      signal: z.string().max(20).nullable(),
+      outOfMemory: z.boolean(),
+      memoryLimit: z.string().max(20).nullable(),
+      stderrTail: z.string().max(4_000),
+    })
+    .nullable(),
+  hostSlept: z.boolean(),
   report: z.union([builderReport, reviewerReport]).nullable(),
   afterScan: phaseScan.nullable(),
 });

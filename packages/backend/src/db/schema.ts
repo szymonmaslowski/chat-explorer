@@ -666,6 +666,8 @@ export const migrations = [
     ended_at INTEGER,
     outcome TEXT CHECK (outcome IN ('answered', 'failed', 'cancelled', 'interrupted')),
     failure TEXT,
+    exit TEXT,
+    host_slept INTEGER NOT NULL DEFAULT 0,
     report TEXT,
     after_scan TEXT,
     transcript_entries INTEGER NOT NULL DEFAULT 0,

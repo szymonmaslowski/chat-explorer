@@ -5,6 +5,7 @@ import {
   isActiveFactoryState,
   phaseOf,
   type BuilderReport,
+  type ContainerExit,
   type FactoryLease,
   type FactoryPhaseRole,
   type FactoryRun,
@@ -20,7 +21,9 @@ import type { Engine, EngineEvent, EngineRun } from '../engine.js';
 import type { MemoryGate } from '../memory-gate.js';
 import type { RunnerConfig } from '../runner-config.js';
 import { phaseNetwork } from '../run-spec.js';
+import { exitReason, hostSleptNote } from './phase-exit.js';
 import { builderMessage, outsideDiffFile, reviewerMessage } from './phase-messages.js';
+import { SleepWatch } from './sleep-watch.js';
 import {
   jsonRetryPrompt,
   parseBuilderReport,
@@ -37,12 +40,15 @@ export interface FactoryTimings {
   stuckMs: number;
   // How long a phase's transcript entries wait to go to the daemon together.
   transcriptFlushMs: number;
+  // How often a phase's sleep watch ticks.
+  sleepCheckMs: number;
 }
 
 export const defaultFactoryTimings: FactoryTimings = {
   heartbeatMs: 20_000,
   stuckMs: 15 * 60_000,
   transcriptFlushMs: 1_000,
+  sleepCheckMs: 10_000,
 };
 
 // A batch goes at once when it has this many entries.
@@ -63,7 +69,15 @@ export interface FactoryWorkerOptions {
 const roleNames: Record<FactoryPhaseRole, string> = { builder: 'Builder', reviewer: 'Reviewer' };
 
 // A phase that couldn't give a result: the run stops failed, with this as the reason.
-class PhaseFailedError extends Error {}
+class PhaseFailedError extends Error {
+  // `exit`: what the runtime said of a container that stopped without answering.
+  constructor(
+    message: string,
+    readonly exit: ContainerExit | null = null,
+  ) {
+    super(message);
+  }
+}
 // The fork called stop_factory, or the runner is stopping.
 class InterruptedError extends Error {}
 
@@ -249,7 +263,7 @@ export class FactoryWorker {
     const workspace = this.options.workspaceOf(run);
     if (phaseOf(run.state) === 'builder') {
       const before = run.progress.builtScan ?? run.progress.startScan;
-      const { reply, phaseId } = await this.runPhase(
+      const { reply, phaseId, watch } = await this.runPhase(
         'builder',
         builderMessage({ run, workspace }),
         phaseScanOfStored(before),
@@ -258,7 +272,7 @@ export class FactoryWorker {
       );
       const scan = await this.scanSince(before);
       this.lastScan = scan;
-      await this.endPhase(phaseId, reply, phaseScanOf(scan));
+      await this.endPhase(phaseId, reply, phaseScanOf(scan), watch.slept);
       await this.report({ type: 'built', report: reply, scan: toWorkspaceScan(scan) });
       return;
     }
@@ -271,15 +285,15 @@ export class FactoryWorker {
         ? { [outsideDiffFile.replace(/^\/tmp\//, '')]: scan.outside.diff }
         : {};
     const openIds = run.progress.findings.map((finding) => finding.id);
-    const { reply: review, phaseId } = await this.runPhase(
-      'reviewer',
-      message,
-      phaseScanOf(scan),
-      files,
-      (text) => parseReviewerReport(text, openIds),
+    const {
+      reply: review,
+      phaseId,
+      watch,
+    } = await this.runPhase('reviewer', message, phaseScanOf(scan), files, (text) =>
+      parseReviewerReport(text, openIds),
     );
     this.lastScan = null;
-    await this.endPhase(phaseId, review, null);
+    await this.endPhase(phaseId, review, null, watch.slept);
     await this.report({ type: 'reviewed', report: review });
   }
 
@@ -288,11 +302,14 @@ export class FactoryWorker {
     phaseId: string,
     report: BuilderReport | ReviewerReport,
     afterScan: PhaseScan | null,
+    hostSlept: boolean,
   ) {
     await this.options.client
       .factoryPhaseEnd(this.run.id, this.lease.leaseId, phaseId, {
         outcome: 'answered',
         failure: null,
+        exit: null,
+        hostSlept,
         report,
         afterScan,
       })
@@ -301,7 +318,7 @@ export class FactoryWorker {
 
   // A phase that didn't answer ends with why. A lease another runner holds now leaves its record
   // to that runner.
-  private async endUnanswered(phaseId: string, error: unknown) {
+  private async endUnanswered(phaseId: string, error: unknown, hostSlept: boolean) {
     if (error instanceof StaleLeaseError || error instanceof RunnerReplacedError) return;
     const interrupt = this.interrupt;
     const end =
@@ -316,6 +333,8 @@ export class FactoryWorker {
     await this.options.client
       .factoryPhaseEnd(this.run.id, this.lease.leaseId, phaseId, {
         ...end,
+        exit: error instanceof PhaseFailedError ? error.exit : null,
+        hostSlept,
         report: null,
         afterScan: null,
       })
@@ -355,7 +374,7 @@ export class FactoryWorker {
     inputScan: PhaseScan,
     tmpFiles: Record<string, string>,
     parse: (text: string) => Reply,
-  ): Promise<{ reply: Reply; phaseId: string }> {
+  ): Promise<{ reply: Reply; phaseId: string; watch: SleepWatch }> {
     const { engine, config, memoryGate, client } = this.options;
     if (!engine.startPhase) throw new PhaseFailedError('This runner cannot run factory phases.');
     const known = this.sessions[role];
@@ -373,8 +392,13 @@ export class FactoryWorker {
       : null;
     let phaseId: string | null = null;
     let transcript: TranscriptReporter | null = null;
+    const watch = new SleepWatch(this.options.timings.sleepCheckMs);
     try {
       await this.unlessInterrupted(engine.ready?.() ?? Promise.resolve());
+      await this.unlessInterrupted(
+        engine.removePhaseContainer?.(this.run.forkId) ?? Promise.resolve(),
+      );
+      watch.start();
       const record = await client.factoryPhaseStart(this.run.id, this.lease.leaseId, {
         role,
         model: phaseModel,
@@ -416,13 +440,13 @@ export class FactoryWorker {
         phase.send(message);
         const first = await this.unlessInterrupted(turns.next());
         try {
-          return { reply: parse(first), phaseId };
+          return { reply: parse(first), phaseId, watch };
         } catch (error) {
           if (!(error instanceof PhaseOutputError)) throw error;
           phase.send(jsonRetryPrompt);
           const second = await this.unlessInterrupted(turns.next());
           try {
-            return { reply: parse(second), phaseId };
+            return { reply: parse(second), phaseId, watch };
           } catch (retryError) {
             if (!(retryError instanceof PhaseOutputError)) throw retryError;
             throw new PhaseFailedError(
@@ -437,9 +461,16 @@ export class FactoryWorker {
       }
     } catch (error) {
       await transcript?.flush();
-      if (phaseId !== null) await this.endUnanswered(phaseId, error);
-      throw error;
+      const hostSlept = watch.stop();
+      // A sleep is often why a phase stopped making progress or lost its container.
+      const failure =
+        error instanceof PhaseFailedError && hostSlept
+          ? new PhaseFailedError(`${error.message} ${hostSleptNote}`, error.exit)
+          : error;
+      if (phaseId !== null) await this.endUnanswered(phaseId, failure, hostSlept);
+      throw failure;
     } finally {
+      watch.stop();
       await transcript?.flush();
       release?.();
     }
@@ -488,8 +519,10 @@ export class FactoryWorker {
     const exited = new Promise<void>((resolve) =>
       phase.onExit((result) => {
         clearInterval(stuckCheck);
+        const why = result.exit ? exitReason(result.exit) : result.error;
         failure ??= new PhaseFailedError(
-          `The ${roleNames[role]}'s container stopped before it answered${result.error ? `: ${result.error}` : ''}.`,
+          `The ${roleNames[role]}'s container stopped before it answered${why ? `: ${why}` : ''}.`,
+          result.exit ?? null,
         );
         wake();
         resolve();

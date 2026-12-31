@@ -1,6 +1,7 @@
 import type {
   ActiveFactoryState,
   BuilderReport,
+  ContainerExit,
   FactoryPhase,
   FactoryPhaseOutcome,
   FactoryPhaseRole,
@@ -24,6 +25,8 @@ export interface FactoryPhaseRow {
   ended_at: number | null;
   outcome: FactoryPhaseOutcome | null;
   failure: string | null;
+  exit: string | null;
+  host_slept: number;
   report: string | null;
   after_scan: string | null;
   transcript_entries: number;
@@ -57,6 +60,8 @@ export function toFactoryPhase(row: FactoryPhaseRow): FactoryPhase {
     endedAt: row.ended_at,
     outcome: row.outcome,
     failure: row.failure,
+    exit: parsed<ContainerExit>(row.exit),
+    hostSlept: row.host_slept === 1,
     afterScan: parsed<PhaseScan>(row.after_scan),
     transcriptTruncated: row.transcript_truncated === 1,
   };

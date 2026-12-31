@@ -15,6 +15,7 @@ import {
 
 import type {
   BuilderReport,
+  ContainerExit,
   FactoryEvent,
   FactoryLease,
   FactoryPhase,
@@ -214,6 +215,8 @@ export class RunnerClient {
     end: {
       outcome: FactoryPhaseOutcome;
       failure: string | null;
+      exit: ContainerExit | null;
+      hostSlept: boolean;
       report: BuilderReport | ReviewerReport | null;
       afterScan: PhaseScan | null;
     },

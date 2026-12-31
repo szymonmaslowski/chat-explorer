@@ -81,6 +81,8 @@ describe('factory phase records', () => {
     factory.endPhase(run.id, leaseId, phase.id, {
       outcome: 'answered',
       failure: null,
+      exit: null,
+      hostSlept: false,
       report: builderReport,
       afterScan: phaseScan,
     });
@@ -158,6 +160,8 @@ describe('factory phase records', () => {
       factory.endPhase(run.id, leaseId, phase.id, {
         outcome: 'answered',
         failure: null,
+        exit: null,
+        hostSlept: false,
         report: review,
         afterScan: null,
       }),
@@ -269,6 +273,8 @@ describe('factory events', () => {
     factory.endPhase(run.id, leaseId, phase.id, {
       outcome: 'answered',
       failure: null,
+      exit: null,
+      hostSlept: false,
       report: builderReport,
       afterScan: phaseScan,
     });

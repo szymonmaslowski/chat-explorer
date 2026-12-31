@@ -1,4 +1,4 @@
-import type { FactoryPhaseRole } from '@chat-explorer/shared/factory.js';
+import type { ContainerExit, FactoryPhaseRole } from '@chat-explorer/shared/factory.js';
 import type { ClaudeModel, CompletionModel } from '@chat-explorer/shared/models.js';
 import type { ScanResult } from '../scan/workspace-scan.mjs';
 import type { Credential } from './access-config.js';
@@ -81,7 +81,10 @@ export interface ScanRequest {
 export interface EngineRun {
   send(text: string): void;
   onEvent(listener: (event: EngineEvent) => void): void;
-  onExit(listener: (result: { code: number | null; error?: string }) => void): void;
+  // `exit`: for a phase's container, what the runtime said of it before it was removed.
+  onExit(
+    listener: (result: { code: number | null; error?: string; exit?: ContainerExit }) => void,
+  ): void;
   stop(options?: { immediately?: boolean }): void;
   // The fork's allowed hosts changed: new connections follow the new list.
   allowHosts(network: HostPolicy): void;
@@ -100,4 +103,6 @@ export interface Engine {
   startPhase?(spec: PhaseRunSpec): EngineRun;
   // What changed in a fork's workspace, read where nothing the workspace holds can reach the host.
   scanWorkspace?(request: ScanRequest): Promise<ScanResult>;
+  // Removes a fork's phase container a stopped runner may have left behind.
+  removePhaseContainer?(forkId: string): Promise<void>;
 }
