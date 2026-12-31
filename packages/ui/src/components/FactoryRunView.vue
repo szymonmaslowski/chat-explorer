@@ -6,6 +6,7 @@ import { formatDateTime } from '../lib/date-time';
 import {
   factorySections,
   formatDuration,
+  joinPhaseCopies,
   mergePhases,
   pullRequestUrl,
   resolvedRounds,
@@ -78,12 +79,12 @@ watch(
 const stopListening = onFactoryEvent((event) => {
   if (event.type === 'factory-phase.updated' && event.phase.runId === props.runId) {
     const known = livePhases.get(event.phase.id);
-    const [phase] = mergePhases(known ? [known] : [], [event.phase]);
-    livePhases.set(phase!.id, phase!);
+    const phase = known ? joinPhaseCopies(known, event.phase) : event.phase;
+    livePhases.set(phase.id, phase);
     const current = detail.value;
     if (current) {
       void following(() => {
-        detail.value = { ...current, phases: mergePhases(current.phases, [phase!]) };
+        detail.value = { ...current, phases: mergePhases(current.phases, [phase]) };
       });
     }
   }
