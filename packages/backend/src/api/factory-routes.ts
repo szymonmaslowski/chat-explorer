@@ -127,6 +127,7 @@ const phaseEndBody = z.object({
   report: z.union([builderReport, reviewerReport]).nullable(),
   afterScan: phaseScan.nullable(),
 });
+const phaseResumeBody = z.object({ leaseId: z.string(), reason: text });
 const transcriptBody = z.object({
   leaseId: z.string(),
   entries: z
@@ -213,6 +214,12 @@ export function registerFactoryRoutes(app: Hono, factory: FactoryStore) {
     const { leaseId, ...end } = phaseEndBody.parse(await context.req.json());
     const { runId, phaseId } = context.req.param();
     return context.json(factory.endPhase(runId, leaseId, phaseId, end));
+  });
+
+  app.post('/api/runner/factory/:runId/phases/:phaseId/resume', async (context) => {
+    const { leaseId, reason } = phaseResumeBody.parse(await context.req.json());
+    const { runId, phaseId } = context.req.param();
+    return context.json(factory.resumePhase(runId, leaseId, phaseId, reason));
   });
 
   app.post('/api/runner/factory/:runId/phases/:phaseId/transcript', async (context) => {
