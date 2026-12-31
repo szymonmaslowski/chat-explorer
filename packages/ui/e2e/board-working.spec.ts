@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import type { Snapshot } from '@shared/types';
-import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './helpers';
+import {
+  attachFakeSession,
+  awaitFeedback,
+  deliverAndAnswer,
+  detachFakeSession,
+  test,
+} from './helpers';
+import { factoryFork } from './factory-helpers';
 
 test.use({ graphByDefault: false });
 
@@ -128,6 +135,52 @@ test('the working filter hides idle forks, keeps the columns, and follows forks 
   await expect(cards(page)).toHaveCount(4);
   await page.reload();
   await expect(filter(page)).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('the working filter counts the main fork while an attached terminal session works on it', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await filedChat(request);
+  await page.goto(`/e/${explorationId}/map`);
+  await filter(page).click();
+  await expect(filter(page)).toHaveText('Working (0)');
+  const main = (await (await request.get(`/api/explorations/${explorationId}`)).json()).forks.find(
+    (fork: { parentForkId: string | null }) => fork.parentForkId === null,
+  );
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId: main.id, globalMessage: 'One more question.' },
+  });
+
+  await attachFakeSession(request, explorationId);
+  await awaitFeedback(request, explorationId);
+  await expect(filter(page)).toHaveText('Working (1)');
+  await expect(page.locator('.main-row .board-card')).toHaveCount(1);
+  await expect(cards(page)).toHaveCount(1);
+
+  await detachFakeSession(request);
+  await expect(filter(page)).toHaveText('Working (0)');
+  await expect(cards(page)).toHaveCount(0);
+});
+
+test('the working filter counts a fork while its factory run goes on after its turn', async ({
+  page,
+  request,
+}) => {
+  const { explorationId, startRun } = await factoryFork(request);
+  await page.goto(`/e/${explorationId}/map`);
+  await filter(page).click();
+  await expect(filter(page)).toHaveText('Working (0)');
+
+  const run = await startRun('Add a save button');
+  await expect(filter(page)).toHaveText('Working (1)');
+  await expect(page.locator('.main-row .board-card')).toHaveCount(1);
+  await page.reload();
+  await expect(filter(page)).toHaveText('Working (1)');
+
+  await run.report({ type: 'stop', reason: 'cancelled' });
+  await expect(filter(page)).toHaveText('Working (0)');
+  await expect(cards(page)).toHaveCount(0);
 });
 
 test('the working filter fits a phone', async ({ page, request }) => {

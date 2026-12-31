@@ -242,11 +242,15 @@ export function registerFactoryRoutes(app: Hono, factory: FactoryStore) {
 }
 
 // What the page reads of a fork's factory runs: its list of runs, one run with its phases, and a
-// phase's transcript a page at a time, which it follows live through the chat's events. And the
-// page's Stop on a running run.
+// phase's transcript a page at a time, which it follows live through the chat's events. The
+// chat's active runs, for its board. And the page's Stop on a running run.
 export function registerFactoryPageRoutes(app: Hono, factory: FactoryStore) {
   app.get('/api/forks/:id/factory-runs', (context) =>
     context.json(factory.runsOf(context.req.param('id'))),
+  );
+
+  app.get('/api/explorations/:id/factory-runs/active', (context) =>
+    context.json(factory.activeRunsOf(context.req.param('id'))),
   );
 
   app.get('/api/factory-runs/:id', (context) =>

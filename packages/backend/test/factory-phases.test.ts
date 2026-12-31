@@ -287,6 +287,35 @@ describe("the page's factory reads", () => {
   });
 });
 
+describe("a chat's active factory runs", () => {
+  it('lists the runs still going in forks of the chat, leaving out ended runs and other chats', async () => {
+    const { request, store, explorationId, mainForkId, factory } = setup();
+    factory.start(mainForkId, 'Add a button');
+    factory.requestStop(mainForkId, 'Not now.');
+    const active = factory.start(mainForkId, 'Add a menu');
+    const otherChat = seedConversation(store);
+    store.setForkCoding(otherChat.mainForkId, true);
+    factory.start(otherChat.mainForkId, 'Elsewhere');
+
+    const response = await request(`/api/explorations/${explorationId}/factory-runs/active`);
+
+    expect(await response.json()).toEqual([
+      expect.objectContaining({
+        id: active.id,
+        forkId: mainForkId,
+        state: 'building',
+        active: true,
+      }),
+    ]);
+  });
+
+  it('refuses a chat that does not exist', () => {
+    const { factory } = setup();
+
+    expect(() => factory.activeRunsOf('chat_missing')).toThrow(/does not exist/);
+  });
+});
+
 describe('factory events', () => {
   it('tells the page of a run moving, a phase starting and ending, and its transcript growing', () => {
     const { factory, events, claimedRun, startBuilder } = setup();

@@ -1,6 +1,12 @@
-import type { BoardColumn, Fork } from '@shared/types';
+import type { BoardColumn, Fork, ForkRun, RunStatus, SessionStatus } from '@shared/types';
 import { describe, expect, it } from 'vitest';
-import { archivedForkIds, boardLayout, dropAnchor, graphForkIds } from '../src/lib/board';
+import {
+  archivedForkIds,
+  boardLayout,
+  dropAnchor,
+  graphForkIds,
+  workingForkIds,
+} from '../src/lib/board';
 
 function fork(id: string, parent: string | null, column: string | null, position: number): Fork {
   return {
@@ -72,6 +78,72 @@ describe('boardLayout', () => {
     const layout = boardLayout(forks, columns, new Set(['a']), false);
     expect(layout.columns[0]!.forks.map((f) => f.id)).toEqual(['b']);
     expect(layout.columns).toHaveLength(2);
+  });
+});
+
+describe('workingForkIds', () => {
+  const forks = new Map([
+    ['main', fork('main', null, null, 0)],
+    ['a', fork('a', 'main', null, 1)],
+  ]);
+  const run = (forkId: string, status: RunStatus, heldByTerminal = false) =>
+    [forkId, { forkId, status, heldByTerminal } as ForkRun] as const;
+
+  it.each<[string, (readonly [string, ForkRun])[], boolean, SessionStatus, string[], string[]]>([
+    ['a fork whose run works', [run('a', 'working')], false, 'detached', [], ['a']],
+    [
+      'the main fork with no run while an attached session works',
+      [],
+      true,
+      'working',
+      [],
+      ['main'],
+    ],
+    ['no fork while the session works without a terminal', [], false, 'working', [], []],
+    ['no fork while the attached session listens', [], true, 'listening', [], []],
+    [
+      'a fork the working session holds, its run idle',
+      [run('main', 'idle'), run('a', 'idle', true)],
+      true,
+      'working',
+      [],
+      ['a'],
+    ],
+    [
+      'no fork waiting for the limit, while the session works',
+      [run('main', 'waiting_limit')],
+      true,
+      'working',
+      [],
+      [],
+    ],
+    [
+      'a fork with an active factory run, its own turn ended',
+      [run('a', 'idle')],
+      false,
+      'detached',
+      ['a'],
+      ['a'],
+    ],
+    [
+      'forks with an active factory run alongside those working',
+      [run('main', 'working')],
+      false,
+      'detached',
+      ['a'],
+      ['a', 'main'],
+    ],
+    ['no fork of another chat with an active factory run', [], false, 'detached', ['b'], []],
+  ])('counts %s', (_situation, runs, terminalAttached, sessionStatus, factoryForkIds, expected) => {
+    const working = workingForkIds({
+      forks,
+      forkRuns: new Map(runs),
+      terminalAttached,
+      sessionStatus,
+      factoryForkIds: new Set(factoryForkIds),
+    });
+
+    expect([...working].sort()).toEqual(expected);
   });
 });
 

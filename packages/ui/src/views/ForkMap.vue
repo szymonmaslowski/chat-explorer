@@ -20,6 +20,7 @@ import {
   type MapView,
 } from '../lib/board';
 import ExplorationHeader from '../components/ExplorationHeader.vue';
+import { useActiveFactoryRuns } from '../composables/useActiveFactoryRuns';
 import { forkLineage, forkTitle } from '../lib/conversation';
 import { awaitsAnswer, strongestAttention } from '../lib/read-state';
 import { openExploration } from '../stores/exploration';
@@ -59,7 +60,13 @@ function chooseWorkingOnly(shown: boolean) {
   workingOnly.value = shown;
   storeWorkingOnly(props.explorationId, shown);
 }
-const workingForks = computed(() => workingForkIds(state.value.forkRuns));
+const factoryForkIds = useActiveFactoryRuns(
+  () => props.explorationId,
+  () => state.value.connected,
+);
+const workingForks = computed(() =>
+  workingForkIds({ ...state.value, factoryForkIds: factoryForkIds.value }),
+);
 
 // The board's column names stick just under the map's own header, which grows when its title
 // wraps. The map's own: beside a fork, the fork's header is on the page too.

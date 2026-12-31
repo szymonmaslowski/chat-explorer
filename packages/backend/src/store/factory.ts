@@ -471,6 +471,22 @@ export class FactoryStore {
       .map((row) => factoryRunSummary(toFactoryRun(row)));
   }
 
+  // The chat's runs still going, oldest first, so its board counts their forks as working while
+  // the forks' own turns have ended.
+  activeRunsOf(explorationId: string) {
+    if (!this.chats.hasExploration(explorationId)) {
+      throw new StoreError('not_found', `Exploration ${explorationId} does not exist.`);
+    }
+    return this.db
+      .all<FactoryRunRow>(
+        `SELECT * FROM factory_runs
+         WHERE exploration_id = ? AND state IN ('building', 'reviewing', 'fixing')
+         ORDER BY created_at, rowid`,
+        explorationId,
+      )
+      .map((row) => factoryRunSummary(toFactoryRun(row)));
+  }
+
   runDetail(runId: string): FactoryRunDetail {
     const row = this.requireRow(runId);
     return {
