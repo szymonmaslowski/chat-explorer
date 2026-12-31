@@ -56,24 +56,15 @@ function setup() {
   const shadow = join(root, 'shadow.git');
   let start: ScanResult | null = null;
   let last: ScanResult | null = null;
-  // `reviewed`: the heads the last review saw, as the factory passes them. `phaseDiffMaxLength`:
-  // the cap of the diff since the previous scan, as after a Builder phase.
-  const scan = (
-    reviewed: { path: string; head: string | null }[] | null = null,
-    phaseDiffMaxLength: number | null = null,
-  ) => {
+  // `reviewed`: the heads the last review saw, as the factory passes them.
+  const scan = (reviewed: { path: string; head: string | null }[] | null = null) => {
     const previous = last?.repos.map(({ path, head, base }) => ({ path, head, base })) ?? null;
-    const phaseDiffSince =
-      last && phaseDiffMaxLength !== null
-        ? { snapshot: last.snapshot, maxLength: phaseDiffMaxLength }
-        : null;
     last = scanWorkspace({
       workspace,
       shadow,
       previous,
       reviewed,
       startSnapshot: start?.snapshot ?? null,
-      phaseDiffSince,
     });
     start ??= last;
     return last;
@@ -199,46 +190,6 @@ describe.skipIf(!hasGit)('scanning a workspace (needs git)', () => {
     const result = scan([{ path: 'app', head: docsHead }]);
 
     expect(result.repos[0]).toMatchObject({ roundFrom: mainHead });
-  });
-
-  it('diffs what a phase changed since the previous scan, new files included and lockfiles by name only', () => {
-    const { workspace, scan } = setup();
-    const app = repoWith(workspace, 'app', { 'a.txt': lines(3) });
-    scan();
-    write(join(app, 'a.txt'), lines(3).replace('line 1\n', 'line one\n'));
-    git(app, 'commit', '-q', '-am', 'earlier phase');
-    scan(null, 200_000);
-    write(
-      join(app, 'a.txt'),
-      lines(3).replace('line 1\n', 'line one\n').replace('line 3\n', 'line three\n'),
-    );
-    git(app, 'commit', '-q', '-am', 'this phase');
-    write(join(app, 'new.txt'), 'hello\n');
-    write(join(app, 'pnpm-lock.yaml'), 'lock: contents\n');
-    write(join(workspace, 'notes.md'), 'a note\n');
-
-    const { phaseDiff } = scan(null, 200_000);
-
-    const diff = phaseDiff!.repos[0]!.diff;
-    expect(phaseDiff).toMatchObject({ repos: [{ path: 'app' }], truncated: false });
-    expect(diff).toContain('+line three');
-    expect(diff).not.toContain('+line one');
-    expect(diff).toContain('+hello');
-    expect(diff).toContain('diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml\n(listed by name only)');
-    expect(diff).not.toContain('lock: contents');
-    expect(phaseDiff!.outside).toContain('+a note');
-  });
-
-  it("cuts a phase's diff at its cap and marks it truncated", () => {
-    const { workspace, scan } = setup();
-    const app = repoWith(workspace, 'app', { 'a.txt': lines(3) });
-    scan();
-    write(join(app, 'a.txt'), lines(200));
-
-    const { phaseDiff } = scan(null, 100);
-
-    expect(phaseDiff!.truncated).toBe(true);
-    expect(phaseDiff!.repos[0]!.diff.length + phaseDiff!.outside.length).toBe(100);
   });
 
   it('snapshots files outside any repository and diffs them against the start', () => {

@@ -24,7 +24,6 @@ import type {
   GateRequest,
   GateVerdict,
   NewTranscriptEntry,
-  PhaseDiff,
   PhaseScan,
   ReviewerReport,
 } from '@chat-explorer/shared/factory.js';
@@ -217,7 +216,6 @@ export class RunnerClient {
       failure: string | null;
       report: BuilderReport | ReviewerReport | null;
       afterScan: PhaseScan | null;
-      diff: PhaseDiff | null;
     },
   ) {
     return this.post<FactoryPhase>(`/api/runner/factory/${runId}/phases/${phaseId}/end`, {

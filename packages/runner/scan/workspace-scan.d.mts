@@ -1,6 +1,9 @@
-import type { PhaseDiff, ScanChange } from '@chat-explorer/shared/factory.js';
-
-export type { PhaseDiff, ScanChange };
+export interface ScanChange {
+  path: string;
+  ranges: [number, number][];
+  nameOnly: boolean;
+  untracked: boolean;
+}
 
 export interface ScannedRepo {
   path: string;
@@ -25,8 +28,6 @@ export interface ScanResult {
   repos: ScannedRepo[];
   removed: { path: string; head: string | null }[];
   outside: { changes: ScanChange[]; moreChanges: number; diff: string };
-  // Asked for with `phaseDiffSince`: what the phase changed, capped.
-  phaseDiff: PhaseDiff | null;
 }
 
 export const emptyTree: string;
@@ -37,5 +38,4 @@ export function scanWorkspace(options: {
   previous: { path: string; head: string | null; base: string | null }[] | null;
   reviewed: { path: string; head: string | null }[] | null;
   startSnapshot: string | null;
-  phaseDiffSince?: { snapshot: string; maxLength: number } | null;
 }): ScanResult;

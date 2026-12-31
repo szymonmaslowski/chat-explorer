@@ -408,77 +408,11 @@ function snapshot(options, repos) {
   return shadowGit(options, ['rev-parse', 'HEAD']).output.trim();
 }
 
-// A unified diff's blocks, one per file, each with the path its header names.
-function diffBlocks(diff) {
-  return diff
-    .split(/^(?=diff --git )/m)
-    .filter(Boolean)
-    .map((block) => ({
-      path:
-        /^\+\+\+ b\/(.*)$/m.exec(block)?.[1] ??
-        /^--- a\/(.*)$/m.exec(block)?.[1] ??
-        block.slice(0, block.indexOf('\n')),
-      block,
-    }));
-}
-
-// The blocks as one diff, with the files listed by name only cut to their header.
-const joinBlocks = (blocks, nameOnly) =>
-  blocks
-    .map(({ path, block }) =>
-      nameOnly.has(path)
-        ? `${block.slice(0, block.indexOf('\n'))}\n(listed by name only)\n`
-        : block,
-    )
-    .join('');
-
-// What changed in a repository since `from`: its tracked files, uncommitted changes included, and
-// its new files. A new file too big to count is listed by name only, as in the index.
-function repoPhaseDiff(cwd, from, untracked) {
-  const diffArgs = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '-M'];
-  const tracked = diffBlocks(git([...diffArgs, from ?? emptyTree], { cwd }).output);
-  const tooBig = new Set();
-  const added = untracked.map((path) => {
-    if (lineCount(join(cwd, path)) === null) tooBig.add(path);
-    const block = tooBig.has(path)
-      ? `diff --git a/${path} b/${path}\nnew file\n`
-      : git([...diffArgs, '--no-index', '--', '/dev/null', path], { cwd, allowFailure: true })
-          .output;
-    return { path, block };
-  });
-  const blocks = [...tracked, ...added];
-  const nameOnly = generatedFiles(
-    cwd,
-    blocks.map((entry) => entry.path),
-  );
-  for (const path of tooBig) nameOnly.add(path);
-  return joinBlocks(blocks, nameOnly);
-}
-
-// Cuts each diff in turn to what is left of `maxLength`, marking the result truncated once any is.
-function cappedDiffs(diffs, maxLength) {
-  let left = maxLength;
-  let truncated = false;
-  const capped = diffs.map((diff) => {
-    if (diff.length <= left) {
-      left -= diff.length;
-      return diff;
-    }
-    truncated = true;
-    const kept = diff.slice(0, left);
-    left = 0;
-    return kept;
-  });
-  return { capped, truncated };
-}
-
 // `previous`: the repositories the run's last scan recorded, or null for the start scan, where
 // every repository starts at its head. `reviewed`: their heads the last review saw, or null before
 // any. `startSnapshot`: the start scan's, which the files outside any repository are diffed against.
-// `phaseDiffSince`: for the scan after a Builder phase, the previous scan's snapshot and the cap of
-// the diff of what the phase changed, which starts at each repository's previous head.
 export function scanWorkspace(options) {
-  const { previous, reviewed, startSnapshot, phaseDiffSince = null } = options;
+  const { previous, reviewed, startSnapshot } = options;
   ensureShadow(options);
   const repos = findRepos(options);
   const before = new Map((previous ?? []).map((repo) => [repo.path, repo]));
@@ -505,10 +439,7 @@ export function scanWorkspace(options) {
     const roundFrom =
       reviewedHead === null ? null : (mergeBase(cwd, reviewedHead, head) ?? reviewedHead);
     const changes = repoChanges(cwd, diffFrom, path === '.' ? '' : path, untracked);
-    const phaseFrom = earlier && !replaced ? earlier.head : diffFrom;
-    const phaseDiff = phaseDiffSince ? repoPhaseDiff(cwd, phaseFrom, untracked) : null;
     return {
-      phaseDiff,
       path,
       head,
       base,
@@ -535,30 +466,9 @@ export function scanWorkspace(options) {
   const outsideGenerated = new Set(
     outsideNames.filter((p) => generatedPatterns.some((g) => g.test(p))),
   );
-  let phaseDiff = null;
-  if (phaseDiffSince) {
-    const outsideBlocks = diffBlocks(
-      shadowGit(options, [...diffArgs, phaseDiffSince.snapshot, shadowHead]).output,
-    );
-    const outsideNameOnly = new Set(
-      outsideBlocks
-        .map((entry) => entry.path)
-        .filter((path) => generatedPatterns.some((pattern) => pattern.test(path))),
-    );
-    const { capped, truncated } = cappedDiffs(
-      [...scanned.map((repo) => repo.phaseDiff), joinBlocks(outsideBlocks, outsideNameOnly)],
-      phaseDiffSince.maxLength,
-    );
-    phaseDiff = {
-      repos: scanned.map((repo, index) => ({ path: repo.path, diff: capped[index] })),
-      outside: capped.at(-1),
-      truncated,
-    };
-  }
   return {
     snapshot: shadowHead,
-    phaseDiff,
-    repos: scanned.map(({ phaseDiff: _phaseDiff, ...repo }) => ({
+    repos: scanned.map((repo) => ({
       ...repo,
       changes: repo.changes.slice(0, maxIndexedFiles),
       moreChanges: Math.max(repo.changes.length - maxIndexedFiles, 0),

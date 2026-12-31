@@ -3,7 +3,6 @@ import {
   awaitsDoneScan,
   cappedEntry,
   isActiveFactoryState,
-  phaseDiffMaxLength,
   phaseOf,
   type BuilderReport,
   type FactoryLease,
@@ -257,12 +256,9 @@ export class FactoryWorker {
         {},
         (text) => parseBuilderReport(text),
       );
-      const scan = await this.scanSince(before, {
-        snapshot: before.snapshot,
-        maxLength: phaseDiffMaxLength,
-      });
+      const scan = await this.scanSince(before);
       this.lastScan = scan;
-      await this.endPhase(phaseId, reply, phaseScanOf(scan), scan.phaseDiff);
+      await this.endPhase(phaseId, reply, phaseScanOf(scan));
       await this.report({ type: 'built', report: reply, scan: toWorkspaceScan(scan) });
       return;
     }
@@ -283,7 +279,7 @@ export class FactoryWorker {
       (text) => parseReviewerReport(text, openIds),
     );
     this.lastScan = null;
-    await this.endPhase(phaseId, review, null, null);
+    await this.endPhase(phaseId, review, null);
     await this.report({ type: 'reviewed', report: review });
   }
 
@@ -292,7 +288,6 @@ export class FactoryWorker {
     phaseId: string,
     report: BuilderReport | ReviewerReport,
     afterScan: PhaseScan | null,
-    diff: ScanResult['phaseDiff'],
   ) {
     await this.options.client
       .factoryPhaseEnd(this.run.id, this.lease.leaseId, phaseId, {
@@ -300,7 +295,6 @@ export class FactoryWorker {
         failure: null,
         report,
         afterScan,
-        diff,
       })
       .catch((error: unknown) => this.onReportError(error));
   }
@@ -324,23 +318,15 @@ export class FactoryWorker {
         ...end,
         report: null,
         afterScan: null,
-        diff: null,
       })
       .catch((reportError: unknown) => this.onReportError(reportError));
   }
 
-  private scanSince(
-    previous: WorkspaceScan | null,
-    phaseDiffSince: { snapshot: string; maxLength: number } | null = null,
-  ) {
-    return this.scan(previous, this.run.progress.startScan?.snapshot ?? null, phaseDiffSince);
+  private scanSince(previous: WorkspaceScan | null) {
+    return this.scan(previous, this.run.progress.startScan?.snapshot ?? null);
   }
 
-  private async scan(
-    previous: WorkspaceScan | null,
-    startSnapshot: string | null,
-    phaseDiffSince: { snapshot: string; maxLength: number } | null = null,
-  ) {
+  private async scan(previous: WorkspaceScan | null, startSnapshot: string | null) {
     const { engine } = this.options;
     if (!engine.scanWorkspace) throw new PhaseFailedError('This runner cannot scan workspaces.');
     const result = await this.unlessInterrupted(
@@ -351,7 +337,6 @@ export class FactoryWorker {
         reviewed:
           this.run.progress.reviewedScan?.repos.map(({ path, head }) => ({ path, head })) ?? null,
         startSnapshot,
-        phaseDiffSince,
       }),
     );
     // A repository removed earlier in the run stays reported, since the review covers the whole run.

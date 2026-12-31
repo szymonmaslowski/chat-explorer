@@ -650,7 +650,7 @@ export const migrations = [
   `
   -- One record per Builder or Reviewer phase of a factory run, in the order they started: the
   -- message it was sent and the scan that was based on, how it ended and its parsed reply, and
-  -- for a Builder phase the scan after it and a capped diff of what it changed. The transcript
+  -- for a Builder phase the scan after it. The transcript
   -- counters cap how much of what the phase did is kept.
   CREATE TABLE factory_phases (
     id TEXT PRIMARY KEY,
@@ -668,7 +668,6 @@ export const migrations = [
     failure TEXT,
     report TEXT,
     after_scan TEXT,
-    diff TEXT,
     transcript_entries INTEGER NOT NULL DEFAULT 0,
     transcript_length INTEGER NOT NULL DEFAULT 0,
     transcript_truncated INTEGER NOT NULL DEFAULT 0

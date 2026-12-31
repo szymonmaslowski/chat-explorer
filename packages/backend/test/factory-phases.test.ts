@@ -83,7 +83,6 @@ describe('factory phase records', () => {
       failure: null,
       report: builderReport,
       afterScan: phaseScan,
-      diff: { repos: [{ path: 'app', diff: '+button' }], outside: '', truncated: false },
     });
 
     expect(factory.runDetail(run.id)).toMatchObject({
@@ -102,7 +101,6 @@ describe('factory phase records', () => {
           outcome: 'answered',
           report: builderReport,
           afterScan: phaseScan,
-          diff: { repos: [{ path: 'app', diff: '+button' }] },
         },
       ],
     });
@@ -162,7 +160,6 @@ describe('factory phase records', () => {
         failure: null,
         report: review,
         afterScan: null,
-        diff: null,
       }),
     ).toThrow(/isn't a builder's report/);
   });
@@ -274,7 +271,6 @@ describe('factory events', () => {
       failure: null,
       report: builderReport,
       afterScan: phaseScan,
-      diff: null,
     });
 
     const factoryEvents = events

@@ -4,7 +4,6 @@ import type {
   FactoryPhase,
   FactoryPhaseOutcome,
   FactoryPhaseRole,
-  PhaseDiff,
   PhaseScan,
   ReviewerReport,
   TranscriptEntry,
@@ -27,7 +26,6 @@ export interface FactoryPhaseRow {
   failure: string | null;
   report: string | null;
   after_scan: string | null;
-  diff: string | null;
   transcript_entries: number;
   transcript_length: number;
   transcript_truncated: number;
@@ -60,7 +58,6 @@ export function toFactoryPhase(row: FactoryPhaseRow): FactoryPhase {
     outcome: row.outcome,
     failure: row.failure,
     afterScan: parsed<PhaseScan>(row.after_scan),
-    diff: parsed<PhaseDiff>(row.diff),
     transcriptTruncated: row.transcript_truncated === 1,
   };
   return row.role === 'builder'

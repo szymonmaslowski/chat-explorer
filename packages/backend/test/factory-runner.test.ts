@@ -56,14 +56,6 @@ function fakeFactoryEngine(replies: Reply[]) {
         ],
         removed: [],
         outside: { changes: [], moreChanges: 0, diff: '' },
-        // After a Builder phase, a diff of what it did, as the scan makes it.
-        phaseDiff: request.phaseDiffSince
-          ? {
-              repos: [{ path: 'app', diff: `+head ${workspace.head}` }],
-              outside: '',
-              truncated: false,
-            }
-          : null,
       };
     },
     startPhase(spec) {
@@ -281,7 +273,6 @@ describe('a factory run driven by the runner', () => {
       message: expect.stringContaining('Add a save button'),
       report: { summary: 'Built the button' },
       afterScan: { repos: [{ path: 'app', head: sha(2) }] },
-      diff: { repos: [{ path: 'app', diff: '+head 2' }], truncated: false },
       endedAt: expect.any(Number),
     });
     expect(phases[1]).toMatchObject({

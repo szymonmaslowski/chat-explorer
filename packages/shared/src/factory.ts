@@ -122,18 +122,6 @@ export interface PhaseScan {
   takenAt: number;
 }
 
-// What one Builder phase changed: a unified diff per repository from its head before the phase,
-// uncommitted and new files included, and one of the files outside any repository. Lockfiles and
-// generated or binary files appear by name only. `truncated`: the cap cut it short.
-export interface PhaseDiff {
-  repos: { path: string; diff: string }[];
-  outside: string;
-  truncated: boolean;
-}
-
-// The most a phase's diff holds, in characters, across its repositories and the files outside.
-export const phaseDiffMaxLength = 200_000;
-
 // How a phase ended: with a reply that parsed, failed (a reply that wasn't the JSON twice, an
 // error, a phase that stopped making progress or whose container stopped), cancelled by the fork,
 // or interrupted by the runner stopping, after which the next runner runs the phase again.
@@ -159,9 +147,8 @@ interface FactoryPhaseFields {
   outcome: FactoryPhaseOutcome | null;
   // Why it didn't answer, for any outcome but answered.
   failure: string | null;
-  // A Builder phase that answered: the scan taken after it, and what it changed.
+  // A Builder phase that answered: the scan taken after it.
   afterScan: PhaseScan | null;
-  diff: PhaseDiff | null;
   // Its transcript hit the cap, and later entries were dropped.
   transcriptTruncated: boolean;
 }

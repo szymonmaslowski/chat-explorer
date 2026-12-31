@@ -17,7 +17,6 @@ import {
   type FactoryRunDetail,
   type GateRecord,
   type NewTranscriptEntry,
-  type PhaseDiff,
   type PhaseScan,
   type ReviewerReport,
   type TranscriptPage,
@@ -526,7 +525,6 @@ export class FactoryStore {
       failure: string | null;
       report: BuilderReport | ReviewerReport | null;
       afterScan: PhaseScan | null;
-      diff: PhaseDiff | null;
     },
   ) {
     const run = this.requireLease(runId, leaseId);
@@ -540,15 +538,13 @@ export class FactoryStore {
     }
     const builderAnswer = end.outcome === 'answered' && phase.role === 'builder';
     this.db.run(
-      `UPDATE factory_phases SET ended_at = ?, outcome = ?, failure = ?, report = ?, after_scan = ?,
-         diff = ?
+      `UPDATE factory_phases SET ended_at = ?, outcome = ?, failure = ?, report = ?, after_scan = ?
        WHERE id = ?`,
       this.now(),
       end.outcome,
       end.outcome === 'answered' ? null : end.failure,
       end.report ? JSON.stringify(end.report) : null,
       builderAnswer && end.afterScan ? JSON.stringify(end.afterScan) : null,
-      builderAnswer && end.diff ? JSON.stringify(end.diff) : null,
       phaseId,
     );
     return this.publishPhase(phaseId, run.exploration_id);

@@ -74,8 +74,6 @@ export interface ScanRequest {
   previous: { path: string; head: string | null; base: string | null }[] | null;
   reviewed: { path: string; head: string | null }[] | null;
   startSnapshot: string | null;
-  // After a Builder phase: the previous scan's snapshot and the cap of the phase's diff.
-  phaseDiffSince: { snapshot: string; maxLength: number } | null;
 }
 
 // One live engine process for one fork. Messages can be sent while it works; it reads them at its

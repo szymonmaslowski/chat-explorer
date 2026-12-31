@@ -110,7 +110,6 @@ describe("a workspace scan's container", () => {
         previous: null,
         reviewed: null,
         startSnapshot: null,
-        phaseDiffSince: null,
       },
       options,
     );
@@ -150,7 +149,7 @@ describe('the review credential', () => {
       phaseDockerArguments(phase('builder', { signing }), options),
       phaseDockerArguments(phase('reviewer'), options),
       scanDockerArguments(
-        { ...fork, previous: null, reviewed: null, startSnapshot: null, phaseDiffSince: null },
+        { ...fork, previous: null, reviewed: null, startSnapshot: null },
         options,
       ),
     ];
@@ -230,24 +229,8 @@ describe("a scan's output", () => {
     expect(() => checkedScan({ ...output('app'), snapshot: 'main' })).toThrow(ScanOutputError);
   });
 
-  const withPhaseDiff = (path: string, diff: string) => ({
-    ...output('app'),
-    phaseDiff: { repos: [{ path, diff }], outside: '', truncated: false },
-  });
-
-  it.each([
-    ['over the cap it was given', withPhaseDiff('app', 'x'.repeat(11))],
-    ['for a repository outside the workspace', withPhaseDiff('../elsewhere', '+x')],
-  ])("is refused with a phase's diff %s", (_, scan) => {
-    expect(() => checkedScan(scan, 10)).toThrow(ScanOutputError);
-  });
-
-  it("carries a phase's diff within its cap", () => {
-    expect(checkedScan(withPhaseDiff('app', '+x'), 10).phaseDiff).toEqual({
-      repos: [{ path: 'app', diff: '+x' }],
-      outside: '',
-      truncated: false,
-    });
+  it('carries a valid scan', () => {
+    expect(checkedScan(output('app')).repos.map((repo) => repo.path)).toEqual(['app']);
   });
 });
 

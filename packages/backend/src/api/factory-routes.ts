@@ -4,7 +4,6 @@ import {
   factoryStopReasons,
   findingAnswerStatuses,
   findingSeverities,
-  phaseDiffMaxLength,
   transcriptEntryKinds,
   transcriptEntryMaxLength,
 } from '@chat-explorer/shared/factory.js';
@@ -106,13 +105,6 @@ const phaseScan = z.object({
   outside: z.object({ changes: scanChanges, moreChanges: z.number().int().min(0) }),
   takenAt: z.number().int(),
 });
-const phaseDiff = z.object({
-  repos: z
-    .array(z.object({ path: z.string().max(1_000), diff: z.string().max(phaseDiffMaxLength) }))
-    .max(500),
-  outside: z.string().max(phaseDiffMaxLength),
-  truncated: z.boolean(),
-});
 const phaseStartBody = z.object({
   leaseId: z.string(),
   role: z.enum(factoryPhaseRoles),
@@ -127,7 +119,6 @@ const phaseEndBody = z.object({
   failure: text.nullable(),
   report: z.union([builderReport, reviewerReport]).nullable(),
   afterScan: phaseScan.nullable(),
-  diff: phaseDiff.nullable(),
 });
 const transcriptBody = z.object({
   leaseId: z.string(),
