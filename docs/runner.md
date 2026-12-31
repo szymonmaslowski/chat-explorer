@@ -106,6 +106,8 @@ stateDiagram-v2
 
 A reply that isn't the JSON gets one retry, then the run stops failed. An `approved` with any finding still open counts as changes requested. An earlier finding the Reviewer doesn't mark resolved stays open.
 
+**Why a phase stopped.** Phase containers run without `--rm`, so when one stops without answering the engine reads `docker inspect`'s State, its exit code and whether the kernel killed it for memory, then removes it (`inspectAndRemove` in `packages/runner/src/factory/phase-exit.ts`). Before each phase it removes any container of that name a stopped runner left behind. A sleep watch ticks every 10 s during a phase and flags a wall-clock jump of a minute or three ticks, whichever is longer, which timers that don't run while the computer sleeps explain (`sleep-watch.ts`). The failure is worded for a person, such as "out of memory (6 GB limit)" or "exited with code 1:" with the last lines of its standard error, adding that the computer slept when it did, in the phase's record and the run's stop detail.
+
 **The phases' proxy profile.** Each phase gets its own pass (`phase-<fork id>`) with `tools: false`, so the proxy refuses the daemon's tools host to it as well as the main port. It reaches the model through the proxy's token swap, and the package registries (npm, PyPI, crates.io and rustup, Go modules) within the runner's `coding.allowedHosts` (`phaseNetwork` in `run-spec.ts`). It never reaches the git host: the GitHub entry isn't a registry, and a phase lands nothing.
 
 **Scans.** At the start, after each Builder phase and at Done, the runner scans the workspace in a container named `chat-explorer-scan-<fork id>`, with `--network none`, the workspace read-only and only the shadow repository writable (`packages/runner/scan/workspace-scan.mjs`).
@@ -117,6 +119,12 @@ A reply that isn't the JSON gets one retry, then the run stops failed. An `appro
 
 The Reviewer's message, about 1k tokens, has the task, each repository's whole-run and round ranges for it to diff itself, an index of changed files with line ranges (lockfiles, builds, minified files and files `.gitattributes` marks `-diff` or `linguist-generated` by name only), the Builder's report as its claims, and from round 2 the open findings with the Builder's answers. Only the files outside any repository come as a diff, in its `/tmp`.
 
+**Phase records.** Each phase has a record in `factory_phases` (`factory/:id/phases`, then `phases/:phaseId/end`). It keeps the state, round, model and effort (null: there is no effort setting), the start and end times, the exact message the phase was sent, and the scan it was based on: for a Reviewer the scan with its ranges and index of changed files, for a Builder the run's last scan, which keeps no index. A phase ends answered, with its parsed reply and, for a Builder, the scan after it; failed, with why and the container's exit facts; cancelled, with the fork's reason; or interrupted, when the runner stopped. A phase still open when its run ends closes with the run's reason, and one a stopped runner left open closes as interrupted when the next runner runs it again. The scans and the end have their times on the run: each scan's `takenAt`, and `endedAt` with the end state. Runs from before these records come back with `phaseHistory` false and what their `progress` holds.
+
+**Transcripts.** While a phase works, the runner sends its text, each tool call with the summary line the conversation shows for it (`toolSummary` in `packages/shared/src/tool-summary.ts`) and each tool's result, in batches a second apart or 50 at a time (`phases/:phaseId/transcript`). A call and its result share a `stepId`. An entry over about 4 KB keeps its first 1 KB and last 3 KB, with a mark of what was left out between, since a test or build output ends with its counts and failures; a phase keeps at most 2,000 entries or 2 M characters, and is marked truncated past that.
+
+**What the page reads.** `GET /api/forks/:id/factory-runs` lists a fork's runs, `GET /api/factory-runs/:id` gives one with its phases in order and its gate verdicts, and `GET /api/factory-phases/:id/transcript?after=&limit=` pages a transcript. The chat's events carry `factory-run.updated`, `factory-phase.updated` and `factory-transcript.added`, so the page follows a run live.
+
 ## The review gate
 
 After Done, a fork that opened a pull request from a reviewed repository calls `post_review_gate(pr, repoPath)`. The daemon hands the question to the runner (`gates/claim`, `gates/:id/verdict`), which checks, on the Mac (`packages/runner/src/factory/review-gate.ts`):
@@ -125,7 +133,7 @@ After Done, a fork that opened a pull request from a reviewed repository calls `
 2. the repository was clean at Done;
 3. the pull request's head, read from the git host, is exactly the head recorded at Done.
 
-If all three hold, it posts a successful `agent-review` check run on that head, with the review App. Otherwise the tool gets the reason. Only the fork's newest run counts, and only once it ended Done.
+If all three hold, it posts a successful `agent-review` check run on that head, with the review App. Otherwise the tool gets the reason. Only the fork's newest run counts, and only once it ended Done. Each verdict, posted or refused with its reason, is kept on that run with the pull request's number and the repository's path (`gates`), so the run's page can link the pull request.
 
 **Setting up the review App.** It's a second GitHub App, beside the one forks push with ([runner-github-credential.md](runner-github-credential.md)), and only the runner uses it.
 
