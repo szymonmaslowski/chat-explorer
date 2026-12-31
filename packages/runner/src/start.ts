@@ -4,6 +4,7 @@ import { capabilitiesReport } from './capabilities.js';
 import { claudeCodeEngine, containerName, factoryFolders, forkFolders } from './claude-engine.js';
 import { reviewAppHost, reviewGate, unconfiguredGate } from './factory/review-gate.js';
 import { diskGuard } from './disk-guard.js';
+import { runnerEnginePaths } from './engine-paths.js';
 import {
   buildImage,
   hasImage,
@@ -97,7 +98,8 @@ export async function startRunner(options: StartRunnerOptions) {
     },
     (error: Error) => options.log(error.message),
   );
-  const egressPath = join(options.runnerPath, 'egress');
+  const enginePaths = runnerEnginePaths(options);
+  const { egressPath } = enginePaths;
   await ensureEgress({ image, port: options.port, toolsPort: options.toolsPort, egressPath });
   const configured = readRunnerConfig(options.runnerPath);
   const codingOff = await codingStaysOff(configured, options.baseUrl);
@@ -139,12 +141,6 @@ export async function startRunner(options: StartRunnerOptions) {
   setInterval(() => void reportCapabilities(), 30_000).unref();
   void reportCapacity();
   void reportCapabilities();
-  const enginePaths = {
-    forksPath: join(options.runnerPath, 'forks'),
-    filesPath: options.filesPath,
-    workspacesPath: options.workspacesPath,
-    egressPath,
-  };
   removeLeftoverCredentials(
     enginePaths.forksPath,
     (forkId) => forkFolders(enginePaths, { forkId, explorationId: '', coding: false }).credentials,

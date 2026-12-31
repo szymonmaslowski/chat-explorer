@@ -32,6 +32,7 @@ export interface FactoryPhaseRow {
   transcript_entries: number;
   transcript_length: number;
   transcript_truncated: number;
+  backfilled: number;
 }
 
 export interface TranscriptEntryRow {
@@ -42,6 +43,7 @@ export interface TranscriptEntryRow {
   step_id: string | null;
   text: string;
   truncated: number;
+  backfilled: number;
   created_at: number;
 }
 
@@ -65,6 +67,7 @@ export function toFactoryPhase(row: FactoryPhaseRow): FactoryPhase {
     hostSlept: row.host_slept === 1,
     afterScan: parsed<PhaseScan>(row.after_scan),
     transcriptTruncated: row.transcript_truncated === 1,
+    backfilled: row.backfilled === 1,
   };
   return row.role === 'builder'
     ? { ...fields, role: 'builder', report: parsed<BuilderReport>(row.report) }
@@ -80,5 +83,6 @@ export const toTranscriptEntry = (row: TranscriptEntryRow, runId: string): Trans
   stepId: row.step_id,
   text: row.text,
   truncated: row.truncated === 1,
+  backfilled: row.backfilled === 1,
   createdAt: row.created_at,
 });
