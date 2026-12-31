@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  transcriptEntryMaxLength,
+  transcriptEntryHeadLength,
+  transcriptEntryTailLength,
   transcriptMaxEntries,
   type PhaseScan,
   type WorkspaceScan,
@@ -180,14 +181,19 @@ describe('factory phase records', () => {
 });
 
 describe('a phase transcript', () => {
-  it('cuts each entry to its cap and reads in pages', () => {
+  it('cuts a long entry to its first and last part, with what was left out, and reads in pages', () => {
     const { factory, claimedRun, startBuilder } = setup();
     const { run, leaseId } = claimedRun();
     const phase = startBuilder(run.id, leaseId);
     factory.addTranscript(run.id, leaseId, phase.id, [
       { kind: 'text', toolName: null, text: 'Looking at the toolbar.', truncated: false },
       { kind: 'tool', toolName: 'Read', text: 'Reading toolbar.ts', truncated: false },
-      { kind: 'tool-result', toolName: null, text: 'x'.repeat(5_000), truncated: false },
+      {
+        kind: 'tool-result',
+        toolName: null,
+        text: `${'a'.repeat(2_000)}${'b'.repeat(2_000)}${'c'.repeat(3_000)}`,
+        truncated: false,
+      },
     ]);
 
     const first = factory.transcript(phase.id, 0, 2);
@@ -201,7 +207,9 @@ describe('a phase transcript', () => {
       entries: [{ kind: 'tool-result', truncated: true }],
       nextAfter: null,
     });
-    expect(second.entries[0]!.text).toHaveLength(transcriptEntryMaxLength);
+    expect(second.entries[0]!.text).toBe(
+      `${'a'.repeat(transcriptEntryHeadLength)}\n\n[… 2904 characters left out …]\n\n${'b'.repeat(72)}${'c'.repeat(transcriptEntryTailLength - 72)}`,
+    );
   });
 
   it('drops entries past the phase cap and marks the phase truncated', () => {

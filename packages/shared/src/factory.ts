@@ -177,8 +177,12 @@ export type FactoryPhase = FactoryPhaseFields &
 export const transcriptEntryKinds = ['text', 'tool', 'tool-result'] as const;
 export type TranscriptEntryKind = (typeof transcriptEntryKinds)[number];
 
-// The most one entry's text holds, and how many entries and characters a phase's transcript keeps.
-export const transcriptEntryMaxLength = 4_096;
+// A long entry keeps its start and its end, where a test or build output has its counts and
+// failures, with a mark of what was left out between: at most this long, mark included. And how
+// many entries and characters a phase's transcript keeps.
+export const transcriptEntryHeadLength = 1_024;
+export const transcriptEntryTailLength = 3_072;
+export const transcriptEntryMaxLength = transcriptEntryHeadLength + transcriptEntryTailLength + 64;
 export const transcriptMaxEntries = 2_000;
 export const transcriptMaxLength = 2_000_000;
 
@@ -248,13 +252,15 @@ export const factoryRunSummary = (run: FactoryRun): FactoryRunSummary => ({
   endedAt: run.endedAt,
 });
 
-// Cuts a transcript entry's text to its cap.
+// Cuts a transcript entry's text to its start and end. A text already cut stays as it is.
 export function cappedEntry(entry: Omit<NewTranscriptEntry, 'truncated'>): NewTranscriptEntry {
-  const truncated = entry.text.length > transcriptEntryMaxLength;
+  const { text } = entry;
+  if (text.length <= transcriptEntryMaxLength) return { ...entry, truncated: false };
+  const leftOut = text.length - transcriptEntryHeadLength - transcriptEntryTailLength;
   return {
     ...entry,
-    text: truncated ? entry.text.slice(0, transcriptEntryMaxLength) : entry.text,
-    truncated,
+    text: `${text.slice(0, transcriptEntryHeadLength)}\n\n[… ${leftOut} characters left out …]\n\n${text.slice(-transcriptEntryTailLength)}`,
+    truncated: true,
   };
 }
 
