@@ -649,9 +649,9 @@ export const migrations = [
   `,
   `
   -- One record per Builder or Reviewer phase of a factory run, in the order they started: the
-  -- message it was sent and the scan that was based on, how it ended and its parsed reply, and
-  -- for a Builder phase the scan after it. The transcript
-  -- counters cap how much of what the phase did is kept.
+  -- message it was sent and the scan it was based on, how it ended and its parsed reply, and for
+  -- a Builder phase the scan after it. The transcript counters cap how much of what the phase did
+  -- is kept.
   CREATE TABLE factory_phases (
     id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL REFERENCES factory_runs (id) ON DELETE CASCADE,
