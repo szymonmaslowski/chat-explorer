@@ -75,6 +75,7 @@ const builderSession = [
   said(311, 'Done!'),
   runner(320, jsonRetryPrompt),
   said(321, 'Still prose'),
+  runner(710, '# Task\n\nAdd a reset button\n\nThe workspace is /workspace.'),
 ];
 const reviewerSession = [
   runner(120, '# Review, round 1 of 5\n\nThe workspace is /workspace, read-only.'),
@@ -96,7 +97,13 @@ function setup() {
     id: string,
     forkId: string,
     explorationId: string,
-    run: { from: number; to: number; state: string; stopReason?: string; stopDetail?: string },
+    run: {
+      from: number;
+      to: number | null;
+      state: string;
+      stopReason?: string;
+      stopDetail?: string;
+    },
   ) =>
     database.run(
       `INSERT INTO factory_runs (id, fork_id, exploration_id, task, state, round, stop_reason,
@@ -109,8 +116,8 @@ function setup() {
       run.stopReason ?? null,
       JSON.stringify({ stopDetail: run.stopDetail ?? null }),
       at(run.from),
-      at(run.to),
-      at(run.to),
+      at(run.to ?? run.from),
+      run.to === null ? null : at(run.to),
     );
   insertRun('factory_a', mainFork.id, exploration.id, { from: 100, to: 200, state: 'done' });
   insertRun('factory_b', mainFork.id, exploration.id, {
@@ -126,6 +133,7 @@ function setup() {
     state: 'done',
   });
   insertRun('factory_d', mainFork.id, exploration.id, { from: 500, to: 600, state: 'done' });
+  insertRun('factory_e', mainFork.id, exploration.id, { from: 700, to: null, state: 'building' });
   database.close();
   const factory = join(runnerPath, 'forks', mainFork.id, 'factory');
   for (const [folder, lines] of [
@@ -209,7 +217,22 @@ describe('the factory backfill', () => {
         'factory_d',
         `no runner message in its fork's session files between ${new Date(at(500)).toISOString()} and ${new Date(at(600)).toISOString()}`,
       ],
+      ['factory_e', 'still active: run the backfill again once it has ended'],
     ]);
+  });
+
+  it('leaves a run that is still active for later, listing it with why', () => {
+    const { backfill, read } = setup();
+
+    const report = backfill(true);
+
+    expect(report.unmatched).toContainEqual({
+      run: expect.objectContaining({ id: 'factory_e' }),
+      reason: 'still active: run the backfill again once it has ended',
+    });
+    expect(read("SELECT COUNT(*) AS count FROM factory_phases WHERE run_id = 'factory_e'")).toEqual(
+      [{ count: 0 }],
+    );
   });
 
   it('writes nothing on a dry run', () => {
@@ -236,6 +259,7 @@ describe('the factory backfill', () => {
       { id: 'factory_b', state: 'stopped', stop_reason: 'failed', phase_history: 1 },
       { id: 'factory_c', state: 'done', stop_reason: null, phase_history: 0 },
       { id: 'factory_d', state: 'done', stop_reason: null, phase_history: 0 },
+      { id: 'factory_e', state: 'building', stop_reason: null, phase_history: 0 },
     ]);
     expect(read<{ backfilled: number }>('SELECT DISTINCT backfilled FROM factory_phases')).toEqual([
       { backfilled: 1 },

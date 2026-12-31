@@ -311,6 +311,14 @@ export function backfillFactoryRuns(options: {
     const forksPath = join(runnerPath, 'forks');
     const report: BackfillReport = { planned: [], unmatched: [], written: [], backupPath: null };
     for (const run of runsWithoutPhaseHistory(database)) {
+      // Its history isn't final: the next runner resumes it and records its phases live.
+      if (run.endedAt === null) {
+        report.unmatched.push({
+          run,
+          reason: 'still active: run the backfill again once it has ended',
+        });
+        continue;
+      }
       const folders = factoryFolders({ forksPath }, run.forkId);
       const sessions = {
         builder: readSessionEvents(folders.builderSessions),
