@@ -11,7 +11,16 @@ import {
   readNewTranscriptLines,
 } from './post-tool-use.js';
 import { type PendingFork } from '@chat-explorer/shared/protocol.js';
-import { blockOutput, endedTurn, readSinceLastStop, saveStopState, stopDecision } from './stop.js';
+import { pullRequestBranchByGh } from './pull-request-branch.js';
+import {
+  blockOutput,
+  endedTurn,
+  readSinceLastStop,
+  saveStopState,
+  stopDecision,
+  turnEntries,
+} from './stop.js';
+import { forksNamed, type PullRequestBranch } from './turn-forks.js';
 
 async function readStdin() {
   const chunks: Buffer[] = [];
@@ -30,7 +39,12 @@ interface HookInput {
 const hookNames = ['post-compact', 'post-tool-use', 'stop'];
 
 // Hooks run inside the user's Claude session, so they never start the daemon and never fail.
-export async function runHook(name: string, config: Config) {
+// `pullRequestBranch`: how the turn-end hook looks up a pull request's branch; tests give their own.
+export async function runHook(
+  name: string,
+  config: Config,
+  options: { pullRequestBranch?: () => PullRequestBranch } = {},
+) {
   if (!hookNames.includes(name)) return;
   try {
     const input: HookInput = JSON.parse(await readStdin());
@@ -41,7 +55,7 @@ export async function runHook(name: string, config: Config) {
       name === 'post-compact'
         ? await postCompact(request, input.session_id)
         : name === 'stop'
-          ? await stop(request, input, config)
+          ? await stop(request, input, config, options.pullRequestBranch)
           : await postToolUse(request, input, config);
     if (output) process.stdout.write(JSON.stringify(output));
   } catch {
@@ -80,7 +94,13 @@ async function postToolUse(request: DaemonRequest, input: HookInput, config: Con
 
 // At a turn end: work the turn did without posting reaches the chat's main fork as an update, and a
 // session that stopped listening is sent back to wait for feedback.
-async function stop(request: DaemonRequest, input: HookInput, config: Config) {
+// `pullRequestBranch`: how a pull request's branch is looked up when the turn doesn't show it.
+async function stop(
+  request: DaemonRequest,
+  input: HookInput,
+  config: Config,
+  pullRequestBranch: () => PullRequestBranch = pullRequestBranchByGh,
+) {
   const session = `/api/internal/sessions/${encodeURIComponent(input.session_id!)}`;
   const { attached, listening } = await request<{ attached: boolean; listening: boolean }>(
     `${session}/listening`,
@@ -100,7 +120,8 @@ async function stop(request: DaemonRequest, input: HookInput, config: Config) {
   saveStopState(hooksFolder, input.session_id!, read.position, decision.blocks);
   // A post that fails still leaves the session to be sent back to listen.
   if (turn.update) {
-    await request(`${session}/update`, { json: { content: turn.update } }).catch(() => {});
+    const forkIds = forksNamed(turnEntries(read.lines), pullRequestBranch());
+    await request(`${session}/update`, { json: { content: turn.update, forkIds } }).catch(() => {});
   }
   if (decision.stopped) await request(`${session}/stopped`, { method: 'POST' });
   return decision.block ? blockOutput : null;
