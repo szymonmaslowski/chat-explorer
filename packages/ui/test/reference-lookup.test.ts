@@ -1,13 +1,13 @@
 import type { Reference } from '@shared/references';
 import type { Exploration, ExplorationListItem, Fork } from '@shared/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-// The open chat's store is taken as it is, with no daemon behind it.
-vi.mock('../src/lib/event-stream', () => ({ openEventStream: () => ({ close: () => {} }) }));
 import { reactive } from 'vue';
 import { knownChats, rememberChats } from '../src/lib/known-chats';
 import { forkFacts, openChatFacts, referenceLookup } from '../src/lib/reference-lookup';
 import { openExploration } from '../src/stores/exploration';
+
+// The open chat's store is taken as it is, with no daemon behind it.
+vi.mock('../src/lib/event-stream', () => ({ openEventStream: () => ({ close: () => {} }) }));
 
 const fork = (changes: Partial<Fork> = {}) =>
   ({
