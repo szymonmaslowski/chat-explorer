@@ -1,6 +1,6 @@
 import type { ClaudeModel } from './models.js';
 import type { RegistryName } from './network.js';
-import type { ArrangeBoardInput, ForkAwareness } from './types.js';
+import type { ArrangeBoardInput, BoardColumn, ForkAwareness } from './types.js';
 
 // What Claude asks to do, waiting for the user's approval on a card in the conversation. The
 // backend runs the stored, approved version; Claude has no part in it after asking.
@@ -85,7 +85,20 @@ export interface RequestItem {
   detail: string | null;
   // The fork, note, group or message it made.
   resultId: string | null;
+  // Where things stood on the board when Claude asked, for a board item. The daemon records it;
+  // Claude's input and the user's edits never reach it. Left out of cards made before it existed,
+  // and of a column being added.
+  before?: BoardBefore | undefined;
 }
+
+// A board as it was before a board item: the column a fork was in (null: Ungrouped) and its place
+// there, the forks a deleted column held, a column's old name, or a column's place on the board.
+// Places count from 1.
+export type BoardBefore =
+  | { action: 'move_fork'; forkId: string; column: BoardColumn | null; place: number }
+  | { action: 'delete_column'; column: BoardColumn; forkIds: string[] }
+  | { action: 'rename_column'; column: BoardColumn }
+  | { action: 'move_column'; column: BoardColumn; place: number };
 
 export const requestStatuses = ['waiting', 'approved', 'rejected'] as const;
 export type RequestStatus = (typeof requestStatuses)[number];
@@ -285,7 +298,32 @@ export function describeAction(action: RequestAction): string {
     case 'note_deletion':
       return `Delete note ${action.noteId}`;
     case 'board':
-      return `Board: ${action.input.action.replace('_', ' ')}`;
+      return describeBoardInput(action.input);
+  }
+}
+
+// Columns stay as Claude named them, by id or by name, and forks by id: the card shows the names
+// and titles it knows.
+function describeBoardInput(input: ArrangeBoardInput): string {
+  const column = input.column ?? '';
+  switch (input.action) {
+    case 'add_column':
+      return `Add the column ${input.name ?? ''}`;
+    case 'rename_column':
+      return `Rename ${column} to ${input.name ?? ''}`;
+    case 'delete_column':
+      return `Delete ${column} (its forks go to Ungrouped)`;
+    case 'move_column':
+      return input.afterColumn
+        ? `Move the column ${column} after ${input.afterColumn}`
+        : `Move the column ${column} first`;
+    case 'move_fork': {
+      const fork = input.forkId ?? 'a fork';
+      const target = input.column ?? 'Ungrouped';
+      if (input.afterForkId) return `Move ${fork} to ${target}, after ${input.afterForkId}`;
+      if (input.afterForkId === null) return `Move ${fork} first in ${target}`;
+      return input.column ? `Move ${fork} last in ${target}` : `Move ${fork} to Ungrouped`;
+    }
   }
 }
 
