@@ -49,7 +49,12 @@ afterEach(async () => {
 });
 
 // Runs the hook as the agent's engine does at a turn end, and returns what it printed.
-async function turnEnd(lines: string[], stopHookActive = false) {
+// `branchOf` stands in for the git host, which looks a pull request's branch up.
+async function turnEnd(
+  lines: string[],
+  stopHookActive = false,
+  branchOf: (pullRequest: number) => string | null = () => null,
+) {
   writeFileSync(transcriptPath, lines.map((line) => `${line}\n`).join(''));
   const input = {
     session_id: 'session-a',
@@ -67,7 +72,7 @@ async function turnEnd(lines: string[], stopHookActive = false) {
     return true;
   });
   try {
-    await runHook('stop', loadConfig());
+    await runHook('stop', loadConfig(), { pullRequestBranch: () => branchOf });
   } finally {
     write.mockRestore();
     Object.defineProperty(process, 'stdin', stdin);
@@ -123,6 +128,35 @@ describe('the turn-end hook', () => {
     expect(third).toBe('');
     expect(hub.status(explorationId)).toBe('paused');
     expect(store.readFork(mainForkId).messages).toHaveLength(3);
+  });
+
+  it('posts the turn’s work to the forks it pushed and merged to, as well as the main fork', async () => {
+    const { store, answer, mainForkId } = context;
+    const pushed = store.forkAtAnswer(answer.id);
+    const merged = store.forkAtAnswer(answer.id);
+    const updates = (forkId: string) =>
+      store
+        .readFork(forkId)
+        .messages.filter((message) => message.forkId === forkId && message.kind === 'update')
+        .map((message) => message.text);
+
+    await turnEnd(
+      [
+        prompt('Ship both'),
+        bash(`git push origin fork/${pushed.id}/topic`),
+        bash('gh pr merge 7 --auto'),
+        text('Shipped.'),
+      ],
+      false,
+      (pullRequest) => (pullRequest === 7 ? `fork/${merged.id}/other` : null),
+    );
+
+    const steps = `Shipped.\n\n**Steps**\n\n- Running git push origin fork/${pushed.id}/topic\n- Running gh pr merge 7 --auto`;
+    expect([updates(mainForkId), updates(pushed.id), updates(merged.id)]).toEqual([
+      [steps],
+      [`Work this session did about this fork:\n\n${steps}`],
+      [`Work this session did about this fork:\n\n${steps}`],
+    ]);
   });
 
   it('prints and posts nothing for a session attached to no chat', async () => {

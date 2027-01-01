@@ -109,3 +109,53 @@ describe("a terminal session's turn end", () => {
     expect([stopped, hub.status(explorationId)]).toEqual(['paused', 'working']);
   });
 });
+
+describe("a turn end's update in the forks the turn named", () => {
+  const updatesIn = (store: ReturnType<typeof setup>['store'], forkId: string) =>
+    store
+      .readFork(forkId)
+      .messages.filter((message) => message.forkId === forkId && message.kind === 'update')
+      .map((message) => message.text);
+
+  it('goes to each named fork, with a first line, and to the main fork once', async () => {
+    const { store, session, answer, mainForkId } = setup();
+    const side = store.forkAtAnswer(answer.id);
+
+    await session('update', { content: 'Pushed it.', forkIds: [side.id, mainForkId, side.id] });
+
+    expect([updatesIn(store, mainForkId), updatesIn(store, side.id)]).toEqual([
+      ['Pushed it.'],
+      ['Work this session did about this fork:\n\nPushed it.'],
+    ]);
+  });
+
+  it("passes over an id of no fork, and another chat's fork", async () => {
+    const { store, session, mainForkId } = setup();
+    const other = seedConversation(store);
+
+    const response = await session('update', {
+      content: 'Pushed it.',
+      forkIds: ['fork_zzzzzzzzzz', other.mainForkId],
+    });
+
+    expect(response.status).toBe(201);
+    expect([updatesIn(store, mainForkId), updatesIn(store, other.mainForkId)]).toEqual([
+      ['Pushed it.'],
+      [],
+    ]);
+  });
+
+  it('loses no other fork’s update to a named fork that takes none', async () => {
+    const { store, session, answer, mainForkId } = setup();
+    const archived = store.forkAtAnswer(answer.id);
+    const side = store.forkAtAnswer(answer.id);
+    store.archiveFork(archived.id);
+
+    await session('update', { content: 'Pushed it.', forkIds: [archived.id, side.id] });
+
+    expect([updatesIn(store, mainForkId), updatesIn(store, side.id).length]).toEqual([
+      ['Pushed it.'],
+      1,
+    ]);
+  });
+});

@@ -75,6 +75,12 @@ function startsTurn(entry: TranscriptEntry) {
   return prompt && !isInterrupt(entry) && !isBlockFeedback(entry);
 }
 
+// The entries of the turn that just ended: those after the newest one that started a turn.
+export function turnEntries(lines: string[]) {
+  const entries = lines.map(parse).filter((entry) => entry !== null);
+  return entries.slice(entries.findLastIndex(startsTurn) + 1);
+}
+
 const cut = (text: string, length: number) =>
   text.length > length ? `${text.slice(0, length - 1)}…` : text;
 
@@ -83,9 +89,7 @@ const cut = (text: string, length: number) =>
 // chat, or null. A turn that only waited for feedback, or the user stopped, posts nothing. Whether
 // it was interrupted goes to the stop decision.
 export function endedTurn(lines: string[]) {
-  const entries = lines.map(parse).filter((entry) => entry !== null);
-  const start = entries.findLastIndex(startsTurn);
-  const turn = entries.slice(start + 1);
+  const turn = turnEntries(lines);
   const interrupted = turn.some(
     (entry) => entry.type === 'user' && !entry.isSidechain && isInterrupt(entry),
   );
