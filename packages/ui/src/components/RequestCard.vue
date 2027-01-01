@@ -8,6 +8,7 @@ import {
   describeAction,
   editedFields,
   type ActionRequest,
+  type BoardBefore,
   type RequestAction,
   type RequestItem,
 } from '@shared/requests';
@@ -16,11 +17,14 @@ import { computed, reactive, ref, watch } from 'vue';
 import { api } from '../api';
 import { useAutosave } from '../composables/useAutosave';
 import { notOffline, offline } from '../lib/online';
+import { openExploration } from '../stores/exploration';
 import { outbox } from '../stores/outbox';
+import { withColumnNames } from '../lib/board-requests';
 import { forkTitle } from '../lib/conversation';
 import { branchPointLabel, decisionSummary, outcomeLabel } from '../lib/requests';
 import ConfirmButton from './ConfirmButton.vue';
 import LinkedText from './LinkedText.vue';
+import RequestChangeView from './RequestChangeView.vue';
 import RequestItemEditor from './RequestItemEditor.vue';
 
 // A card of actions Claude asked for. While it waits, each item can be unticked or edited, and
@@ -205,10 +209,15 @@ const otherForks = computed(() =>
   ),
 );
 
-// What an item does, naming groups and notes by their names where the page knows them. A fork stays
-// its id, which shows as a chip with the fork's title once the fork exists.
-function line(action: RequestAction) {
+const columns = computed(
+  () => openExploration(props.explorationId).exploration?.boardColumns ?? [],
+);
+
+// What an item does, naming groups, notes and columns by their names where the page knows them. A
+// fork stays its id, which shows as a chip with the fork's title once the fork exists.
+function line(action: RequestAction, before?: BoardBefore) {
   let text = describeAction(action);
+  if (action.kind === 'board') text = withColumnNames(text, before, columns.value);
   for (const [id, group] of props.noteGroups) text = text.replace(`group ${id}`, `"${group.name}"`);
   for (const [id, note] of props.notes) {
     text = text.replace(`note ${id}`, `note "${note.topic ?? note.description.slice(0, 40)}"`);
@@ -217,17 +226,23 @@ function line(action: RequestAction) {
 }
 
 // The same, as plain words, for a screen reader: forks by their titles.
-function title(action: RequestAction) {
-  let text = line(action);
+function title(action: RequestAction, before?: BoardBefore) {
+  let text = line(action, before);
   for (const [id, fork] of props.forks) text = text.replace(` ${id}`, ` "${forkTitle(fork)}"`);
   return text;
 }
 
 const shown = (item: RequestItem) => item.final ?? drafts.get(item.id) ?? item.original;
 
-// Kinds the editor has no fields for: their items get no details toggle.
+// Kinds the editor has no fields for. Board and note deletion items open on a read-only view of
+// what they change instead; an archive has nothing more to show.
 const notEditable: RequestAction['kind'][] = ['fork_archive', 'note_deletion', 'board'];
 const editable = (item: RequestItem) => !notEditable.includes(item.original.kind);
+const changeShown = (item: RequestItem) => {
+  const action = shown(item);
+  return action.kind === 'board' || action.kind === 'note_deletion' ? action : null;
+};
+const openable = (item: RequestItem) => editable(item) || changeShown(item) !== null;
 
 function resultLink(item: RequestItem) {
   if (item.outcome !== 'done' || !item.resultId) return null;
@@ -322,19 +337,25 @@ async function decide(decision: 'approve' | 'reject') {
             v-if="waiting"
             type="checkbox"
             :checked="selected.get(item.id) !== false"
-            :aria-label="`Approve: ${title(shown(item))}`"
+            :aria-label="`Approve: ${title(shown(item), item.before)}`"
             @change="setSelected(item.id, ($event.target as HTMLInputElement).checked)"
           />
           <span class="what">
-            <LinkedText :text="line(shown(item))" :exploration-id="explorationId" />
+            <LinkedText :text="line(shown(item), item.before)" :exploration-id="explorationId" />
           </span>
           <span v-if="waiting && editedNow(item).length > 0" class="edited">edited</span>
           <button
-            v-if="waiting && editable(item)"
+            v-if="waiting && openable(item)"
             type="button"
             class="expand"
             :aria-expanded="open.has(item.id)"
-            :aria-label="open.has(item.id) ? 'Hide the details' : 'Show and edit the details'"
+            :aria-label="
+              open.has(item.id)
+                ? 'Hide the details'
+                : editable(item)
+                  ? 'Show and edit the details'
+                  : 'Show the details'
+            "
             @click="open.has(item.id) ? open.delete(item.id) : open.add(item.id)"
           >
             {{ open.has(item.id) ? '▾' : '▸' }}
@@ -350,8 +371,22 @@ async function decide(decision: 'approve' | 'reject') {
         <p v-if="attachesCredential(shown(item))" class="warning">
           Attaches a credential: the fork can read it and use it on the hosts it may reach.
         </p>
+        <!-- A decided board item keeps its before and after; a deleted note is gone. -->
+        <RequestChangeView
+          v-if="
+            changeShown(item) && (waiting ? open.has(item.id) : changeShown(item)!.kind === 'board')
+          "
+          :action="changeShown(item)!"
+          :before="item.before"
+          :exploration-id="explorationId"
+          :forks="forks"
+          :columns="columns"
+          :notes="notes"
+          :note-groups="noteGroups"
+          :live="waiting"
+        />
         <RequestItemEditor
-          v-if="waiting && open.has(item.id)"
+          v-else-if="waiting && open.has(item.id) && editable(item)"
           :action="drafts.get(item.id) ?? item.original"
           :forks="otherForks"
           :branch-forks="liveForks"
