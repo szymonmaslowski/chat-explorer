@@ -55,7 +55,7 @@ test('keeps the running step of a turn that an update came in the middle of', as
     text: 'Running gh pr checks --watch',
   });
   await page.goto(`/e/${explorationId}`);
-  const current = page.locator('.activity-group .current-step');
+  const current = page.locator('.step-transcript .current-step');
   await expect(current.locator('.current-text')).toHaveText('Running gh pr checks --watch');
 
   await attachFakeSession(request, explorationId);
