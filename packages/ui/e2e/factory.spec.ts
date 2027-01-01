@@ -5,6 +5,11 @@ import { test } from './helpers';
 const runItem = (page: Page, title: string | RegExp) =>
   page.getByRole('region', { name: 'Factory runs' }).getByRole('button', { name: title });
 
+const distanceFromEnd = (page: Page) =>
+  page
+    .locator('[data-scroll-area]')
+    .evaluate((area) => area.scrollHeight - area.scrollTop - area.clientHeight);
+
 const stateHeaders = (page: Page) => page.locator('.state-header h3');
 
 test('opens the factory runs from the header, and the conversation button goes back', async ({
@@ -64,7 +69,7 @@ test('marks a failed run and a running run in the list, newest first', async ({
   await expect(runItem(page, /Add a save button/)).not.toHaveClass(/failed|active/);
 });
 
-test("shows a run's states in order with their times, opens at the newest, and keeps the state in sight", async ({
+test("shows a run's states in order with their times, and opens at the newest", async ({
   page,
   request,
 }) => {
@@ -83,20 +88,40 @@ test("shows a run's states in order with their times, opens at the newest, and k
     'Done',
   ]);
   await expect(page.locator('.state-header .times').first()).toContainText(' to ');
-  const scroller = page.locator('[data-scroll-area]');
-  await expect
-    .poll(() => scroller.evaluate((area) => area.scrollHeight - area.scrollTop - area.clientHeight))
-    .toBeLessThan(2);
-  // Scrolled into the first state's details, its header stays at the top of the scroll area.
-  await page.locator('.factory-phase').first().getByText('Message it received').click();
-  await scroller.evaluate((area) => (area.scrollTop = 0));
-  await scroller.evaluate((area) => (area.scrollTop = 200));
-  const areaTop = await scroller.evaluate((area) => area.getBoundingClientRect().top);
-  const headerTop = await page
-    .locator('[data-state="Building"] .state-header')
-    .evaluate((header) => header.getBoundingClientRect().top);
-  expect(Math.abs(headerTop - areaTop)).toBeLessThan(2);
+  await expect.poll(() => distanceFromEnd(page)).toBeLessThan(2);
 });
+
+for (const [screen, viewport] of [
+  ['narrow', { width: 390, height: 640 }],
+  ['wide', { width: 1440, height: 640 }],
+] as const) {
+  test(`keeps the way back and the state in sight while a run scrolls, on a ${screen} screen`, async ({
+    page,
+    request,
+  }) => {
+    const { explorationId, forkId, startRun } = await factoryFork(request);
+    const driver = await startRun('Add a save button');
+    await doneRun(driver);
+    await page.setViewportSize(viewport);
+    await page.goto(`/e/${explorationId}/f/${forkId}?view=factory&run=${driver.runId}`);
+    const scroller = page.locator('[data-scroll-area]');
+    const box = (selector: string) =>
+      page.locator(selector).evaluate((element) => element.getBoundingClientRect());
+    await page.locator('.factory-phase').first().getByText('Message it received').click();
+
+    // Into the first state's details, well past where the way back was.
+    await scroller.evaluate((area) => (area.scrollTop = 0));
+    await scroller.evaluate((area) => (area.scrollTop = 300));
+
+    await expect(page.getByRole('button', { name: 'All runs' })).toBeInViewport();
+    const area = await scroller.evaluate((element) => element.getBoundingClientRect());
+    const bar = await box('.run-bar');
+    const header = await box('[data-state="Building"] .state-header');
+    expect(await scroller.evaluate((element) => element.scrollTop)).toBe(300);
+    expect(Math.abs(bar.top - area.top)).toBeLessThan(2);
+    expect(Math.abs(header.top - bar.bottom)).toBeLessThan(2);
+  });
+}
 
 test("opens a phase's message, its findings and its transcript, down to a step's result", async ({
   page,

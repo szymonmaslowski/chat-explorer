@@ -218,10 +218,17 @@ async function stop() {
 
 <style scoped>
 .factory-run {
-  padding: 0.5rem 0 1rem;
+  --run-bar-height: 2.75rem;
+  padding: 0 0 1rem;
 }
 
+/* The way back stays in sight however far the run scrolls, the state headers just below it. */
 .run-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--run-bar-height);
+  background: var(--background);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -266,7 +273,7 @@ async function stop() {
 /* The state the details below belong to stays in sight while they scroll. */
 .state-header {
   position: sticky;
-  top: 0;
+  top: var(--run-bar-height);
   z-index: 1;
   display: flex;
   flex-wrap: wrap;
