@@ -394,6 +394,9 @@ export interface Snapshot {
   runnerOffline: boolean;
   // A live terminal session is attached, so a waiting fork can be handed to it.
   terminalAttached: boolean;
+  // Since when the attached terminal session has had no wait for feedback open; null while it has
+  // one, between two of its rounds, or with no live session attached.
+  notListeningSince: number | null;
 }
 
 // The chat without message texts and with runner steps only counted, except for the attempts
@@ -446,6 +449,7 @@ export interface ChangeSet {
   sessionStatus: SessionStatus;
   runnerOffline: boolean;
   terminalAttached: boolean;
+  notListeningSince: number | null;
 }
 
 export type ExplorationEvent =
@@ -496,6 +500,7 @@ export type ExplorationEvent =
       status: SessionStatus;
       runnerOffline: boolean;
       terminalAttached: boolean;
+      notListeningSince: number | null;
     };
 
 export interface NewComment {

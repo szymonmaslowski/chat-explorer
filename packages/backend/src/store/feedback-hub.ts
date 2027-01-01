@@ -31,9 +31,17 @@ const listeningGraceMs = 5_000;
 export class FeedbackHub {
   private readonly waiters = new Set<Waiter>();
   private readonly lastPollEndedAt = new Map<string, number>();
+  // By chat: when the attached session's last wait for feedback ended, however it ended, or when
+  // the session attached, before its first wait.
+  private readonly waitEndedAt = new Map<string, number>();
   private readonly lastStatus = new Map<
     string,
-    { status: SessionStatus; runnerOffline: boolean; terminalAttached: boolean }
+    {
+      status: SessionStatus;
+      runnerOffline: boolean;
+      terminalAttached: boolean;
+      notListeningSince: number | null;
+    }
   >();
   // Notes already handed to the attached session for a topic. Without this a session that never
   // writes one would get the same note back at once on every call, in a loop.
@@ -75,7 +83,10 @@ export class FeedbackHub {
       if (event.type === 'submission.queued' || needsTopic) {
         queueMicrotask(() => this.wakeWithFeedback(explorationId));
       }
-      if (event.type === 'session.attached') this.settleOthers(explorationId, event.shimId);
+      if (event.type === 'session.attached') {
+        this.waitEndedAt.set(explorationId, this.now());
+        this.settleOthers(explorationId, event.shimId);
+      }
       if (event.type === 'exploration.deleted') {
         this.settleAll(explorationId, { status: 'deleted' });
         this.lastStatus.delete(explorationId);
@@ -84,6 +95,7 @@ export class FeedbackHub {
         this.handedForkBriefRules.delete(explorationId);
         this.briefAsksOwed.delete(explorationId);
         this.stoppedShims.delete(explorationId);
+        this.waitEndedAt.delete(explorationId);
         return;
       }
       this.refreshStatus(explorationId);
@@ -112,6 +124,7 @@ export class FeedbackHub {
           clearTimeout(timer);
           input.signal?.removeEventListener('abort', onAbort);
           this.waiters.delete(waiter);
+          this.waitEndedAt.set(input.explorationId, this.now());
           if (result.status === 'timeout')
             this.lastPollEndedAt.set(input.explorationId, this.now());
           else this.lastPollEndedAt.delete(input.explorationId);
@@ -150,6 +163,31 @@ export class FeedbackHub {
     return this.store.attachment(explorationId)?.live ?? false;
   }
 
+  // See `notListeningSince` on the snapshot. Only a round that timed out has the next one due; a
+  // session the daemon saw no wait of since it started counts from the first time it is asked.
+  notListeningSince(explorationId: string) {
+    const attachment = this.store.attachment(explorationId);
+    if (!attachment?.live || this.hasOpenWait(explorationId, attachment.shimId)) return null;
+    let endedAt = this.waitEndedAt.get(explorationId);
+    if (endedAt === undefined) {
+      endedAt = this.now();
+      this.waitEndedAt.set(explorationId, endedAt);
+    }
+    const roundEndedAt = this.lastPollEndedAt.get(explorationId);
+    const nextRoundDue = roundEndedAt !== undefined && this.now() - roundEndedAt < listeningGraceMs;
+    return nextRoundDue ? null : endedAt;
+  }
+
+  // The session's state as a snapshot or a change set carries it.
+  sessionState(explorationId: string) {
+    return {
+      sessionStatus: this.status(explorationId),
+      runnerOffline: this.runnerOffline(),
+      terminalAttached: this.terminalAttached(explorationId),
+      notListeningSince: this.notListeningSince(explorationId),
+    };
+  }
+
   handToTerminal(forkId: string) {
     if (!this.leases) {
       throw new StoreError('invalid', 'No runner is set up, so the terminal answers every fork.');
@@ -163,12 +201,14 @@ export class FeedbackHub {
       status: this.status(explorationId),
       runnerOffline: this.runnerOffline(),
       terminalAttached: this.terminalAttached(explorationId),
+      notListeningSince: this.notListeningSince(explorationId),
     };
     const last = this.lastStatus.get(explorationId);
     if (
       last?.status === current.status &&
       last.runnerOffline === current.runnerOffline &&
-      last.terminalAttached === current.terminalAttached
+      last.terminalAttached === current.terminalAttached &&
+      last.notListeningSince === current.notListeningSince
     ) {
       return;
     }

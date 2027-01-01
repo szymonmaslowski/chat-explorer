@@ -115,6 +115,9 @@ const fileReference = new RegExp(`/api/files/([${idAlphabet}]{${idLength}})`, 'g
 const clearAttachment =
   'attached_shim_id = NULL, attached_session_id = NULL, attached_seen_at = NULL';
 
+// What the feedback hub adds to a snapshot or a change set: the terminal session's state.
+type SessionFields = 'sessionStatus' | 'runnerOffline' | 'terminalAttached' | 'notListeningSince';
+
 export interface NewMessage {
   role: Role;
   content: string;
@@ -338,9 +341,7 @@ export class ChatStore {
       }));
   }
 
-  snapshot(
-    explorationId: string,
-  ): Omit<Snapshot, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'> {
+  snapshot(explorationId: string): Omit<Snapshot, SessionFields> {
     const exploration = toExploration(this.requireExplorationRow(explorationId));
     return {
       exploration,
@@ -417,9 +418,7 @@ export class ChatStore {
 
   // The chat with its messages as heads, without their texts, and with only the runner steps of
   // attempts still running; the rest is counted.
-  lightSnapshot(
-    explorationId: string,
-  ): Omit<LightSnapshot, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'> {
+  lightSnapshot(explorationId: string): Omit<LightSnapshot, SessionFields> {
     const seq = this.latestChangeSeq();
     const { messages, activities: _activities, ...rest } = this.snapshot(explorationId);
     return {
@@ -475,14 +474,11 @@ export class ChatStore {
     );
   }
 
-  changesSince(
-    explorationId: string,
-    after: number,
-  ): Omit<ChangeSet, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'> {
+  changesSince(explorationId: string, after: number): Omit<ChangeSet, SessionFields> {
     this.requireExplorationRow(explorationId);
     const seq = this.latestChangeSeq();
     const { floor } = this.db.get<{ floor: number }>('SELECT floor FROM change_log')!;
-    const empty: Omit<ChangeSet, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'> = {
+    const empty: Omit<ChangeSet, SessionFields> = {
       seq,
       reset: after < floor,
       exploration: null,
@@ -518,7 +514,7 @@ export class ChatStore {
 
   // Adds what a change log row names, as it is now; false when it is gone from the chat.
   private addCurrent(
-    set: Omit<ChangeSet, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'>,
+    set: Omit<ChangeSet, SessionFields>,
     explorationId: string,
     kind: ChangeKind,
     id: string,
