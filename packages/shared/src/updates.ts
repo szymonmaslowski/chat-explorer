@@ -9,5 +9,7 @@ export const updateRule =
 export const furtherPartRule =
   "After answering, you may call add_message again with the same inReplyTo, for a progress report or a final report: the parts join one answer while the user hasn't read it and less than 30 s passed since the last part, and otherwise become a new answer.";
 
-// How many forks, besides the main fork, the turn-end hook posts one turn's work to.
+// At most this many forks a turn's work names, in order of first mention, for the turn-end hook to
+// post that work to. The main fork, when among them, still gets its one update, so the others are
+// then one fewer.
 export const maxNamedForks = 5;
