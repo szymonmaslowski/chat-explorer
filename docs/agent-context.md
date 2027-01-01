@@ -95,7 +95,7 @@ A message that arrives *during* a turn goes into the running engine at once, wit
 
 ## 4. A turn
 
-The engine works and calls tools. The text it writes before a tool call is shown as activity, the text after the last one is the answer. The answer is posted when the turn ends, unless it is exactly `[no reply]`. The `answer` tool posts a message early. Each request's usage is reported, which is where the context figure in the page comes from, together with the lifetime of the cache it wrote, which says how long the session stays warm (section 2a).
+The engine works and calls tools. The text it writes before a tool call is shown as activity, the text after the last one is the answer. The answer is posted when the turn ends, unless it is exactly `[no reply]`. The `add_part` tool sends a part of the answer early. Each request's usage is reported, which is where the context figure in the page comes from, together with the lifetime of the cache it wrote, which says how long the session stays warm (section 2a).
 
 What the engine reads through tools (`read_fork`, `read_notes`, files) adds to the session and stays in it.
 
@@ -357,7 +357,7 @@ A turn is everything the engine does between receiving a message and printing it
 4. The `result` is the final answer. The runner posts it as an assistant message in `messages`, unless it is exactly `[no reply]`, in which case nothing is posted.
 5. The runner tells the daemon the turn is finished, with the id of the newest message it sent. The daemon marks that message and the ones before it as answered, and sets `fork_runs.status` to `idle`. The runner starts counting the 10 minutes after which an idle container is closed.
 
-If the engine calls the `answer` tool during the turn, its text is posted at once as a message of its own, and it is not shown as activity. The final text then covers only what is left.
+If the engine calls the `add_part` tool during the turn, the part is posted at once and it is not shown as activity. The daemon checks the ids in its `refs` against the chat's comments and messages, refusing an unknown one, and writes them as the tag line the page reads. A part goes at the end of the fork's open answer, joined with a blank line, and starts a new answer when the reader has read the open one, 30 s have passed since its last part, something else came after it in the fork, or another lease or turn wrote it (`packages/backend/src/store/answer-parts.ts`). The final text goes the same way, as the turn's last part, and covers only what is left. A part's `brief` is the fork's Brief, kept with the answer the part lands in; a part with only a `brief` keeps it with the turn's newest answer.
 
 **A failed turn.** If the `result` line has `is_error` set to true, the runner treats the turn as failed and fails the fork with the text of the result. I did not read the body of that failure handling, only where it is called.
 

@@ -134,6 +134,9 @@ export interface Message {
 export interface MessageHead extends Omit<Message, 'content'> {
   // What an answer of Claude's answers, from its tags: comment and message ids.
   answers: string[];
+  // How long the text is: an answer grows as parts arrive, so a text kept on the device whose
+  // length differs is out of date. Missing from a head the device kept from before answers grew.
+  contentLength?: number;
 }
 
 export interface MessageBody {
@@ -454,6 +457,8 @@ export interface ChangeSet {
 
 export type ExplorationEvent =
   | { type: 'message.added'; message: Message; fork: Fork }
+  // A part went at the end of an answer: the whole answer as it is now.
+  | { type: 'message.updated'; message: Message }
   | ({ type: 'messages.read' } & ReadChange)
   | { type: 'fork.created'; fork: Fork }
   | { type: 'fork.updated'; fork: Fork }

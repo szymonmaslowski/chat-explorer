@@ -18,6 +18,7 @@ import { prefixLegacyNames } from './legacy-names.js';
 import type { Settings } from './settings.js';
 import { chatterboxEngine } from './speech/chatterbox.js';
 import { inspectSpeech, sayEngine } from './speech/macos.js';
+import { prepareAnswerSpeech } from './speech/prepare-answers.js';
 import { Speaker } from './speech/speaker.js';
 import { SpeechCache } from './speech/speech-cache.js';
 import { EventBus } from './store/event-bus.js';
@@ -76,13 +77,7 @@ export function startBackend(options: {
     inspect: inspectSpeech,
     cache: new SpeechCache(config.speechCachePath, settings.speech.cacheMegabytes * 1024 * 1024),
   });
-  bus.subscribe((_explorationId, event) => {
-    if (event.type !== 'message.added') return;
-    const { message } = event;
-    if (message.role === 'assistant' && message.source === 'live') {
-      void speaker.prepare(message.id, message.content, store.answeredPart);
-    }
-  });
+  prepareAnswerSpeech(bus, speaker, store);
 
   const shutdown = async () => {
     await options.beforeShutdown();

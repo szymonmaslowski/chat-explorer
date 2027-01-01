@@ -70,16 +70,26 @@ function toolsFor(job: Job, { store, runs, requests }: JobToolsOptions) {
   };
 
   server.registerTool(
-    'answer',
+    'add_part',
     {
       description:
-        "Post a message in this fork right away and keep working: for a quick question that came in while you work on a longer one, so it isn't kept waiting. Start each part with the tags of what it answers. Your reply at the end of the turn is posted too, so don't repeat what you posted here.",
-      inputSchema: { text: z.string().min(1) },
+        "Send one part of your answer as soon as it is ready, and keep working. The parts of a turn join one answer in the fork while the user hasn't read it and parts keep coming. refs are the ids of the comments or messages this part replies to; leave them out for a general part, and never write [c:] or [m:] tags yourself. brief is the fork's Brief, kept with this answer; a part with only a brief keeps it with this turn's newest answer. Your final reply at the end of the turn is posted too, as a last part, so don't repeat what you sent here.",
+      inputSchema: {
+        refs: z
+          .array(z.string())
+          .optional()
+          .describe('Ids of the comments or messages this part replies to; only with text'),
+        text: z.string().optional().describe('The part, in markdown'),
+        brief: z.string().optional().describe("The fork's Brief, when it changed"),
+      },
     },
-    tool(({ text }: { text: string }) => {
-      const message = runs.answer(job.forkId, job.leaseId, text);
-      return { messageId: message.id };
-    }),
+    tool(
+      (part: {
+        refs?: string[] | undefined;
+        text?: string | undefined;
+        brief?: string | undefined;
+      }) => runs.addPart(job.forkId, job.leaseId, part),
+    ),
   );
 
   server.registerTool(
