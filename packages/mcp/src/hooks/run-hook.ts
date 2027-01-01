@@ -33,6 +33,8 @@ interface HookInput {
   transcript_path?: string;
   tool_name?: string;
   tool_input?: Record<string, unknown>;
+  // What the tool call returned: text, blocks, or the tool's own object.
+  tool_response?: unknown;
   stop_hook_active?: boolean;
 }
 
@@ -86,7 +88,7 @@ async function postToolUse(request: DaemonRequest, input: HookInput, config: Con
   }>(`/api/internal/sessions/${encodeURIComponent(sessionId)}/steps`, {
     json: {
       texts: assistantTexts(lines),
-      tool: postToolUseStep(input.tool_name ?? '', input.tool_input ?? {}),
+      ...postToolUseStep(input.tool_name ?? '', input.tool_input ?? {}, input.tool_response),
     },
   });
   return postToolUseOutput(explorationId, forks, remind, briefRules ?? null, forkBriefRules);

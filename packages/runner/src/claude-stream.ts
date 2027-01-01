@@ -1,3 +1,4 @@
+import { toolResultText } from '@chat-explorer/shared/tool-result.js';
 import { toolSummary } from '@chat-explorer/shared/tool-summary.js';
 import type { EngineEvent } from './engine.js';
 
@@ -154,12 +155,7 @@ export function parseClaudeStreamLine(raw: string): EngineEvent[] {
         .filter((block) => block.type === 'tool_result')
         .map((block) => ({
           type: 'tool-result' as const,
-          text:
-            typeof block.content === 'string'
-              ? block.content
-              : (block.content ?? [])
-                  .flatMap((part) => (part.type === 'text' && part.text ? [part.text] : []))
-                  .join('\n'),
+          text: toolResultText(block.content ?? []),
           failed: block.is_error === true,
           ...(block.tool_use_id && { toolUseId: block.tool_use_id }),
         }));

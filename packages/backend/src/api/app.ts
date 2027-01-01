@@ -267,6 +267,8 @@ const requestToolBody = shimBody.extend({
 const sessionStepBody = z.object({
   texts: z.array(z.string().min(1)).default([]),
   tool: z.string().min(1).nullable().default(null),
+  // What the tool call returned, as text.
+  result: z.string().nullable().default(null),
 });
 const explorationChangesBody = shimBody.extend({
   title: z.string().optional(),
@@ -1071,7 +1073,7 @@ export function createApp(options: AppOptions) {
   // answers, and messages the user sent meanwhile go back to it.
   internal.post('/sessions/:sessionId/steps', async (context) => {
     const sessionId = context.req.param('sessionId');
-    const { texts, tool } = sessionStepBody.parse(await context.req.json());
+    const { texts, tool, result } = sessionStepBody.parse(await context.req.json());
     const exploration = store.explorationForSession(sessionId);
     const attachment = exploration ? store.attachment(exploration.id) : null;
     if (!exploration || !attachment?.live || attachment.sessionId !== sessionId) {
@@ -1084,7 +1086,7 @@ export function createApp(options: AppOptions) {
     const followUps = options.runs.shimFollowUps(exploration.id, attachment.shimId);
     const steps = [
       ...texts.map((text) => ({ kind: 'text' as const, text })),
-      ...(tool ? [{ kind: 'tool' as const, text: tool }] : []),
+      ...(tool ? [{ kind: 'tool' as const, text: tool, result }] : []),
     ];
     for (const step of steps) {
       for (const fork of working) {
