@@ -446,8 +446,6 @@ const credentialChoices = (chosen: string[]) => [...new Set([...props.credential
         />
       </label>
     </template>
-
-    <p v-else class="muted">Nothing to change here.</p>
   </div>
 </template>
 

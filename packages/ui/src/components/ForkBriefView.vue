@@ -50,15 +50,19 @@ function onClick(event: MouseEvent) {
   armChip(event, chip, router);
 }
 
+// Updates answer nothing, so a Brief that covers the reply before them still holds.
 const covered = computed(() => {
   const id = props.brief?.coversMessageId;
   const index = id ? props.path.findIndex((message) => message.id === id) : -1;
-  return index === -1
-    ? null
-    : { message: props.path[index]!, since: props.path.length - index - 1 };
+  if (index === -1) return null;
+  const since = props.path.slice(index + 1).filter((message) => message.kind !== 'update').length;
+  return { message: props.path[index]!, since };
 });
 const answered = computed(() =>
-  props.path.some((message) => message.forkId === props.fork.id && message.role === 'assistant'),
+  props.path.some(
+    (message) =>
+      message.forkId === props.fork.id && message.role === 'assistant' && message.kind !== 'update',
+  ),
 );
 // Behind, or missing once the fork has answered. A turn running now brings its own.
 const outOfDate = computed(() => {

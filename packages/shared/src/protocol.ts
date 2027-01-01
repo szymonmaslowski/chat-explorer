@@ -164,6 +164,8 @@ export interface ForkRead {
     role: Role;
     text: string;
     truncated?: true;
+    // Only on an update, an answer no user message asked for; every other message is a reply.
+    kind?: 'update';
     createdAt: number;
   }[];
   omitted: { count: number; forks: { id: string; summary: string }[] } | null;

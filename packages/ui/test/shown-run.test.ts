@@ -29,4 +29,26 @@ describe('the run a fork status shows', () => {
       awaitingAnswer: true,
     });
   });
+
+  it('shows a fork as waiting for its unanswered message after an update came', () => {
+    const withUpdate = new Map([
+      ...messages,
+      [
+        'msg_update',
+        {
+          id: 'msg_update',
+          forkId: 'fork_side',
+          parentId: 'msg_user',
+          role: 'assistant',
+          kind: 'update',
+        } as MessageHead,
+      ],
+    ]);
+    const endsWithUpdate = { ...fork('fork_main'), tipMessageId: 'msg_update' };
+
+    expect(shownRun(endsWithUpdate, withUpdate, undefined)).toEqual({
+      status: 'idle',
+      awaitingAnswer: true,
+    });
+  });
 });

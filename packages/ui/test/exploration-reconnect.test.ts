@@ -50,6 +50,7 @@ const head = (id: string, parentId: string | null): MessageHead => ({
   role: 'user',
   sender: 'user',
   source: 'live',
+  kind: 'reply',
   createdAt: 0,
   readAt: null,
   answers: [],
@@ -85,6 +86,7 @@ vi.mock('../src/api', async (importOriginal) => {
           sessionStatus: 'listening',
           runnerOffline: false,
           terminalAttached: false,
+          notListeningSince: null,
         };
       },
       snapshot: async (explorationId: string): Promise<LightSnapshot> => {
@@ -98,6 +100,7 @@ vi.mock('../src/api', async (importOriginal) => {
           sessionStatus: 'listening',
           runnerOffline: false,
           terminalAttached: false,
+          notListeningSince: null,
           seq: 40,
         };
       },

@@ -24,11 +24,12 @@ import RequestBar from '../components/RequestBar.vue';
 import ReplyBar from '../components/ReplyBar.vue';
 import SubmitReview from '../components/SubmitReview.vue';
 import SpeechPlayer from '../components/SpeechPlayer.vue';
-import ActivityGroup from '../components/ActivityGroup.vue';
+import StepTranscript from '../components/StepTranscript.vue';
 import AttentionDot from '../components/AttentionDot.vue';
 import ForkRunStatus from '../components/ForkRunStatus.vue';
 import CodingRoomHint from '../components/CodingRoomHint.vue';
 import MediaIcon from '../components/MediaIcon.vue';
+import UpdateGroupLine from '../components/UpdateGroupLine.vue';
 import { useAllInView } from '../composables/useAllInView';
 import { useCommentTyping } from '../composables/useCommentTyping';
 import { useLayout } from '../composables/useLayout';
@@ -57,6 +58,8 @@ import {
 } from '../lib/page-scroll';
 import { keepSameList, keepSameMap, noItems } from '../lib/stable';
 import { awaitsAnswer, isUnread, waitsForOfflineRunner } from '../lib/read-state';
+import { collapsedUpdateGroups } from '../lib/updates';
+import { terminalNotListening } from '../lib/terminal-listening';
 import {
   applyEvent,
   attemptKey,
@@ -115,6 +118,28 @@ const {
   reveal,
 } = useMessageWindow({ state, fork, path, sentinelRef: 'olderSentinel' });
 const shownIds = computed(() => shownMessages.value.map((message) => message.id).join());
+// Runs of unread updates show as one line until the reader opens them, or a link opens one. Each
+// folded update maps to its run's size on its first message and to 0 on the others. A run with an
+// update the reader opened stays open while more join it or some of it is read.
+const openedUpdateIds = ref(new Set<string>());
+watch(
+  () => fork.value?.id,
+  () => (openedUpdateIds.value = new Set()),
+);
+const updateGroups = computed(() => collapsedUpdateGroups(path.value));
+const foldedUpdates = computed(() => {
+  const folded = new Map<string, number>();
+  for (const group of updateGroups.value) {
+    if (group.some((message) => openedUpdateIds.value.has(message.id))) continue;
+    group.forEach((message, index) => folded.set(message.id, index === 0 ? group.length : 0));
+  }
+  return folded;
+});
+function openUpdates(messageId: string) {
+  const group = updateGroups.value.find((each) => each.some(({ id }) => id === messageId));
+  if (!group) return;
+  openedUpdateIds.value = new Set([...openedUpdateIds.value, ...group.map(({ id }) => id)]);
+}
 // What the reader typed in the messages they sent on this path, then in those still queued for
 // it; a submit of comments alone has no text.
 const sentTexts = computed(() =>
@@ -239,12 +264,14 @@ const isWorking = ({ summary }: AttemptGroup) => {
   }
   return true;
 };
-// An answer of the fork's came after the group's newest step, so none of its steps is running.
+// An answer of the fork's came after the group's newest step, so none of its steps is running. An
+// update may come while the turn still works.
 const answeredAfter = ({ summary }: AttemptGroup) =>
   [...state.value.messages.values()].some(
     (message) =>
       message.forkId === summary.forkId &&
       message.role === 'assistant' &&
+      message.kind !== 'update' &&
       message.createdAt > summary.lastAt,
   );
 const newestArrivedAt = ({ summary, activities }: AttemptGroup) => {
@@ -448,6 +475,34 @@ const queuedSubmissions = computed(() =>
 );
 const forksAt = (messageId: string) =>
   lookups.value.childForksByBaseMessage.value.get(messageId) ?? [];
+// A message of the user's that waits for the terminal session which has stopped listening: the
+// oldest of those the fork hasn't had answered, and of those still queued for it. The clock only
+// moves the line on, so a coarse one is enough.
+const clock = ref(Date.now());
+const clockTimer = setInterval(() => (clock.value = Date.now()), 10_000);
+onBeforeUnmount(() => clearInterval(clockTimer));
+const oldestWaitingAt = computed(() => {
+  const unanswered: number[] = [];
+  if (awaitingAnswer.value) {
+    for (const message of path.value.toReversed()) {
+      if (message.kind === 'update') continue;
+      if (message.role !== 'user' || message.forkId !== fork.value?.id) break;
+      unanswered.push(message.createdAt);
+    }
+  }
+  const times = [...unanswered, ...queuedSubmissions.value.map(({ createdAt }) => createdAt)];
+  return times.length > 0 ? Math.min(...times) : null;
+});
+const notListeningLine = computed(() => {
+  const run = forkRun.value;
+  return terminalNotListening({
+    answeredByTerminal: (!run || run.heldByTerminal) && !waitsForRunner.value,
+    sessionStatus: state.value.connected ? state.value.sessionStatus : 'detached',
+    notListeningSince: state.value.notListeningSince ?? null,
+    waitingSince: oldestWaitingAt.value,
+    now: clock.value,
+  });
+});
 const filesOfSubmission = (submissionId: string) =>
   lookups.value.filesBySubmission.value.get(submissionId) ?? noItems;
 const commentCountOf = (submissionId: string) =>
@@ -525,14 +580,16 @@ watch(
   () => [route.hash, windowReady.value] as const,
   ([hash, ready]) => {
     const messageId = ready ? linkedMessageId(hash) : null;
-    if (messageId) void reveal(messageId);
+    if (!messageId) return;
+    openUpdates(messageId);
+    void reveal(messageId);
   },
   { immediate: true },
 );
 
 let handledHash = '';
 watch(
-  () => [route.hash, shownMessages.value.length] as const,
+  () => [route.hash, shownMessages.value.length, foldedUpdates.value.size] as const,
   ([hash]) => {
     if (!hash.startsWith('#m-') || hash === handledHash) return;
     const target = document.getElementById(hash.slice(1));
@@ -687,7 +744,13 @@ watch(
                 {{ forkTitle(parentFork) }}
               </RouterLink>
             </div>
+            <UpdateGroupLine
+              v-if="foldedUpdates.get(message.id)"
+              :count="foldedUpdates.get(message.id)!"
+              @open="openUpdates(message.id)"
+            />
             <ConversationMessage
+              v-else-if="!foldedUpdates.has(message.id)"
               :message="message"
               :quoted-comments="lookups.quotedCommentsByMessage.value.get(message.id) ?? noItems"
               :files="lookups.filesByMessage.value.get(message.id) ?? noItems"
@@ -709,14 +772,15 @@ watch(
             <p v-if="splitError?.messageId === message.id" class="split-error" role="alert">
               {{ splitError.text }}
             </p>
-            <ActivityGroup
+            <StepTranscript
               v-for="group in activityGroups.get(message.id) ?? []"
               :key="`${message.id}-${group.summary.attempt}`"
               :summary="group.summary"
-              :activities="group.activities"
+              :steps="group.activities"
               :working="isWorking(group)"
               :answered="isWorking(group) && answeredAfter(group)"
               :newest-arrived-at="newestArrivedAt(group)"
+              numbered
               @load="loadSteps(group)"
             />
             <RequestList
@@ -745,14 +809,15 @@ watch(
                 />
               </RouterLink>
               <!-- The steps Claude took after the fork was made there. -->
-              <ActivityGroup
+              <StepTranscript
                 v-for="group in activityGroups.get(child.id) ?? []"
                 :key="`${child.id}-${group.summary.attempt}`"
                 :summary="group.summary"
-                :activities="group.activities"
+                :steps="group.activities"
                 :working="isWorking(group)"
                 :answered="isWorking(group) && answeredAfter(group)"
                 :newest-arrived-at="newestArrivedAt(group)"
+                numbered
                 @load="loadSteps(group)"
               />
             </template>
@@ -792,6 +857,9 @@ watch(
             :coding="fork.coding"
             :terminal-attached="state.terminalAttached"
           />
+          <p v-if="notListeningLine" class="terminal-paused terminal-not-listening" role="status">
+            {{ notListeningLine }}
+          </p>
           <p v-if="terminalPaused" class="terminal-paused" role="status">
             Messages wait: tell Claude in its terminal to continue.
           </p>

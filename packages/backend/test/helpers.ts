@@ -138,7 +138,11 @@ export function createTestSpeaker(
 }
 
 // With `sessionLeases`, an attached session claims its chat's forks, as with the runner in use.
-export function createTestApp(options: { publicUrl?: string; sessionLeases?: boolean } = {}) {
+// `port` is for a test that serves the app for real, which the daemon's host check has to match.
+export function createTestApp(
+  options: { publicUrl?: string; sessionLeases?: boolean; port?: number } = {},
+) {
+  const port = options.port ?? testPort;
   const context = createTestStore();
   const hub = options.sessionLeases
     ? new FeedbackHub(context.store, context.bus, () => context.clock.now, context.runs)
@@ -160,7 +164,7 @@ export function createTestApp(options: { publicUrl?: string; sessionLeases?: boo
     speaker,
     fileStorage,
     defaultModel: 'sonnet',
-    port: testPort,
+    port,
     publicUrl: options.publicUrl ?? null,
     version: '0.0.0-test',
     uiDirectory: null,
@@ -169,9 +173,9 @@ export function createTestApp(options: { publicUrl?: string; sessionLeases?: boo
   const request = (path: string, init: RequestInit & { json?: object } = {}) => {
     const { json, ...rest } = init;
     const headers = new Headers(rest.headers);
-    if (!headers.has('host')) headers.set('host', `127.0.0.1:${testPort}`);
+    if (!headers.has('host')) headers.set('host', `127.0.0.1:${port}`);
     if (json) headers.set('content-type', 'application/json');
-    return app.request(`http://127.0.0.1:${testPort}${path}`, {
+    return app.request(`http://127.0.0.1:${port}${path}`, {
       ...rest,
       headers,
       body: json ? JSON.stringify(json) : rest.body,

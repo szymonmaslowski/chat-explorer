@@ -86,6 +86,7 @@ export interface ExplorationState {
   sessionStatus: SessionStatus;
   runnerOffline: boolean;
   terminalAttached: boolean;
+  notListeningSince: number | null;
   connected: boolean;
 }
 
@@ -117,6 +118,7 @@ const eventTypes: ExplorationEvent['type'][] = [
   'brief.updated',
   'reply-draft.updated',
   'activity.added',
+  'activity.updated',
   'activities.interrupted',
   'request.created',
   'request.updated',
@@ -250,6 +252,12 @@ export function applyEvent(state: ExplorationState, event: ExplorationEvent) {
       }
       put(state.activities, event.activity.id, event.activity);
       break;
+    // Only a step the page has: the others come with the rest of their turn when it opens.
+    case 'activity.updated':
+      if (state.activities.has(event.activity.id)) {
+        put(state.activities, event.activity.id, event.activity);
+      }
+      break;
     case 'activities.interrupted':
       for (const activity of state.activities.values()) {
         if (activity.forkId === event.forkId && activity.attempt === event.attempt) {
@@ -322,6 +330,7 @@ export function applyEvent(state: ExplorationState, event: ExplorationEvent) {
       state.sessionStatus = event.status;
       state.runnerOffline = event.runnerOffline;
       state.terminalAttached = event.terminalAttached;
+      state.notListeningSince = event.notListeningSince;
       break;
     case 'request.created':
     case 'request.updated':
@@ -836,6 +845,7 @@ export function applySnapshot(
   state.sessionStatus = snapshot.sessionStatus;
   state.runnerOffline = snapshot.runnerOffline;
   state.terminalAttached = snapshot.terminalAttached;
+  state.notListeningSince = snapshot.notListeningSince;
   state.status = 'ready';
   if (options.withPending) applyPending(state);
 }
@@ -919,6 +929,7 @@ export function applyChangeSet(
   state.sessionStatus = changes.sessionStatus;
   state.runnerOffline = changes.runnerOffline;
   state.terminalAttached = changes.terminalAttached;
+  state.notListeningSince = changes.notListeningSince;
   state.seq = changes.seq;
   state.status = state.exploration ? 'ready' : state.status;
   if (options.withPending) applyPending(state);
@@ -968,6 +979,7 @@ export const emptyState = (explorationId: string): ExplorationState => ({
   sessionStatus: 'detached',
   runnerOffline: false,
   terminalAttached: false,
+  notListeningSince: null,
   connected: false,
 });
 

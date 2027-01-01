@@ -41,6 +41,7 @@ import type {
   FileKind,
   ForkAwareness,
   ForkSplit,
+  MessageKind,
   MessageSender,
   MessageSource,
   NewBookmark,
@@ -114,6 +115,9 @@ const fileReference = new RegExp(`/api/files/([${idAlphabet}]{${idLength}})`, 'g
 const clearAttachment =
   'attached_shim_id = NULL, attached_session_id = NULL, attached_seen_at = NULL';
 
+// What the feedback hub adds to a snapshot or a change set: the terminal session's state.
+type SessionFields = 'sessionStatus' | 'runnerOffline' | 'terminalAttached' | 'notListeningSince';
+
 export interface NewMessage {
   role: Role;
   content: string;
@@ -121,10 +125,18 @@ export interface NewMessage {
   createdAt?: number;
 }
 
+// The newest message of a fork that is not an update: what a reply answers. Updates after it answer
+// nothing, so they leave it as it was. A fork's own messages are the end of its path, in order.
+export const replyTipId = `(
+  SELECT replies.id FROM messages AS replies
+  WHERE replies.fork_id = forks.id AND replies.kind = 'reply'
+  ORDER BY replies.rowid DESC LIMIT 1
+)`;
+
 // A fork ends with a user message no turn handled yet; a stopped turn handled it without an answer.
 const awaitingAnswer = `(
-  (SELECT role FROM messages WHERE messages.id = forks.tip_message_id) = 'user'
-  AND forks.tip_message_id IS NOT
+  (SELECT role FROM messages WHERE messages.id = ${replyTipId}) = 'user'
+  AND ${replyTipId} IS NOT
     (SELECT input_cursor FROM fork_runs WHERE fork_runs.fork_id = forks.id)
 )`;
 
@@ -311,13 +323,9 @@ export class ChatStore {
       );
       let mainFork = this.requireForkRow(mainForkId);
       for (const message of options.messages ?? []) {
-        mainFork = this.appendMessage(
-          mainFork,
-          message.role,
-          message.content,
-          'import',
-          message.createdAt,
-        ).fork;
+        mainFork = this.appendMessage(mainFork, message.role, message.content, 'import', {
+          createdAt: message.createdAt,
+        }).fork;
       }
     });
     return {
@@ -368,9 +376,7 @@ export class ChatStore {
       }));
   }
 
-  snapshot(
-    explorationId: string,
-  ): Omit<Snapshot, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'> {
+  snapshot(explorationId: string): Omit<Snapshot, SessionFields> {
     const exploration = toExploration(this.requireExplorationRow(explorationId));
     return {
       exploration,
@@ -447,9 +453,7 @@ export class ChatStore {
 
   // The chat with its messages as heads, without their texts, and with only the runner steps of
   // attempts still running; the rest is counted.
-  lightSnapshot(
-    explorationId: string,
-  ): Omit<LightSnapshot, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'> {
+  lightSnapshot(explorationId: string): Omit<LightSnapshot, SessionFields> {
     const seq = this.latestChangeSeq();
     const { messages, activities: _activities, ...rest } = this.snapshot(explorationId);
     return {
@@ -505,14 +509,11 @@ export class ChatStore {
     );
   }
 
-  changesSince(
-    explorationId: string,
-    after: number,
-  ): Omit<ChangeSet, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'> {
+  changesSince(explorationId: string, after: number): Omit<ChangeSet, SessionFields> {
     this.requireExplorationRow(explorationId);
     const seq = this.latestChangeSeq();
     const { floor } = this.db.get<{ floor: number }>('SELECT floor FROM change_log')!;
-    const empty: Omit<ChangeSet, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'> = {
+    const empty: Omit<ChangeSet, SessionFields> = {
       seq,
       reset: after < floor,
       exploration: null,
@@ -548,7 +549,7 @@ export class ChatStore {
 
   // Adds what a change log row names, as it is now; false when it is gone from the chat.
   private addCurrent(
-    set: Omit<ChangeSet, 'sessionStatus' | 'runnerOffline' | 'terminalAttached'>,
+    set: Omit<ChangeSet, SessionFields>,
     explorationId: string,
     kind: ChangeKind,
     id: string,
@@ -833,7 +834,7 @@ export class ChatStore {
   briefReminder(forkId: string) {
     const fork = this.requireForkRow(forkId);
     const newestAnswer = this.pathTo(fork.tip_message_id).findLast(
-      (row) => row.fork_id === fork.id && row.role === 'assistant',
+      (row) => row.fork_id === fork.id && row.role === 'assistant' && row.kind === 'reply',
     );
     if (!newestAnswer || this.forkBrief(fork.id)?.coversMessageId === newestAnswer.id) return null;
     const tooLong = tooLongBrief(this.messageText(newestAnswer));
@@ -1089,6 +1090,27 @@ export class ChatStore {
       }));
   }
 
+  // The fork's own updates after this rowid, oldest first, each with the message after it on the
+  // fork's path, null for its newest message.
+  forkUpdatesAfter(forkId: string, afterRowid: number) {
+    return this.db
+      .all<MessageRow & { next_message_id: string | null }>(
+        `SELECT messages.*,
+           (SELECT next.id FROM messages AS next
+             WHERE next.parent_id = messages.id AND next.fork_id = messages.fork_id) AS next_message_id
+         FROM messages
+         WHERE fork_id = ? AND kind = 'update' AND rowid > ?
+         ORDER BY rowid`,
+        forkId,
+        afterRowid,
+      )
+      .map((row) => ({
+        id: row.id,
+        text: this.messageText(row),
+        nextMessageId: row.next_message_id,
+      }));
+  }
+
   newestMessageRowid(explorationId: string) {
     return (
       this.db.get<{ rowid: number | null }>(
@@ -1177,6 +1199,7 @@ export class ChatStore {
           role: row.role,
           text,
           ...(truncated && { truncated }),
+          ...(row.kind === 'update' && { kind: row.kind }),
           createdAt: row.created_at,
         };
       }),
@@ -1241,10 +1264,11 @@ export class ChatStore {
   }) {
     const fork = this.requireForkRow(input.forkId);
     this.requireAttachedShim(fork.exploration_id, input.shimId);
-    if (fork.tip_message_id !== input.inReplyTo) {
+    const tipId = this.replyTipId(fork.id);
+    if (tipId !== input.inReplyTo) {
       throw new StoreError(
         'stale_tip',
-        `Fork ${fork.id} ends with message ${fork.tip_message_id}, not ${input.inReplyTo}. Call read_fork and answer its last message.`,
+        `Fork ${fork.id} ends with message ${tipId}, not ${input.inReplyTo}. Call read_fork and answer its last message.`,
       );
     }
     const tip = this.requireMessageRow(input.inReplyTo);
@@ -1266,10 +1290,49 @@ export class ChatStore {
     const fork = this.requireForkRow(input.forkId);
     this.requireAttachedShim(fork.exploration_id, input.shimId);
     const tip =
-      fork.tip_message_id === input.inReplyTo ? this.requireMessageRow(input.inReplyTo) : null;
+      this.replyTipId(fork.id) === input.inReplyTo ? this.requireMessageRow(input.inReplyTo) : null;
     if (!tip || tip.role === 'user') return this.addAssistantMessage(input);
     this.keepTerminalBrief(fork, tip, input.content);
     return null;
+  }
+
+  // What the terminal writes into a fork without a user message to answer, such as the result of a
+  // timer: it goes after whatever the fork ends with, and answers nothing there. A Brief covers the
+  // fork up to a reply, so an update that ends with one is refused rather than posted with it.
+  addTerminalUpdate(input: { shimId: string; forkId: string; content: string }) {
+    const fork = this.requireWritableFork(input.forkId);
+    this.requireAttachedShim(fork.exploration_id, input.shimId);
+    if (takeBrief(input.content).update !== null || tooLongBrief(input.content)) {
+      throw new StoreError(
+        'invalid',
+        `An update can't carry a Brief: post it without the <brief> block or ${briefUnchangedMarker}, and put the Brief in your next reply.`,
+      );
+    }
+    const { message, fork: updatedFork } = this.db.transaction(() => {
+      const appended = this.appendMessage(
+        fork,
+        'assistant',
+        repairMarkdown(input.content),
+        'live',
+        {
+          kind: 'update',
+        },
+      );
+      this.keepFilesShownIn(appended.message);
+      return appended;
+    });
+    this.publishReply(fork.exploration_id, message, updatedFork, null);
+    return toMessage(message);
+  }
+
+  // See `replyTipId`; null for a fork with no message of its own but updates.
+  replyTipId(forkId: string) {
+    return (
+      this.db.get<{ id: string | null }>(
+        `SELECT ${replyTipId} AS id FROM forks WHERE forks.id = ?`,
+        forkId,
+      )?.id ?? null
+    );
   }
 
   // The reply to the Brief ask: only a Brief block or the unchanged marker. A block over the limit is
@@ -1374,7 +1437,9 @@ export class ChatStore {
     return path
       .slice(handed)
       .findLast(
-        (row, index) => index === 0 || (row.fork_id === fork.id && row.role === 'assistant'),
+        (row, index) =>
+          index === 0 ||
+          (row.fork_id === fork.id && row.role === 'assistant' && row.kind === 'reply'),
       );
   }
 
@@ -2521,14 +2586,18 @@ export class ChatStore {
 
   pendingForks(explorationId: string): PendingFork[] {
     return this.db
-      .all<ForkRow>(
-        `SELECT forks.* FROM forks JOIN messages ON messages.id = forks.tip_message_id
+      .all<ForkRow & { reply_tip_message_id: string }>(
+        `SELECT forks.*, messages.id AS reply_tip_message_id FROM forks
+         JOIN messages ON messages.id = ${replyTipId}
          WHERE forks.exploration_id = ? AND messages.role = 'user'
          ORDER BY forks.created_at, forks.rowid`,
         explorationId,
       )
-      .map((fork) => {
-        const path = this.pathTo(fork.tip_message_id);
+      .map(({ reply_tip_message_id: replyTipMessageId, ...fork }) => {
+        // Updates answer nothing, so the user messages around them still wait for a reply.
+        const path = this.pathTo(replyTipMessageId).filter(
+          (row) => row.fork_id !== fork.id || row.kind === 'reply',
+        );
         const trailingUserMessages: MessageRow[] = [];
         for (const row of path.toReversed()) {
           if (row.role !== 'user' || row.fork_id !== fork.id) break;
@@ -2544,7 +2613,7 @@ export class ChatStore {
           parentForkId: fork.parent_fork_id,
           isNewFork,
           baseMessageId: fork.base_message_id,
-          inReplyTo: fork.tip_message_id!,
+          inReplyTo: replyTipMessageId,
           userMessages: trailingUserMessages.map((row) => ({
             id: row.id,
             text: this.messageText(row),
@@ -3633,15 +3702,16 @@ export class ChatStore {
     from: 'assistant' | MessageSender,
     content: string,
     source: MessageSource,
-    createdAt = this.now(),
+    options: { createdAt?: number | undefined; kind?: MessageKind } = {},
   ) {
+    const { createdAt = this.now(), kind = 'reply' } = options;
     const id = newId();
     const updatedAt = this.now();
     const role: Role = from === 'assistant' ? 'assistant' : 'user';
     this.db.run(
       `INSERT INTO messages (id, exploration_id, fork_id, parent_id, role, content, source,
-         sender, created_at, read_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         kind, sender, created_at, read_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       fork.exploration_id,
       fork.id,
@@ -3649,6 +3719,7 @@ export class ChatStore {
       role,
       content,
       source,
+      kind,
       from === 'assistant' ? null : from,
       createdAt,
       role === 'assistant' && source === 'live' ? null : createdAt,

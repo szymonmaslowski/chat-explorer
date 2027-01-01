@@ -270,16 +270,19 @@ export const factoryRunSummary = (run: FactoryRun): FactoryRunSummary => ({
   endedAt: run.endedAt,
 });
 
-// Cuts a transcript entry's text to its start and end. A text already cut stays as it is.
-export function cappedEntry(entry: Omit<NewTranscriptEntry, 'truncated'>): NewTranscriptEntry {
-  const { text } = entry;
-  if (text.length <= transcriptEntryMaxLength) return { ...entry, truncated: false };
+// Cuts a transcript's text to its start and end, with a mark of what was left out between. A text
+// already cut stays as it is.
+export function cappedText(text: string) {
+  if (text.length <= transcriptEntryMaxLength) return { text, truncated: false };
   const leftOut = text.length - transcriptEntryHeadLength - transcriptEntryTailLength;
   return {
-    ...entry,
     text: `${text.slice(0, transcriptEntryHeadLength)}\n\n[… ${leftOut} characters left out …]\n\n${text.slice(-transcriptEntryTailLength)}`,
     truncated: true,
   };
+}
+
+export function cappedEntry(entry: Omit<NewTranscriptEntry, 'truncated'>): NewTranscriptEntry {
+  return { ...entry, ...cappedText(entry.text) };
 }
 
 // The Reviewer's findings still open, with the Builder's answers once it has given them.

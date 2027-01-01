@@ -738,6 +738,17 @@ export const migrations = [
   ALTER TABLE fork_runs ADD COLUMN cut_at_entry_id TEXT;
   `,
   `
+  -- An update is an answer of the agent's that no user message asked for, such as the result of a
+  -- timer or a finished background task; every other message is a reply, as before.
+  ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'reply'
+    CHECK (kind IN ('reply', 'update'));
+  `,
+  `
+  -- What a tool call returned, on its step, cut as a factory transcript's entries are. Steps from
+  -- before have none.
+  ALTER TABLE activities ADD COLUMN result TEXT;
+  `,
+  `
   -- What the fork's agent is told in front of its next message, such as what a split changed for
   -- it. Cleared once delivered; null while nothing waits.
   ALTER TABLE forks ADD COLUMN notices TEXT;

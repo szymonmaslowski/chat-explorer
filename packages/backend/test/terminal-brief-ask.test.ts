@@ -70,6 +70,30 @@ describe("the terminal's Brief ask", () => {
     expect(result.forks[0].briefReminder).toContain('Your last reply had no Brief');
   });
 
+  it('is still made after an update that came after the answer', async () => {
+    const { store, feedback, write, question, mainForkId } = await setup();
+    const { messageId } = await (await write(question, 'The answer, with no Brief.')).json();
+
+    store.addTerminalUpdate({ shimId: 'shim-a', forkId: mainForkId, content: 'Timer done.' });
+
+    expect((await feedback()).briefAsks).toMatchObject([
+      { forkId: mainForkId, inReplyTo: messageId },
+    ]);
+  });
+
+  it('keeps the Brief that answers it for the answer, not for an update after it', async () => {
+    const { store, write, question, mainForkId } = await setup();
+    const { messageId } = await (await write(question, 'The answer, with no Brief.')).json();
+    store.addTerminalUpdate({ shimId: 'shim-a', forkId: mainForkId, content: 'Timer done.' });
+
+    await write(messageId, '<brief>\nAnswers questions.\n</brief>');
+
+    expect(store.forkBrief(mainForkId)).toMatchObject({
+      text: 'Answers questions.',
+      coversMessageId: messageId,
+    });
+  });
+
   it('is not made to a session that took over before it heard it', async () => {
     const { store, request, write, question, explorationId } = await setup();
     await write(question, 'The answer, with no Brief.');

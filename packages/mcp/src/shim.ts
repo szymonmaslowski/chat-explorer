@@ -10,6 +10,7 @@ import type { ArrangeBoardInput, ExplorationListItem } from '@chat-explorer/shar
 import { briefInstructionsMaxLength } from '@chat-explorer/shared/brief.js';
 import { claudeModels } from '@chat-explorer/shared/models.js';
 import { registryNames } from '@chat-explorer/shared/network.js';
+import { updateRule } from '@chat-explorer/shared/updates.js';
 import {
   noteRequestNote,
   requestToolDescriptions,
@@ -356,28 +357,36 @@ export function createShim(options: ShimOptions) {
   server.registerTool(
     'add_message',
     {
-      description:
-        "Write your answer into a fork. inReplyTo must be the fork's last user message (the inReplyTo value from await_feedback). To answer a Brief ask from await_feedback, use its inReplyTo, your own last answer, with only the <brief> block or <brief-unchanged/>: nothing is posted, and the Brief is kept.",
+      description: `Write a message into a fork. A reply (kind 'reply', the default) answers the fork's last user message: inReplyTo is required and must be that message (the inReplyTo value from await_feedback). To answer a Brief ask from await_feedback, use its inReplyTo, your own last answer, with only the <brief> block or <brief-unchanged/>: nothing is posted, and the Brief is kept. An update (kind 'update') is a message nobody asked for, such as the result of a timer or a finished background task: it takes no inReplyTo, goes after whatever the fork ends with, and needs no reply. ${updateRule}`,
       inputSchema: {
         forkId: z.string(),
-        inReplyTo: z.string(),
-        content: z.string().min(1).describe('The answer in markdown'),
+        kind: z
+          .enum(['reply', 'update'])
+          .optional()
+          .describe("'reply' (the default) answers a user message; 'update' answers nothing"),
+        inReplyTo: z
+          .string()
+          .optional()
+          .describe("Required for a reply: the fork's last user message. Not given for an update."),
+        content: z.string().min(1).describe('The message in markdown'),
       },
     },
     tool(
       async ({
         forkId,
+        kind = 'reply',
         inReplyTo,
         content,
       }: {
         forkId: string;
-        inReplyTo: string;
+        kind?: 'reply' | 'update' | undefined;
+        inReplyTo?: string | undefined;
         content: string;
       }) => {
         requireAttachment();
         return json(
           await request(`/api/internal/forks/${forkId}/messages`, {
-            json: { shimId, inReplyTo, content },
+            json: { shimId, kind, inReplyTo, content },
           }),
         );
       },

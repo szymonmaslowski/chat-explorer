@@ -424,6 +424,32 @@ describe('the runner', () => {
     expect(errors).toEqual([]);
   });
 
+  it('posts what a tool call returned with its step, cut to its start and end', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId, errors } = setup();
+    runner.start();
+    store.submit(explorationId, mainForkId, 'Run the tests');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    const [run] = engineRuns;
+    const output = `${'a'.repeat(1_024)}${'b'.repeat(500)}${'z'.repeat(3_072)}`;
+
+    run!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
+    run!.emit({ type: 'tool', name: 'Bash', summary: 'Running pnpm test', id: 'call_1' });
+    // A result for a call the fork made no step of, such as its answer, is left out.
+    run!.emit({ type: 'tool-result', text: 'Posted.', failed: false, toolUseId: 'call_answer' });
+    run!.emit({ type: 'tool-result', text: output, failed: false, toolUseId: 'call_1' });
+    const steps = () => store.snapshot(explorationId).activities;
+    await until(() => Boolean(steps()[0]?.result));
+
+    expect(steps()).toMatchObject([
+      {
+        text: 'Running pnpm test',
+        result: `${'a'.repeat(1_024)}\n\n[… 500 characters left out …]\n\n${'z'.repeat(3_072)}`,
+      },
+    ]);
+    await runner.stop();
+    expect(errors).toEqual([]);
+  });
+
   it('readies the engine before each container, so a stopped proxy comes back first', async () => {
     const { runner, engineRuns, engineCalls, store, explorationId, mainForkId } = setup({
       idleCloseMs: 50,

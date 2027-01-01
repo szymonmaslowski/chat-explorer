@@ -34,6 +34,7 @@ import {
   tooLongBrief,
   tooLongBriefShownLength,
 } from '@chat-explorer/shared/brief.js';
+import { cappedText } from '@chat-explorer/shared/factory.js';
 
 export const leaseMs = 60_000;
 
@@ -46,6 +47,9 @@ const runnerOnlineMs = 90_000;
 // After this many attempts that died before answering, the fork waits for Retry.
 export const maxFailedAttempts = 3;
 const maxUpdateLines = 10;
+// How many of a fork's missed updates its next turn hears, and how much of each.
+const maxMissedUpdates = 10;
+const missedUpdateLength = 2_000;
 // The cache lifetime assumed for an engine that doesn't report one: the shortest a provider offers,
 // so a wrong guess only costs a cold read, and only when the session is asked.
 export const defaultCacheLifetimeMs = 5 * 60_000;
@@ -68,10 +72,12 @@ const noLease = {
 } as const;
 
 // The user messages of a fork after this rowid have not been answered: after the newest one a turn
-// answered, or for a fork no runner has answered yet, after its newest answer.
+// answered, or for a fork no runner has answered yet, after its newest answer. An update answers
+// nothing.
 const unansweredAfter = `COALESCE(
   (SELECT rowid FROM messages WHERE id = fork_runs.input_cursor),
-  (SELECT max(rowid) FROM messages WHERE fork_id = forks.id AND role = 'assistant'),
+  (SELECT max(rowid) FROM messages
+    WHERE fork_id = forks.id AND role = 'assistant' AND kind = 'reply'),
   0
 )`;
 
@@ -691,6 +697,26 @@ export class RunStore {
     return activity;
   }
 
+  // What a tool step's call returned, cut to its start and end. A split may have moved the step
+  // to another fork of the chat since, so it is found in the lease's chat.
+  recordActivityResult(forkId: string, leaseId: string, activityId: string, text: string) {
+    const lease = this.requireLease(forkId, leaseId);
+    const row = this.db.get<ActivityRow>(
+      'SELECT * FROM activities WHERE id = ? AND exploration_id = ?',
+      activityId,
+      lease.exploration_id,
+    );
+    if (!row) throw new StoreError('not_found', `Step ${activityId} not found.`);
+    if (row.kind !== 'tool') throw new StoreError('invalid', 'Only a tool call has a result.');
+    if (row.result !== null) throw new StoreError('invalid', 'The step has its result already.');
+    this.db.run('UPDATE activities SET result = ? WHERE id = ?', cappedText(text).text, activityId);
+    const activity = toActivity(
+      this.db.get<ActivityRow>('SELECT * FROM activities WHERE id = ?', activityId)!,
+    );
+    this.bus.publish(lease.exploration_id, { type: 'activity.updated', activity });
+    return activity;
+  }
+
   markBriefRulesSeen(forkId: string, leaseId: string) {
     this.requireLease(forkId, leaseId);
     this.briefRulesSeen.set(leaseId, this.chats.briefRulesOf(forkId));
@@ -713,13 +739,41 @@ export class RunStore {
     this.update(forkId, { others_seen_rowid: this.chats.newestMessageRowid(row.exploration_id) });
   }
 
+  // Updates another session posted into the fork since its engine last heard the chat, as one block
+  // to put before its next message; null when there are none. The engine's own session never sees
+  // them otherwise. Call it before `othersUpdate`, which moves what the engine has heard on, so
+  // each update is told once. A new session reads them in its history instead.
+  missedUpdates(forkId: string, leaseId: string) {
+    const row = this.requireLease(forkId, leaseId);
+    if (row.others_seen_rowid === null) return null;
+    const updates = this.chats.forkUpdatesAfter(forkId, row.others_seen_rowid);
+    if (updates.length === 0) return null;
+    const shown = updates.slice(-maxMissedUpdates);
+    const leftOut = updates.length - shown.length;
+    const readFork = (before: string | null) =>
+      `read_fork (forkId ${forkId}${before ? `, before ${before}` : ''})`;
+    return [
+      'Updates posted in this fork since your last turn, by another session:',
+      ...(leftOut > 0
+        ? [
+            `${leftOut} earlier update${leftOut === 1 ? ' is' : 's are'} left out: read ${leftOut === 1 ? 'it' : 'them'} with ${readFork(shown[0]!.id)}.`,
+          ]
+        : []),
+      ...shown.map((update) =>
+        update.text.length > missedUpdateLength
+          ? `${update.text.slice(0, missedUpdateLength)}… read the rest with ${readFork(update.nextMessageId)}`
+          : update.text,
+      ),
+    ].join('\n\n');
+  }
+
   // The chat's other forks that changed since the engine last heard, as one block to put before
   // its next message; null for a separate fork or when nothing changed. A fork that never heard
-  // starts listening from now.
+  // starts listening from now. A separate fork moves on what it heard too, for `missedUpdates`.
   othersUpdate(forkId: string, leaseId: string) {
     const row = this.requireLease(forkId, leaseId);
-    if (this.chats.fork(forkId).awareness === 'separate') return null;
     this.markOthersSeen(forkId, leaseId);
+    if (this.chats.fork(forkId).awareness === 'separate') return null;
     if (row.others_seen_rowid === null) return null;
     const changed = this.chats
       .otherForks(forkId, row.others_seen_rowid)

@@ -299,6 +299,7 @@ This table says what the runner and the daemon do with each line:
 | `tool_use` of `mcp__chat__set_fork_summary` | A `tool` event, with a line of text for the page: "Using set fork summary". | A row in `activities`, shown collapsed after the user's message. It is never part of the fork's context. The tool call itself writes the new summary to `forks.summary` and sets `needs_summary` back to 0. |
 | `usage` on the first request | A `usage` event. The context size is the three token counts added: 2 + 65,495 + 0 = 65,497. | `fork_runs.context_tokens` is set to 65,497, and the page shows it. |
 | `text` before a tool call | The runner keeps it. When a tool call follows, it is saved as activity. | A row in `activities` of kind `text`. |
+| `tool_result` in a `user` line | A `tool-result` event, naming the call it answers. The runner sends it for the step it made of that call, cut to its first 1 KB and last 3 KB as a factory transcript's entries are. | `activities.result` of that step. The page opens the step to it. |
 | `result` | A `turn-finished` event. | The answer is written as a new row in `messages` (role `assistant`). `fork_runs.context_window` is set to 1,000,000. The daemon marks the user's message as answered and the run as idle. |
 
 ### Phase 3: a new message in the same session
@@ -354,7 +355,7 @@ A turn is everything the engine does between receiving a message and printing it
 **Step 4.3. The runner and the daemon record it,** line by line, in this order:
 
 1. The text "I'll check the code first." is kept. Because a tool call follows it, it is written to `activities` as a line of kind `text`.
-2. The `Read` call is written to `activities` as "Reading run-context.ts", kind `tool`.
+2. The `Read` call is written to `activities` as "Reading run-context.ts", kind `tool`. What it returned, once it comes, is kept in that row's `result`.
 3. Each `usage` line updates `fork_runs.context_tokens`: 69,913 after the first line and 70,675 after the second.
 4. The `result` is the final answer. The runner posts it as an assistant message in `messages`, unless it is exactly `[no reply]`, in which case nothing is posted.
 5. The runner tells the daemon the turn is finished, with the id of the newest message it sent. The daemon marks that message and the ones before it as answered, and sets `fork_runs.status` to `idle`. The runner starts counting the 10 minutes after which an idle container is closed.

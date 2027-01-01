@@ -31,9 +31,17 @@ const listeningGraceMs = 5_000;
 export class FeedbackHub {
   private readonly waiters = new Set<Waiter>();
   private readonly lastPollEndedAt = new Map<string, number>();
+  // By chat: when the attached session's last wait for feedback ended, however it ended, or when
+  // the session attached, before its first wait.
+  private readonly waitEndedAt = new Map<string, number>();
   private readonly lastStatus = new Map<
     string,
-    { status: SessionStatus; runnerOffline: boolean; terminalAttached: boolean }
+    {
+      status: SessionStatus;
+      runnerOffline: boolean;
+      terminalAttached: boolean;
+      notListeningSince: number | null;
+    }
   >();
   // Notes already handed to the attached session for a topic. Without this a session that never
   // writes one would get the same note back at once on every call, in a loop.
@@ -55,6 +63,9 @@ export class FeedbackHub {
     string,
     Map<string, { shimId: string; answerId: string }>
   >();
+  // By chat: the session that ended its turn without waiting for feedback, shown as paused though
+  // forks may still wait for it, until it waits for feedback or works again.
+  private readonly stoppedShims = new Map<string, string>();
   private readonly statusTimer: NodeJS.Timeout;
 
   constructor(
@@ -72,7 +83,10 @@ export class FeedbackHub {
       if (event.type === 'submission.queued' || needsTopic) {
         queueMicrotask(() => this.wakeWithFeedback(explorationId));
       }
-      if (event.type === 'session.attached') this.settleOthers(explorationId, event.shimId);
+      if (event.type === 'session.attached') {
+        this.waitEndedAt.set(explorationId, this.now());
+        this.settleOthers(explorationId, event.shimId);
+      }
       if (event.type === 'exploration.deleted') {
         this.settleAll(explorationId, { status: 'deleted' });
         this.lastStatus.delete(explorationId);
@@ -80,6 +94,8 @@ export class FeedbackHub {
         this.handedBriefRules.delete(explorationId);
         this.handedForkBriefRules.delete(explorationId);
         this.briefAsksOwed.delete(explorationId);
+        this.stoppedShims.delete(explorationId);
+        this.waitEndedAt.delete(explorationId);
         return;
       }
       this.refreshStatus(explorationId);
@@ -96,6 +112,7 @@ export class FeedbackHub {
     waitMs: number;
     signal?: AbortSignal;
   }): Promise<FeedbackResult> {
+    this.stoppedShims.delete(input.explorationId);
     const immediate = this.check(input.explorationId, input.shimId);
     if (immediate) return Promise.resolve(immediate);
 
@@ -107,6 +124,7 @@ export class FeedbackHub {
           clearTimeout(timer);
           input.signal?.removeEventListener('abort', onAbort);
           this.waiters.delete(waiter);
+          this.waitEndedAt.set(input.explorationId, this.now());
           if (result.status === 'timeout')
             this.lastPollEndedAt.set(input.explorationId, this.now());
           else this.lastPollEndedAt.delete(input.explorationId);
@@ -129,6 +147,7 @@ export class FeedbackHub {
       return 'detached';
     }
     if (this.isListening(explorationId)) return 'listening';
+    if (this.stoppedShims.get(explorationId) === attachment.shimId) return 'paused';
     if (this.store.pendingForks(explorationId).length > 0) return 'working';
     // It answered and works on before waiting for feedback again.
     if (this.leases?.shimFollowUps(explorationId, attachment.shimId).length) return 'working';
@@ -144,6 +163,31 @@ export class FeedbackHub {
     return this.store.attachment(explorationId)?.live ?? false;
   }
 
+  // See `notListeningSince` on the snapshot. Only a round that timed out has the next one due; a
+  // session the daemon saw no wait of since it started counts from the first time it is asked.
+  notListeningSince(explorationId: string) {
+    const attachment = this.store.attachment(explorationId);
+    if (!attachment?.live || this.hasOpenWait(explorationId, attachment.shimId)) return null;
+    let endedAt = this.waitEndedAt.get(explorationId);
+    if (endedAt === undefined) {
+      endedAt = this.now();
+      this.waitEndedAt.set(explorationId, endedAt);
+    }
+    const roundEndedAt = this.lastPollEndedAt.get(explorationId);
+    const nextRoundDue = roundEndedAt !== undefined && this.now() - roundEndedAt < listeningGraceMs;
+    return nextRoundDue ? null : endedAt;
+  }
+
+  // The session's state as a snapshot or a change set carries it.
+  sessionState(explorationId: string) {
+    return {
+      sessionStatus: this.status(explorationId),
+      runnerOffline: this.runnerOffline(),
+      terminalAttached: this.terminalAttached(explorationId),
+      notListeningSince: this.notListeningSince(explorationId),
+    };
+  }
+
   handToTerminal(forkId: string) {
     if (!this.leases) {
       throw new StoreError('invalid', 'No runner is set up, so the terminal answers every fork.');
@@ -157,12 +201,14 @@ export class FeedbackHub {
       status: this.status(explorationId),
       runnerOffline: this.runnerOffline(),
       terminalAttached: this.terminalAttached(explorationId),
+      notListeningSince: this.notListeningSince(explorationId),
     };
     const last = this.lastStatus.get(explorationId);
     if (
       last?.status === current.status &&
       last.runnerOffline === current.runnerOffline &&
-      last.terminalAttached === current.terminalAttached
+      last.terminalAttached === current.terminalAttached &&
+      last.notListeningSince === current.notListeningSince
     ) {
       return;
     }
@@ -223,14 +269,14 @@ export class FeedbackHub {
     queueMicrotask(() => this.wakeWithFeedback(explorationId));
   }
 
-  // Asks still worth making: the session wrote that answer, the fork still ends with it, isn't
-  // archived, and its Brief still doesn't cover it.
+  // Asks still worth making: the session wrote that answer, the fork still ends with it (updates
+  // after it aside), isn't archived, and its Brief still doesn't cover it.
   private briefAsks(explorationId: string, shimId: string) {
     const owed = [...(this.briefAsksOwed.get(explorationId) ?? [])];
     return owed.flatMap(([forkId, { shimId: answeredBy, answerId }]) => {
       if (answeredBy !== shimId) return [];
       const fork = this.store.fork(forkId);
-      if (fork.tipMessageId !== answerId || fork.archivedAt !== null) return [];
+      if (this.store.replyTipId(forkId) !== answerId || fork.archivedAt !== null) return [];
       const text = this.store.briefAskAfterTurn(forkId, answerId);
       return text ? [{ forkId, inReplyTo: answerId, text }] : [];
     });
@@ -240,6 +286,7 @@ export class FeedbackHub {
   // been handed yet, and the Brief rules that changed since it was last handed them: the chat's,
   // and the own rules of the forks it answers. A fork that arrives brings its own rules with it.
   duringWork(explorationId: string, shimId: string) {
+    this.stoppedShims.delete(explorationId);
     const working = this.heldPendingForks(explorationId, shimId);
     const arrived = working.filter((fork) => this.handedTips.get(fork.forkId) !== fork.inReplyTo);
     for (const fork of arrived) this.handedTips.set(fork.forkId, fork.inReplyTo);
@@ -292,6 +339,21 @@ export class FeedbackHub {
     const held = this.leases ? new Set(this.leases.claimForShim(explorationId, shimId)) : null;
     if (!held) this.store.deliverQueued(explorationId);
     return this.store.pendingForks(explorationId).filter((fork) => !held || held.has(fork.forkId));
+  }
+
+  // Whether the session has a wait for feedback open now. A call the agent moved to the background
+  // counts while its request is open; the gap after a round that timed out doesn't, as a session
+  // that ends its turn there has stopped listening.
+  hasOpenWait(explorationId: string, shimId: string) {
+    return [...this.waiters].some(
+      (waiter) => waiter.explorationId === explorationId && waiter.shimId === shimId,
+    );
+  }
+
+  // The session ended its turn without waiting for feedback again.
+  noteStopped(explorationId: string, shimId: string) {
+    this.stoppedShims.set(explorationId, shimId);
+    this.refreshStatus(explorationId);
   }
 
   private isListening(explorationId: string) {
