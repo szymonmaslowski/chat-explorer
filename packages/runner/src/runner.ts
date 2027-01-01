@@ -710,8 +710,8 @@ class ForkWorker {
         return;
       case 'tool': {
         await this.flushText();
-        // An answer posted with the tool shows as a message of its own.
-        if (event.name.endsWith('__answer')) return;
+        // A part sent with the tool shows in the answer itself.
+        if (event.name.endsWith('__add_part')) return;
         const step = await client.activity(this.lease, {
           afterMessageId: this.newestSentId!,
           kind: 'tool',
