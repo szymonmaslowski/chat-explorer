@@ -129,10 +129,15 @@ const senderLabels: Record<MessageSender, string> = {
   factory: 'Factory',
   coordinator: 'Coordinator',
 };
+// An update answers nothing, so its header says what it is rather than who answered.
+const updateLabel = 'Update';
 // A message the page kept offline from before senders were stored has none.
-const author = computed(() =>
-  props.message.role === 'assistant' ? 'Claude' : senderLabels[props.message.sender ?? 'user'],
-);
+const author = computed(() => {
+  if (props.message.kind === 'update') return updateLabel;
+  return props.message.role === 'assistant'
+    ? 'Claude'
+    : senderLabels[props.message.sender ?? 'user'];
+});
 const expanded = ref(false);
 const opened = computed(() => !collapsible.value || expanded.value);
 watch(
@@ -254,7 +259,7 @@ onMounted(findBlocks);
     ref="article"
     :id="`m-${message.id}`"
     class="message"
-    :class="[message.role, { shared, new: isNew }]"
+    :class="[message.role, { update: message.kind === 'update', shared, new: isNew }]"
     :data-message-id="message.id"
     :data-unread="isUnread(message) || undefined"
   >

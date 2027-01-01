@@ -235,12 +235,14 @@ const isWorking = ({ summary }: AttemptGroup) => {
   }
   return true;
 };
-// An answer of the fork's came after the group's newest step, so none of its steps is running.
+// An answer of the fork's came after the group's newest step, so none of its steps is running. An
+// update may come while the turn still works.
 const answeredAfter = ({ summary }: AttemptGroup) =>
   [...state.value.messages.values()].some(
     (message) =>
       message.forkId === summary.forkId &&
       message.role === 'assistant' &&
+      message.kind !== 'update' &&
       message.createdAt > summary.lastAt,
   );
 const newestArrivedAt = ({ summary, activities }: AttemptGroup) => {
