@@ -5,8 +5,11 @@ import {
   allowAreaNames,
   attachesCredential,
   type AutonomousArea,
+  createdBy,
   describeAction,
   editedFields,
+  isWaitingItem,
+  targetOf,
   type ActionRequest,
   type BoardBefore,
   type RequestAction,
@@ -27,8 +30,9 @@ import LinkedText from './LinkedText.vue';
 import RequestChangeView from './RequestChangeView.vue';
 import RequestItemEditor from './RequestItemEditor.vue';
 
-// A card of actions Claude asked for. While it waits, each item can be unticked or edited, and
-// Approve and Reject each take a second click; once decided it is a read-only record.
+// A card of actions Claude asked for. Each waiting item can be unticked or edited; Approve and
+// Reject decide the ticked ones, each on a second click, and the others keep waiting. A decided
+// item is a read-only record.
 const props = withDefaults(
   defineProps<{
     request: ActionRequest;
@@ -45,6 +49,7 @@ const props = withDefaults(
 const emit = defineEmits<{ decided: [request: ActionRequest] }>();
 
 const waiting = computed(() => props.request.status === 'waiting');
+const itemWaiting = (item: RequestItem) => isWaitingItem(props.request, item);
 const selected = reactive(new Map<string, boolean>());
 const drafts = reactive(new Map<string, RequestAction>());
 const open = reactive(new Set<string>());
@@ -52,6 +57,8 @@ const reason = ref('');
 const allow = reactive(new Set<AutonomousArea>());
 const busy = ref(false);
 const error = ref('');
+// Why an item's creator was ticked along with it, by the item's id.
+const alsoTicked = reactive(new Map<string, string>());
 
 const copy = (action: RequestAction) => JSON.parse(JSON.stringify(action)) as RequestAction;
 
@@ -104,7 +111,7 @@ watch(
 );
 
 const currentDraft = () => ({
-  items: props.request.items.map((item) => ({
+  items: props.request.items.filter(itemWaiting).map((item) => ({
     id: item.id,
     selected: selected.get(item.id) !== false,
     action: drafts.get(item.id) ?? item.original,
@@ -131,9 +138,32 @@ function changed(key: string) {
   autosave.changed();
 }
 
+// The waiting item of this card that creates the fork or group an item works on.
+function creatorOf(item: RequestItem) {
+  const target = targetOf(actionOf(item));
+  if (!target) return undefined;
+  return props.request.items.find(
+    (each) =>
+      each.id !== item.id && itemWaiting(each) && createdBy(each.original)?.id === target.id,
+  );
+}
+
+// An item can't be approved without the item that creates what it works on, so ticking it ticks
+// that one too.
 const setSelected = (itemId: string, value: boolean) => {
   selected.set(itemId, value);
   changed(itemId);
+  alsoTicked.delete(itemId);
+  const item = props.request.items.find((each) => each.id === itemId);
+  const creator = item && value ? creatorOf(item) : undefined;
+  if (creator && selected.get(creator.id) === false) {
+    selected.set(creator.id, true);
+    changed(creator.id);
+    alsoTicked.set(
+      itemId,
+      `Also ticked "${title(shown(creator), creator.before)}": it creates what this works on.`,
+    );
+  }
 };
 const setDraft = (itemId: string, action: RequestAction) => {
   drafts.set(itemId, action);
@@ -150,32 +180,36 @@ const onReasonInput = () => changed(reasonKey);
 // outbox.
 const unreachable = computed(() => offline.value);
 
-const tickedCount = computed(
-  () => props.request.items.filter((item) => selected.get(item.id) !== false).length,
+const tickedItems = computed(() =>
+  props.request.items.filter((item) => itemWaiting(item) && selected.get(item.id) !== false),
 );
+const tickedCount = computed(() => tickedItems.value.length);
 const actionOf = (item: RequestItem) => drafts.get(item.id) ?? item.original;
 // A checkbox for each area of the card the Autonomous setting can cover and doesn't yet; it
 // counts only while one of that area's items is ticked.
 const alreadyAllowed = computed(() => props.forks.get(props.request.forkId)?.autonomous ?? []);
 const offeredAreas = computed(() =>
-  allowableAreas(props.request.items.map(actionOf)).filter(
+  allowableAreas(props.request.items.filter(itemWaiting).map(actionOf)).filter(
     (area) => !alreadyAllowed.value.includes(area),
   ),
 );
-const tickedAreas = computed(
-  () =>
-    new Set(
-      allowableAreas(
-        props.request.items.filter((item) => selected.get(item.id) !== false).map(actionOf),
-      ),
-    ),
-);
+const tickedAreas = computed(() => new Set(allowableAreas(tickedItems.value.map(actionOf))));
 const allowedNow = computed(() =>
   offeredAreas.value.filter((area) => allow.has(area) && tickedAreas.value.has(area)),
 );
 const allowedRecord = computed(() =>
   props.request.allowedAreas.map((area) => allowAreaNames[area]).join(', '),
 );
+// The reasons given for rejecting items, once each. A card decided whole has one, on the card.
+const reasons = computed(() => {
+  const ofItems = props.request.items.map((item) =>
+    item.decidedAt == null ? null : (item.reason ?? null),
+  );
+  const decidedWhole = props.request.items.every((item) => item.decidedAt == null);
+  return [...new Set(decidedWhole ? [props.request.reason] : ofItems)].filter(
+    (reason): reason is string => !!reason,
+  );
+});
 const editedNow = (item: RequestItem) => editedFields(item.original, drafts.get(item.id) ?? null);
 
 const liveForks = computed(() =>
@@ -288,19 +322,25 @@ async function decide(decision: 'approve' | 'reject') {
     if (outbox.isPending(props.request.id)) {
       throw new Error('The daemon could not be reached. Try again when it is back.');
     }
+    // Only the ticked items, by id: an item another device decided meanwhile refuses the whole
+    // decision, and the others keep waiting.
     const request = await api.decideRequest(props.request.id, {
       decision,
+      items: tickedItems.value.map((item) => ({
+        id: item.id,
+        selected: true,
+        action: drafts.get(item.id) ?? item.original,
+      })),
       ...(decision === 'approve'
-        ? {
-            items: props.request.items.map((item) => ({
-              id: item.id,
-              selected: selected.get(item.id) !== false,
-              action: drafts.get(item.id) ?? item.original,
-            })),
-            ...(allowedNow.value.length > 0 && { allowAreas: allowedNow.value }),
-          }
+        ? allowedNow.value.length > 0 && { allowAreas: allowedNow.value }
         : { reason: reason.value.trim() || null }),
     });
+    // What is left waiting starts ticked again, without the reason or the areas just used.
+    for (const item of request.items) if (isWaitingItem(request, item)) selected.set(item.id, true);
+    alsoTicked.clear();
+    if (decision === 'reject') reason.value = '';
+    else allow.clear();
+    dirty.clear();
     emit('decided', request);
   } catch (caught) {
     error.value = caught instanceof Error ? caught.message : String(caught);
@@ -328,13 +368,13 @@ async function decide(decision: 'approve' | 'reject') {
         v-for="item in request.items"
         :key="item.id"
         class="item"
-        :class="[item.outcome, { left: waiting && selected.get(item.id) === false }]"
+        :class="[item.outcome, { left: itemWaiting(item) && selected.get(item.id) === false }]"
         @focusin="focus(item.id)"
         @focusout="focus(null)"
       >
         <div class="line">
           <input
-            v-if="waiting"
+            v-if="itemWaiting(item)"
             type="checkbox"
             :checked="selected.get(item.id) !== false"
             :aria-label="`Approve: ${title(shown(item), item.before)}`"
@@ -343,9 +383,9 @@ async function decide(decision: 'approve' | 'reject') {
           <span class="what">
             <LinkedText :text="line(shown(item), item.before)" :exploration-id="explorationId" />
           </span>
-          <span v-if="waiting && editedNow(item).length > 0" class="edited">edited</span>
+          <span v-if="itemWaiting(item) && editedNow(item).length > 0" class="edited">edited</span>
           <button
-            v-if="waiting && openable(item)"
+            v-if="itemWaiting(item) && openable(item)"
             type="button"
             class="expand"
             :aria-expanded="open.has(item.id)"
@@ -368,13 +408,17 @@ async function decide(decision: 'approve' | 'reject') {
             :exploration-id="explorationId"
           />, after {{ branchPoints.get(item.id)!.after }}
         </p>
+        <p v-if="itemWaiting(item) && alsoTicked.has(item.id)" class="note" role="status">
+          {{ alsoTicked.get(item.id) }}
+        </p>
         <p v-if="attachesCredential(shown(item))" class="warning">
           Attaches a credential: the fork can read it and use it on the hosts it may reach.
         </p>
         <!-- A decided board item keeps its before and after; a deleted note is gone. -->
         <RequestChangeView
           v-if="
-            changeShown(item) && (waiting ? open.has(item.id) : changeShown(item)!.kind === 'board')
+            changeShown(item) &&
+            (itemWaiting(item) ? open.has(item.id) : changeShown(item)!.kind === 'board')
           "
           :action="changeShown(item)!"
           :before="item.before"
@@ -383,10 +427,10 @@ async function decide(decision: 'approve' | 'reject') {
           :columns="columns"
           :notes="notes"
           :note-groups="noteGroups"
-          :live="waiting"
+          :live="itemWaiting(item)"
         />
         <RequestItemEditor
-          v-else-if="waiting && open.has(item.id) && editable(item)"
+          v-else-if="itemWaiting(item) && open.has(item.id) && editable(item)"
           :action="drafts.get(item.id) ?? item.original"
           :forks="otherForks"
           :branch-forks="liveForks"
@@ -397,7 +441,7 @@ async function decide(decision: 'approve' | 'reject') {
           :credential-names="credentialNames"
           @update="setDraft(item.id, $event)"
         />
-        <template v-if="!waiting">
+        <template v-if="!itemWaiting(item)">
           <p class="outcome">
             <LinkedText
               :text="outcomeLabel(item, request.deferred)"
@@ -420,10 +464,10 @@ async function decide(decision: 'approve' | 'reject') {
         </template>
       </li>
     </ul>
-    <p v-if="!waiting && request.reason" class="reason">
-      Reason: <LinkedText :text="request.reason" :exploration-id="explorationId" />
+    <p v-for="each in reasons" :key="each" class="reason">
+      Reason: <LinkedText :text="each" :exploration-id="explorationId" />
     </p>
-    <p v-if="!waiting && request.allowedAreas.length > 0" class="reason">
+    <p v-if="request.allowedAreas.length > 0" class="reason">
       With this approval you allowed without asking in this fork:
       {{ allowedRecord }}.
     </p>
@@ -456,10 +500,10 @@ async function decide(decision: 'approve' | 'reject') {
         @blur="focus(null)"
       />
       <ConfirmButton
-        label="Reject"
+        :label="`Reject ${tickedCount}`"
         armed-label="Sure?"
         danger
-        :disabled="busy || unreachable"
+        :disabled="busy || unreachable || tickedCount === 0"
         :title="unreachable ? notOffline : undefined"
         @confirm="decide('reject')"
       />
@@ -561,6 +605,12 @@ ul {
   padding: 0 0.4rem;
   border: none;
   background: none;
+}
+
+.note {
+  margin: 0.2rem 0 0 1.6rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
 }
 
 .warning {

@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import { describeAction, type ActionRequest } from '@shared/requests';
+import { describeAction, waitingItems, type ActionRequest } from '@shared/requests';
 import { computed, ref, watch } from 'vue';
 import { scrollToAndFlash } from '../lib/flash';
+import { waitingItemCount } from '../lib/requests';
 
 // Above the reply box while Claude's requests wait in this fork: a click goes to the oldest card,
-// and the list has a line for each card.
+// and the list has a line for each card. Decided items of a partly decided card don't count.
 const props = defineProps<{ requests: ActionRequest[] }>();
 
 const open = ref(false);
-const count = computed(() =>
-  props.requests.reduce((total, request) => total + request.items.length, 0),
-);
+const count = computed(() => waitingItemCount(props.requests));
 watch(
   () => props.requests.length,
   (length) => {
@@ -24,7 +23,7 @@ function jump(request: ActionRequest) {
 }
 
 const lineOf = (request: ActionRequest) => {
-  const [first, ...rest] = request.items;
+  const [first, ...rest] = waitingItems(request);
   if (!first) return '';
   return `${describeAction(first.original)}${rest.length > 0 ? ` and ${rest.length} more` : ''}`;
 };

@@ -8,7 +8,9 @@ import { outbox } from '../src/stores/outbox';
 import {
   branchPointLabel,
   decisionSummary,
+  forksWithWaitingRequests,
   requestPlacement,
+  waitingItemCount,
   waitingRequests,
 } from '../src/lib/requests';
 
@@ -126,15 +128,43 @@ describe('request card', () => {
     await settle();
     expect(decideRequest).toHaveBeenCalledWith('req_0000000001', {
       decision: 'approve',
-      items: [
-        { id: 'i1', selected: true, action: { ...forkAction, brief: 'Build it smaller.' } },
-        {
-          id: 'i2',
-          selected: false,
-          action: { kind: 'message', forkId: 'fork_new0000000', text: 'And tests.' },
-        },
-      ],
+      items: [{ id: 'i1', selected: true, action: { ...forkAction, brief: 'Build it smaller.' } }],
     });
+  });
+
+  it('shows a partly decided card with boxes and counts for the waiting items only', () => {
+    const [first, second] = request().items;
+    const wrapper = card(
+      request({
+        decidedAt: 5,
+        decidedBy: 'user',
+        items: [
+          { ...first!, outcome: 'rejected', decidedAt: 5, decidedBy: 'user', reason: 'Too big' },
+          second!,
+        ],
+      }),
+    );
+
+    expect(wrapper.findAll('.item input[type="checkbox"]')).toHaveLength(1);
+    expect(wrapper.find('.item.rejected .outcome').text()).toBe('Rejected');
+    expect(wrapper.find('.reason').text()).toBe('Reason: Too big');
+    expect([button(wrapper, 'Reject').text(), button(wrapper, 'Approve').text()]).toEqual([
+      'Reject 1',
+      'Approve 1',
+    ]);
+    expect(wrapper.find('.summary').text()).toBe('1 of 2 decided · 1 waiting');
+  });
+
+  it('ticks the item that creates a fork along with an item on that fork, and says why', async () => {
+    const wrapper = card(request());
+    const [forkBox, messageBox] = wrapper.findAll('input[type="checkbox"]');
+    await forkBox!.setValue(false);
+    await messageBox!.setValue(false);
+
+    await messageBox!.setValue(true);
+
+    expect((forkBox!.element as HTMLInputElement).checked).toBe(true);
+    expect(wrapper.find('.note').text()).toContain('Also ticked "Start a new fork "Settings page"');
   });
 
   it('shows where a new fork branches, and lets the user choose another fork and message', async () => {
@@ -277,6 +307,11 @@ describe('request card', () => {
     await settle();
     expect(decideRequest).toHaveBeenCalledWith('req_0000000001', {
       decision: 'reject',
+      items: request().items.map((item) => ({
+        id: item.id,
+        selected: true,
+        action: item.original,
+      })),
       reason: 'Not now',
     });
   });
@@ -416,6 +451,25 @@ describe('request placement', () => {
     expect(waiting.map((each) => each.id)).toEqual(['a', 'b']);
     expect(decisionSummary(request())).toBe('2 requests · waiting for you');
     expect(decisionSummary(request({ status: 'rejected', decidedAt: null }))).toBe('Rejected');
+  });
+
+  it('keeps a partly decided card waiting, counting only its waiting items', () => {
+    const [first, second] = request().items;
+    const partly = request({
+      items: [{ ...first!, outcome: 'done', decidedAt: 5, decidedBy: 'user' }, second!, second!],
+    });
+
+    expect({
+      summary: decisionSummary(partly),
+      waiting: waitingRequests([partly], 'fork_main').map((each) => each.id),
+      forks: [...forksWithWaitingRequests([partly])],
+      count: waitingItemCount([partly, request({ id: 'req_2' })]),
+    }).toEqual({
+      summary: '1 of 3 decided · 2 waiting',
+      waiting: [partly.id],
+      forks: ['fork_main'],
+      count: 4,
+    });
   });
 
   it('dates a branch point that is not from today', () => {
