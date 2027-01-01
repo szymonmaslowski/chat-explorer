@@ -31,6 +31,7 @@ import {
   tooLongBrief,
   tooLongBriefShownLength,
 } from '@chat-explorer/shared/brief.js';
+import { cappedText } from '@chat-explorer/shared/factory.js';
 
 export const leaseMs = 60_000;
 
@@ -654,6 +655,26 @@ export class RunStore {
       this.db.get<ActivityRow>('SELECT * FROM activities WHERE id = ?', id)!,
     );
     this.bus.publish(row.exploration_id, { type: 'activity.added', activity });
+    return activity;
+  }
+
+  // What a tool step's call returned, cut to its start and end. A split may have moved the step
+  // to another fork of the chat since, so it is found in the lease's chat.
+  recordActivityResult(forkId: string, leaseId: string, activityId: string, text: string) {
+    const lease = this.requireLease(forkId, leaseId);
+    const row = this.db.get<ActivityRow>(
+      'SELECT * FROM activities WHERE id = ? AND exploration_id = ?',
+      activityId,
+      lease.exploration_id,
+    );
+    if (!row) throw new StoreError('not_found', `Step ${activityId} not found.`);
+    if (row.kind !== 'tool') throw new StoreError('invalid', 'Only a tool call has a result.');
+    if (row.result !== null) throw new StoreError('invalid', 'The step has its result already.');
+    this.db.run('UPDATE activities SET result = ? WHERE id = ?', cappedText(text).text, activityId);
+    const activity = toActivity(
+      this.db.get<ActivityRow>('SELECT * FROM activities WHERE id = ?', activityId)!,
+    );
+    this.bus.publish(lease.exploration_id, { type: 'activity.updated', activity });
     return activity;
   }
 

@@ -328,10 +328,25 @@ export interface ForkRun {
   updatedAt: number;
 }
 
-export type ActivityKind = 'tool' | 'text' | 'progress';
+// One step of what an agent did, as a transcript shows it, in the conversation or in a factory
+// phase: its text, a tool call by a summary of its input, a note such as a disk warning, or where
+// a phase went on after its container stopped.
+export type StepKind = 'tool' | 'text' | 'progress' | 'resumed';
 
-export interface Activity {
+export interface Step {
   id: string;
+  kind: StepKind;
+  text: string;
+  // What a tool call returned, cut to its start and end as a transcript keeps it: null until it
+  // comes, and for the other kinds.
+  result: string | null;
+  createdAt: number;
+}
+
+export type ActivityKind = Exclude<StepKind, 'resumed'>;
+
+// A step of a fork's turn.
+export interface Activity extends Step {
   explorationId: string;
   forkId: string;
   // What the step shows under: the newest user message of its turn, or, once the run answered
@@ -339,10 +354,8 @@ export interface Activity {
   afterMessageId: string;
   attempt: number;
   kind: ActivityKind;
-  text: string;
   // From an attempt that died before it answered.
   interrupted: boolean;
-  createdAt: number;
 }
 
 // One attempt at a turn, counted: its steps come on request.
@@ -462,6 +475,8 @@ export type ExplorationEvent =
   | { type: 'fork-run.updated'; run: ForkRun }
   | { type: 'brief.updated'; brief: ForkBrief }
   | { type: 'activity.added'; activity: Activity }
+  // A tool call's result came for the step.
+  | { type: 'activity.updated'; activity: Activity }
   | { type: 'activities.interrupted'; forkId: string; attempt: number }
   | { type: 'request.created'; request: ActionRequest }
   | { type: 'request.updated'; request: ActionRequest }

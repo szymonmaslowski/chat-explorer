@@ -54,6 +54,7 @@ const activityBody = leaseBody.extend({
   kind: z.enum(['tool', 'text', 'progress']),
   text: z.string().min(1),
 });
+const activityResultBody = leaseBody.extend({ text: z.string() });
 const sessionBody = leaseBody.extend({ sessionId: z.string().min(1) });
 const sessionUnusableBody = leaseBody.extend({ reason: z.string() });
 const writtenBriefBody = leaseBody.extend({
@@ -337,6 +338,12 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
   app.post('/api/runner/forks/:forkId/activity', async (context) => {
     const { leaseId, ...activity } = activityBody.parse(await context.req.json());
     return context.json(runs.addActivity(context.req.param('forkId'), leaseId, activity), 201);
+  });
+
+  app.post('/api/runner/forks/:forkId/activity/:activityId/result', async (context) => {
+    const { leaseId, text } = activityResultBody.parse(await context.req.json());
+    const { forkId, activityId } = context.req.param();
+    return context.json(runs.recordActivityResult(forkId, leaseId, activityId, text));
   });
 
   app.post('/api/runner/forks/:forkId/session', async (context) => {

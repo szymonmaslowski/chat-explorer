@@ -737,4 +737,9 @@ export const migrations = [
   ALTER TABLE fork_runs ADD COLUMN session_copy_from TEXT;
   ALTER TABLE fork_runs ADD COLUMN cut_at_entry_id TEXT;
   `,
+  `
+  -- What a tool call returned, on its step, cut as a factory transcript's entries are. Steps from
+  -- before have none.
+  ALTER TABLE activities ADD COLUMN result TEXT;
+  `,
 ];

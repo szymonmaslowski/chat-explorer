@@ -13,6 +13,7 @@ const step = (text: string, createdAt: number): Activity => ({
   attempt: 1,
   kind: 'tool',
   text,
+  result: null,
   interrupted: false,
   createdAt,
 });
