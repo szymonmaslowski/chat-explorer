@@ -42,6 +42,27 @@ describe('runner API', () => {
     );
   });
 
+  it("keeps whether the runner's engine can copy and cut sessions, which splits rely on", async () => {
+    const { runner, runs } = setup();
+    const capabilities = {
+      coding: false,
+      codingOff: null,
+      allowedHosts: null,
+      privateHosts: [],
+      credentials: [],
+      limits: { memory: '6656m', cpus: null, processes: 512, workspaceLimitGb: 20 },
+      sessionOperations: { available: true, reason: null },
+      configHash: 'hash',
+    };
+
+    expect((await runner('capabilities', { capabilities })).status).toBe(200);
+
+    expect(runs.lastCapabilities()?.capabilities.sessionOperations).toEqual({
+      available: true,
+      reason: null,
+    });
+  });
+
   it('waits for a submit, claims its fork, delivers the message and stores the answer', async () => {
     const { runner, store, explorationId, mainForkId } = setup();
     const claim = runner('claim', { runnerId: 'runner-a', waitMs: 5_000 });

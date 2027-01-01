@@ -91,6 +91,9 @@ const capabilitiesBody = z.object({
       workspaceLimitGb: z.number().positive(),
     }),
     autonomousForksPerHour: z.number().int().min(0).optional(),
+    sessionOperations: z
+      .object({ available: z.boolean(), reason: z.string().nullable() })
+      .optional(),
     configHash: z.string(),
   }),
 });
