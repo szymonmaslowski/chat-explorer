@@ -80,6 +80,7 @@ export interface ForkRow {
   board_column_id: string | null;
   board_position: number;
   brief_instructions: string;
+  notices: string | null;
 }
 
 export interface MessageRow {

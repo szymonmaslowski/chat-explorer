@@ -737,4 +737,9 @@ export const migrations = [
   ALTER TABLE fork_runs ADD COLUMN session_copy_from TEXT;
   ALTER TABLE fork_runs ADD COLUMN cut_at_entry_id TEXT;
   `,
+  `
+  -- What the fork's agent is told in front of its next message, such as what a split changed for
+  -- it. Cleared once delivered; null while nothing waits.
+  ALTER TABLE forks ADD COLUMN notices TEXT;
+  `,
 ];

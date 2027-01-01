@@ -18,7 +18,7 @@ import { StoreError } from './errors.js';
 import { FactoryStore } from './factory.js';
 import type { EventBus } from './event-bus.js';
 import { newId } from './ids.js';
-import type { ChatStore } from './store.js';
+import type { ChatStore, SplitSession } from './store.js';
 import { briefToWrite, writtenBriefText } from './brief-writer.js';
 import {
   type BriefWrite,
@@ -824,6 +824,47 @@ export class RunStore {
     }
     this.update(forkId, { cut_at_entry_id: entry.entryId });
     this.publishRun(forkId);
+  }
+
+  // The fork's next run starts a new session from its context, as the fork that keeps the start of
+  // a split must when its session can't be cut. Its own engine must have gone: it would report the
+  // session back.
+  clearSession(forkId: string) {
+    this.chats.requireWritableFork(forkId);
+    if (this.liveLease(forkId)) {
+      throw new StoreError('invalid', "The fork's engine is running: close it first.");
+    }
+    this.update(forkId, { session_id: null, session_copy_from: null, cut_at_entry_id: null });
+    this.publishRun(forkId);
+  }
+
+  // A split's sessions, in its transaction. The new fork resumes a copy of the session, which
+  // remembers its messages; the fork that keeps the start is cut where it ends now, and starts a
+  // new session from its context when it can't be, so it never remembers the moved messages. True
+  // when the cut is set.
+  splitSession({ forkId, newForkId, lastKeptId }: SplitSession) {
+    const sessionId = this.db.get<{ session_id: string | null }>(
+      'SELECT session_id FROM fork_runs WHERE fork_id = ?',
+      forkId,
+    )?.session_id;
+    if (!sessionId) return false;
+    if (this.lastCapabilities()?.capabilities.sessionOperations?.available) {
+      this.copySessionFrom(newForkId, forkId, sessionId);
+      try {
+        this.cutSessionAt(forkId, lastKeptId);
+        return true;
+      } catch (error) {
+        if (!(error instanceof StoreError)) throw error;
+        console.info(`Fork ${forkId} starts a new session after its split: ${error.message}`);
+      }
+    }
+    this.clearSession(forkId);
+    return false;
+  }
+
+  // Whether an engine holds the fork now, a runner's or a terminal session's.
+  holdsLease(forkId: string) {
+    return this.liveLease(forkId) !== null;
   }
 
   // The writer writes the fork's Brief as of `pointId`, in a runner's short completion. It is kept

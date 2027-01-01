@@ -73,6 +73,8 @@ export interface ForkSplit {
   activities: Activity[];
   notes: Note[];
   forkRuns: ForkRun[];
+  // The Briefs of the new fork and of the fork it split from; either may have none.
+  briefs: ForkBrief[];
 }
 
 export interface Fork {

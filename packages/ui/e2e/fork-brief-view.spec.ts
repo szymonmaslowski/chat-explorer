@@ -359,7 +359,7 @@ test('says when the Brief was written, apart from when it was last confirmed', a
   await expect(page.getByText('A copy kept nearby.')).toBeInViewport();
 });
 
-test('gives no link or count when the message that wrote the Brief left the fork', async ({
+test('moves the Brief with the answer that wrote it when the fork splits before it', async ({
   page,
   request,
 }) => {
@@ -375,18 +375,19 @@ test('gives no link or count when the message that wrote the Brief left the fork
     'Redis is one.\n\n<brief>\nExplains Redis.\n</brief>',
   );
   await detachFakeSession(request);
-  // Split at the question before that answer: both move to a new fork, and the Brief stays here.
+  // Split at the question before that answer: both move to a new fork, and the Brief with them.
   const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
   const question = snapshot.messages.at(-2);
   expect(question.role).toBe('user');
-  expect((await request.post(`/api/messages/${question.id}/split`, { data: {} })).ok()).toBe(true);
+  const split = await request.post(`/api/messages/${question.id}/split`, { data: {} });
+  const newForkId: string = (await split.json()).fork.id;
 
-  await page.goto(`/e/${explorationId}?view=brief`);
+  await page.goto(`/e/${explorationId}/f/${newForkId}?view=brief`);
   const brief = page.getByRole('region', { name: 'Brief' });
   await expect(brief).toContainText('Explains Redis.');
-  const written = brief.locator('.written');
-  await expect(written).toHaveText(/^\s*Written .+ · just now\s*$/);
-  await expect(written.getByRole('link')).toHaveCount(0);
+  await expect(brief.locator('.written').getByRole('link')).toHaveCount(1);
+  await page.goto(`/e/${explorationId}?view=brief`);
+  await expect(brief).toContainText('No brief yet.');
 });
 
 test('keeps when the Brief was written at the top while a long Brief scrolls', async ({
