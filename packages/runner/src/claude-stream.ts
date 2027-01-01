@@ -28,7 +28,7 @@ type StreamLine =
   | {
       type: 'assistant';
       parent_tool_use_id: string | null;
-      message: { model: string; content: ContentBlock[]; usage?: StreamUsage };
+      message: { id?: string; model: string; content: ContentBlock[]; usage?: StreamUsage };
     }
   | {
       type: 'result';
@@ -91,6 +91,9 @@ export function parseClaudeStreamLine(raw: string): EngineEvent[] {
         if (block.type === 'text' && block.text?.trim() && line.parent_tool_use_id === null) {
           events.push({ type: 'text', text: block.text });
         }
+      }
+      if (line.message.id && line.parent_tool_use_id === null) {
+        events.push({ type: 'answer-part', answerId: line.message.id });
       }
       if (line.message.usage && line.parent_tool_use_id === null) {
         events.push({

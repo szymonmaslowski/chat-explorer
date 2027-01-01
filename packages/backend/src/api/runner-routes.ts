@@ -42,6 +42,7 @@ const finishBody = leaseBody.extend({
   upToMessageId: z.string(),
   more: z.boolean().optional(),
   askedBrief: z.boolean().optional(),
+  sessionEntry: z.object({ sessionId: z.string().min(1), entryId: z.string().min(1) }).optional(),
 });
 const answerBody = leaseBody.extend({
   content: z.string().min(1),
@@ -54,6 +55,7 @@ const activityBody = leaseBody.extend({
   text: z.string().min(1),
 });
 const sessionBody = leaseBody.extend({ sessionId: z.string().min(1) });
+const sessionUnusableBody = leaseBody.extend({ reason: z.string() });
 const writtenBriefBody = leaseBody.extend({
   pointId: z.string(),
   text: z.string().max(100_000).nullable(),
@@ -320,10 +322,8 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
   });
 
   app.post('/api/runner/forks/:forkId/turn/finish', async (context) => {
-    const { leaseId, upToMessageId, more, askedBrief } = finishBody.parse(await context.req.json());
-    return context.json(
-      runs.finishTurn(context.req.param('forkId'), leaseId, upToMessageId, { more, askedBrief }),
-    );
+    const { leaseId, upToMessageId, ...turn } = finishBody.parse(await context.req.json());
+    return context.json(runs.finishTurn(context.req.param('forkId'), leaseId, upToMessageId, turn));
   });
 
   app.post('/api/runner/forks/:forkId/answer', async (context) => {
@@ -342,6 +342,12 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
   app.post('/api/runner/forks/:forkId/session', async (context) => {
     const { leaseId, sessionId } = sessionBody.parse(await context.req.json());
     runs.recordSession(context.req.param('forkId'), leaseId, sessionId);
+    return context.json({ ok: true });
+  });
+
+  app.post('/api/runner/forks/:forkId/session-unusable', async (context) => {
+    const { leaseId, reason } = sessionUnusableBody.parse(await context.req.json());
+    runs.dropSession(context.req.param('forkId'), leaseId, reason);
     return context.json({ ok: true });
   });
 

@@ -722,4 +722,19 @@ export const migrations = [
   ALTER TABLE factory_transcript_entries_resumable RENAME TO factory_transcript_entries;
   CREATE INDEX factory_transcript_by_phase ON factory_transcript_entries (phase_id, id);
   `,
+  `
+  -- Where the engine session stood when a turn ended, kept on the message that ended the turn: the
+  -- turn's last entry, which a later run can cut the session at, as a split does. The session id is
+  -- kept too, as a fork's history can span several sessions. Messages from before have none.
+  CREATE TABLE message_session_entries (
+    message_id TEXT PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    entry_id TEXT NOT NULL,
+    recorded_at INTEGER NOT NULL
+  );
+  -- What the fork's next run does with its session first: copy it from another fork, or cut it at
+  -- an entry into a new session. Both are cleared once the engine has done it.
+  ALTER TABLE fork_runs ADD COLUMN session_copy_from TEXT;
+  ALTER TABLE fork_runs ADD COLUMN cut_at_entry_id TEXT;
+  `,
 ];

@@ -11,6 +11,7 @@ import {
   type RunContext,
   type RunInput,
   type RunUsage,
+  type SessionEntry,
 } from '@chat-explorer/shared/protocol.js';
 
 import type {
@@ -107,7 +108,7 @@ export class RunnerClient {
   finishTurn(
     lease: Lease,
     upToMessageId: string,
-    options: { more?: boolean; askedBrief?: boolean } = {},
+    options: { more?: boolean; askedBrief?: boolean; sessionEntry?: SessionEntry } = {},
   ) {
     return this.fork<{ briefAsk: string | null }>(lease, 'turn/finish', {
       upToMessageId,
@@ -128,6 +129,12 @@ export class RunnerClient {
 
   session(lease: Lease, sessionId: string) {
     return this.fork(lease, 'session', { sessionId });
+  }
+
+  // The fork's session can't be resumed as the lease asked, copied or cut: the lease goes back, and
+  // the fork's next run starts a new session.
+  sessionUnusable(lease: Lease, reason: string) {
+    return this.fork(lease, 'session-unusable', { reason });
   }
 
   usage(lease: Lease, usage: RunUsage) {

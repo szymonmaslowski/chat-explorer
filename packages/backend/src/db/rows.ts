@@ -183,6 +183,8 @@ export interface ForkRunRow {
   exploration_id: string;
   engine: string;
   session_id: string | null;
+  session_copy_from: string | null;
+  cut_at_entry_id: string | null;
   input_cursor: string | null;
   lease_id: string | null;
   runner_id: string | null;

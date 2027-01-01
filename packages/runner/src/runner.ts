@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ClaudeModel } from '@chat-explorer/shared/models.js';
 import { RunnerClient, RunnerReplacedError, StaleLeaseError } from './client.js';
-import type { Engine, EngineEvent, EngineRun, EngineRunSpec } from './engine.js';
+import type { Engine, EngineEvent, EngineRun, EngineRunSpec, TurnAnswer } from './engine.js';
 import {
   noReply,
   type Lease,
@@ -11,7 +11,7 @@ import {
 import type { DiskGuard } from './disk-guard.js';
 import type { MemoryGate } from './memory-gate.js';
 import type { RunnerConfig } from './runner-config.js';
-import { checkedAccess, checkedRunSpec, RunRefusedError } from './run-spec.js';
+import { checkedAccess, checkedCopySource, checkedRunSpec, RunRefusedError } from './run-spec.js';
 import type { FactoryLease, FactoryRun } from '@chat-explorer/shared/factory.js';
 import {
   defaultFactoryTimings,
@@ -34,6 +34,8 @@ export interface RunnerTimings {
   // After a turn ends with messages sent mid-turn, how long to wait for the turn that answers
   // them to show a sign of life, before taking them as answered within the turn that just ended.
   followUpMs: number;
+  // How long to wait for the session file to show a turn's last answer, between five looks.
+  sessionEntryWaitMs: number;
 }
 
 export interface RunnerOptions {
@@ -71,6 +73,7 @@ const defaultTimings: RunnerTimings = {
   retryMs: 5_000,
   diskCheckMs: 60_000,
   followUpMs: 20_000,
+  sessionEntryWaitMs: 200,
 };
 
 // Said to Claude when the attempt before died mid-turn, with the messages it had not answered.
@@ -378,6 +381,12 @@ class ForkWorker {
   private askEnded: Promise<void> = Promise.resolve();
   private endAsk = () => {};
   private turnEnded = () => {};
+  // The run cuts its session at an entry. Until the engine starts the cut session, a failure means
+  // the cut can't be made: the fork starts a new session instead of failing.
+  private cutting = false;
+  // The turn's last answer as the stream showed it, which the turn's session entry must end.
+  private turnAnswer: TurnAnswer | null = null;
+  private sessionStarted = false;
 
   constructor(
     private readonly lease: Lease,
@@ -421,6 +430,8 @@ class ForkWorker {
           .then(({ stop }) => stop && this.stopTurn())
           .catch((error: unknown) => this.onReportError(error));
       }, this.timings.heartbeatMs);
+      const copySource = checkedCopySource(this.lease);
+      if (copySource && !(await this.copySession(copySource))) return;
       const resume = this.lease.sessionId !== null;
       const context = await this.contextWithBrief(resume);
       this.history = context.history;
@@ -436,6 +447,7 @@ class ForkWorker {
         toolsUrl: this.options.toolsUrl,
         config: this.options.config,
       });
+      this.cutting = spec.cutAtEntryId !== null;
       const { diskGuard, memoryGate } = this.options;
       if (spec.coding && memoryGate) {
         this.releaseMemory = await memoryGate.acquire(
@@ -478,6 +490,39 @@ class ForkWorker {
       this.releaseMemory?.();
       await this.reports;
     }
+  }
+
+  // The session comes from another fork, as for the new half of a split: copied before the engine
+  // resumes it. Without it the fork starts a new session, from its context.
+  private async copySession(fromForkId: string) {
+    const { client, engine } = this.options;
+    const sessionId = this.lease.sessionId!;
+    try {
+      if (!engine.sessions) throw new Error("This engine can't copy sessions.");
+      engine.sessions.copy(fromForkId, this.lease.forkId, sessionId);
+    } catch (error) {
+      await this.dropSession(
+        `Could not copy the session from ${fromForkId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
+    }
+    await client.session(this.lease, sessionId);
+    return true;
+  }
+
+  // The lease goes back with the fork's session given up, so its next run starts a new one.
+  private async dropSession(reason: string) {
+    if (this.finished) return;
+    this.finished = true;
+    this.abort.abort();
+    this.engineRun?.stop({ immediately: true });
+    await this.reportSessionUnusable(reason);
+  }
+
+  private async reportSessionUnusable(reason: string) {
+    await this.options.client
+      .sessionUnusable(this.lease, reason)
+      .catch((error: unknown) => this.onReportError(error));
   }
 
   kill() {
@@ -655,6 +700,7 @@ class ForkWorker {
     }
     switch (event.type) {
       case 'session':
+        this.sessionStarted = true;
         if (event.sessionId !== this.recordedSessionId) {
           this.recordedSessionId = event.sessionId;
           await client.session(this.lease, event.sessionId);
@@ -683,6 +729,12 @@ class ForkWorker {
         return;
       case 'heartbeat':
         return;
+      case 'answer-part':
+        this.turnAnswer =
+          this.turnAnswer?.id === event.answerId
+            ? { id: event.answerId, parts: this.turnAnswer.parts + 1 }
+            : { id: event.answerId, parts: 1 };
+        return;
       case 'rate-limited':
         await client.waiting(
           this.lease,
@@ -695,6 +747,10 @@ class ForkWorker {
         if (event.contextWindow !== this.contextWindow && this.lastUsage) {
           this.contextWindow = event.contextWindow;
           await client.usage(this.lease, { ...this.lastUsage, contextWindow: this.contextWindow });
+        }
+        if (event.failed && this.cutting && !this.sessionStarted) {
+          await this.dropSession(`The session could not be cut: ${event.answer}`);
+          return;
         }
         if (event.failed) {
           await this.failAndStop(event.answer || 'Claude Code reported an error.');
@@ -718,6 +774,8 @@ class ForkWorker {
     const { client } = this.options;
     this.clearFollowUpTimer();
     const covered = this.coveredId ?? this.newestSentId!;
+    // The engine goes straight on to the messages sent meanwhile, so its file may already hold the
+    // next turn's answer when it is read: this turn records no entry, and a cut here falls back.
     if (covered !== this.newestSentId) {
       await client.finishTurn(this.lease, covered, { more: true });
       this.coveredId = this.newestSentId;
@@ -734,7 +792,9 @@ class ForkWorker {
     }
     const { briefAsk } = await client.finishTurn(this.lease, covered, {
       askedBrief: this.askingBrief,
+      sessionEntry: this.askingBrief ? undefined : await this.sessionEntry(),
     });
+    this.turnAnswer = null;
     // Asked again after a reply to the ask whose Brief was too long; the daemon asks that once.
     if (briefAsk && !this.restartAfterTurn) {
       await this.askForBrief(briefAsk);
@@ -749,6 +809,28 @@ class ForkWorker {
     this.turnEnded();
     if (this.restartAfterTurn) void this.close();
     else this.onIdle();
+  }
+
+  // Where the session stands at the end of a turn, so a later run can cut it there. The Brief ask's
+  // turn records none: a cut at the turn before leaves the ask out of the history.
+  // The file reaches the runner apart from the stream, so it is looked at again for a moment when it
+  // doesn't show the turn's last answer yet.
+  private async sessionEntry() {
+    const sessionId = this.recordedSessionId;
+    const answer = this.turnAnswer;
+    const sessions = this.options.engine.sessions;
+    if (!sessionId || !answer || !sessions) return undefined;
+    for (let look = 1; ; look += 1) {
+      try {
+        const entryId = sessions.lastEntryId(this.lease.forkId, sessionId, answer);
+        if (entryId) return { sessionId, entryId };
+      } catch (error) {
+        this.options.onError?.(error);
+        return undefined;
+      }
+      if (look === 5) return undefined;
+      await sleep(this.timings.sessionEntryWaitMs);
+    }
   }
 
   // The reader asked for a fresh Brief: a turn of its own, which the engine answers from the session
@@ -818,6 +900,12 @@ class ForkWorker {
     }
     if (!this.turnOpen && (this.closing || result.code === 0)) {
       await client.release(this.lease);
+      return;
+    }
+    if (this.cutting && !this.sessionStarted && !this.closing) {
+      await this.reportSessionUnusable(
+        `The session could not be cut: ${result.error ?? 'no reason given'}`,
+      );
       return;
     }
     // A turn cut off by the runner stopping fails the attempt like a crash, so the fork is claimed

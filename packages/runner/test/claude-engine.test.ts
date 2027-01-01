@@ -38,6 +38,14 @@ describe('reading Claude Code stream-json', () => {
       cacheLifetimeMs: 60 * 60_000,
     });
     expect(events.some((event) => event.type === 'rate-limited')).toBe(false);
+    expect(
+      events.flatMap((event) => (event.type === 'answer-part' ? [event.answerId] : [])),
+    ).toEqual([
+      'msg_011CgrRELCMJ9zxCpj5p7umS',
+      ...Array(3).fill('msg_011CgrREy4duPJw731TsFZ5g'),
+      ...Array(2).fill('msg_011CgrRFarvcci5bvwkcLYcY'),
+      'msg_011CgrRG64qqkvPNJYo4GtFf',
+    ]);
   });
 
   it('reports the lifetime of the cache entries a request wrote, and none for a cache read', () => {
@@ -106,6 +114,7 @@ describe('starting Claude Code in Docker', () => {
     model: 'sonnet' as const,
     sessionId: 'session-1',
     resume: true,
+    cutAtEntryId: null as string | null,
     coding: false,
     workspaceReadOnly: false,
     network: noHosts,
@@ -152,6 +161,24 @@ describe('starting Claude Code in Docker', () => {
       url: spec.toolsUrl,
       headers: { Authorization: 'Bearer job-token' },
     });
+  });
+
+  it('cuts the resumed session at an entry into a new one only when asked to', () => {
+    expect(args).not.toContain('--fork-session');
+    const cut = claudeDockerArguments({ ...spec, cutAtEntryId: 'entry-1' }, options);
+    expect(cut).toEqual(
+      expect.arrayContaining([
+        '--resume',
+        'session-1',
+        '--fork-session',
+        '--resume-session-at=entry-1',
+      ]),
+    );
+    const fresh = claudeDockerArguments(
+      { ...spec, resume: false, cutAtEntryId: 'entry-1' },
+      options,
+    );
+    expect(fresh).not.toContain('--fork-session');
   });
 
   it('gives a chat fork only web search and reading its uploads', () => {

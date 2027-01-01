@@ -35,7 +35,7 @@ import {
 } from '../src/egress.js';
 import { readClaudeToken } from '../src/start.js';
 import { defaultCodingLimits, runnerConfigPath, type RunnerConfig } from '../src/runner-config.js';
-import { checkedRunSpec, RunRefusedError } from '../src/run-spec.js';
+import { checkedCopySource, checkedRunSpec, RunRefusedError } from '../src/run-spec.js';
 import type { PhaseRunSpec } from '../src/engine.js';
 import type { Credential, HostRule } from '../src/access-config.js';
 import { capabilitiesReport } from '../src/capabilities.js';
@@ -445,6 +445,7 @@ describe('coding forks: security acceptance checklist', () => {
     expect(Object.keys(built).sort()).toEqual([
       'coding',
       'credentials',
+      'cutAtEntryId',
       'explorationId',
       'forkId',
       'model',
@@ -549,6 +550,31 @@ describe('checking a job before it runs', () => {
     expect(() =>
       checkedRunSpec({ lease, context, sessionId: '../x', toolsUrl, config: allowed }),
     ).toThrow('The session id is not valid.');
+  });
+
+  it('refuses a session entry, or a copy whose ids could reach outside the session folders', () => {
+    const resumed = { ...lease, sessionId: '11111111-2222-4333-8444-555555555555' };
+    expect(() =>
+      checkedRunSpec({
+        lease: { ...resumed, cutAtEntryId: '--dangerously-skip-permissions' },
+        context,
+        sessionId: resumed.sessionId,
+        toolsUrl,
+        config: allowed,
+      }),
+    ).toThrow('The entry to cut the session at is not valid.');
+    expect(() => checkedCopySource({ ...resumed, sessionCopyFrom: '../fork_0000000002' })).toThrow(
+      'The fork to copy the session from is not valid.',
+    );
+    expect(() =>
+      checkedCopySource({ ...resumed, sessionId: '../../x', sessionCopyFrom: 'fork_0000000002' }),
+    ).toThrow('The session id is not valid.');
+    expect(() =>
+      checkedCopySource({ ...resumed, forkId: '../x', sessionCopyFrom: 'fork_0000000002' }),
+    ).toThrow('The fork id is not valid.');
+    expect(checkedCopySource({ ...resumed, sessionCopyFrom: 'fork_0000000002' })).toBe(
+      'fork_0000000002',
+    );
   });
 
   it('refuses allowed hosts that are not plain host:port entries', () => {

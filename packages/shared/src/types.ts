@@ -281,6 +281,10 @@ export interface RunnerCapabilities {
   };
   // Forks a fork may start in an hour without a card; missing from an older runner.
   autonomousForksPerHour?: number;
+  // Whether the engine's image can record a turn's session entry, copy a session to another fork
+  // and cut one at an entry, as the image check found: splits rely on it. Missing until the check
+  // has run, and from an older runner.
+  sessionOperations?: { available: boolean; reason: string | null };
   // Changes with the runner's config file.
   configHash: string;
 }

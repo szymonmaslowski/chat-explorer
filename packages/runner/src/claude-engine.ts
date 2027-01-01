@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseClaudeStreamLine, streamUserMessage } from './claude-stream.js';
+import { copySessionFile, lastEntryId, sessionFile } from './claude-sessions.js';
 import { randomBytes } from 'node:crypto';
 import { runtime, type ContainerRuntime } from './container-runtime.js';
 import { inspectAndRemove, removeContainer } from './factory/phase-exit.js';
@@ -241,6 +242,11 @@ function claudeArguments(spec: EngineRunSpec, options: ContainerOptions) {
     spec.model,
     spec.resume ? '--resume' : '--session-id',
     spec.sessionId,
+    // The `=` form, so an entry id is never read as an option of its own. The flag is hidden from
+    // `--help`; the image check (claude-session-check.ts) finds a version without it.
+    ...(spec.resume && spec.cutAtEntryId
+      ? ['--fork-session', `--resume-session-at=${spec.cutAtEntryId}`]
+      : []),
     '--tools',
     tools.join(','),
     '--allowedTools',
@@ -495,7 +501,17 @@ export function claudeCodeEngine(options: ClaudeEngineOptions): Engine {
   const containers = options.runtime ?? runtime;
   // Shared by runs that start together, so they never both create the proxy.
   let egressCheck: Promise<void> | null = null;
+  const sessionsOf = (forkId: string) =>
+    forkFolders(options, { forkId, explorationId: '', coding: false }).sessions;
   return {
+    sessions: {
+      lastEntryId(forkId, sessionId, answer) {
+        const file = sessionFile(sessionsOf(forkId), sessionId);
+        return file && lastEntryId(file, answer);
+      },
+      copy: (fromForkId, toForkId, sessionId) =>
+        copySessionFile(sessionsOf(fromForkId), sessionsOf(toForkId), sessionId),
+    },
     async ready(spec) {
       egressCheck ??= keepEgressRunning({
         image: options.image(),

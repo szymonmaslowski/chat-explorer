@@ -19,7 +19,12 @@ import { FactoryStore } from './factory.js';
 import type { EventBus } from './event-bus.js';
 import { newId } from './ids.js';
 import type { ChatStore } from './store.js';
-import { type Lease, type PendingMessage, type RunUsage } from '@chat-explorer/shared/protocol.js';
+import {
+  type Lease,
+  type PendingMessage,
+  type RunUsage,
+  type SessionEntry,
+} from '@chat-explorer/shared/protocol.js';
 import {
   briefRulesChange,
   briefTooLongNote,
@@ -107,6 +112,10 @@ export class RunStore {
   // attaches later doesn't inherit it.
   private readonly handedToTerminal = new Map<string, string>();
 
+  // By lease: the newest answer posted since the last end of a turn. The turn's session entry is
+  // kept on it, or, for a turn that posted nothing, on the newest message the turn answered.
+  private readonly turnAnswers = new Map<string, string>();
+
   // Per runner fork, where its steps are stored: under the message the runner reports, or, once
   // the run posted an answer mid-turn or the reader forked at that message, under that answer or
   // fork, so the steps that follow show below it. `from` is the message the runner reports steps
@@ -161,6 +170,12 @@ export class RunStore {
          WHERE explorations.deleted_at IS NULL
            AND (fork_runs.lease_id IS NULL OR fork_runs.lease_expires_at <= ?)
            AND (fork_runs.status IS NULL OR fork_runs.status != 'failed')
+           -- A session copied from a fork whose engine runs could change while it is copied.
+           AND NOT EXISTS (
+             SELECT 1 FROM fork_runs AS source
+             WHERE source.fork_id = fork_runs.session_copy_from
+               AND source.lease_id IS NOT NULL AND source.lease_expires_at > ?
+           )
            AND (
              EXISTS (
                SELECT 1 FROM messages
@@ -173,6 +188,7 @@ export class RunStore {
              OR forks.id IN (SELECT value FROM json_each(?))
            )
          ORDER BY forks.created_at, forks.rowid`,
+        this.now(),
         this.now(),
         // An ask for a fresh Brief is the runner's: the terminal has no way to ask it.
         JSON.stringify(attachedShimId === undefined ? [...this.briefAsks] : []),
@@ -354,6 +370,8 @@ export class RunStore {
         sessionId: row.session_id,
         toolsToken,
         cutOff,
+        sessionCopyFrom: row.session_copy_from,
+        cutAtEntryId: row.cut_at_entry_id,
       };
     });
     this.publishRun(forkId);
@@ -450,11 +468,7 @@ export class RunStore {
   // the fork is free again.
   stopped(forkId: string, leaseId: string, upToMessageId: string | null) {
     this.requireLease(forkId, leaseId);
-    this.briefAsksTaken.delete(forkId);
-    this.askingBrief.delete(leaseId);
-    this.briefRulesSeen.delete(leaseId);
-    this.briefAskRetry.delete(leaseId);
-    this.briefAskRetried.delete(leaseId);
+    this.forgetLease(forkId, leaseId);
     // A fork stopped before its engine had its messages, such as while it waited for memory or for
     // a credential, never handed them over. They count as handled all the same, or the fork would
     // be claimed again for them.
@@ -506,9 +520,13 @@ export class RunStore {
     forkId: string,
     leaseId: string,
     upToMessageId: string,
-    options: { more?: boolean; askedBrief?: boolean } = {},
+    options: { more?: boolean; askedBrief?: boolean; sessionEntry?: SessionEntry } = {},
   ) {
     this.requireLease(forkId, leaseId);
+    if (options.sessionEntry) {
+      this.keepSessionEntry(this.turnAnswers.get(leaseId) ?? upToMessageId, options.sessionEntry);
+    }
+    this.turnAnswers.delete(leaseId);
     // A turn's end looks after the Brief itself, so an ask the reader made meanwhile is done.
     if (!options.more) {
       this.briefAsks.delete(forkId);
@@ -545,6 +563,7 @@ export class RunStore {
       );
     }
     const message = this.chats.addRunnerAnswer(forkId, content);
+    this.turnAnswers.set(leaseId, message.id);
     const anchor = this.stepAnchors.get(forkId);
     this.stepAnchors.set(forkId, {
       leaseId,
@@ -685,9 +704,118 @@ export class RunStore {
     ].join('\n');
   }
 
+  // The engine runs on this session now: a copy the lease asked for is made, and a new session is
+  // the cut the lease asked for, or the end of it.
   recordSession(forkId: string, leaseId: string, sessionId: string) {
+    const row = this.requireLease(forkId, leaseId);
+    this.update(forkId, {
+      session_id: sessionId,
+      session_copy_from: null,
+      ...(sessionId === row.session_id ? {} : { cut_at_entry_id: null }),
+    });
+  }
+
+  // The session can't be resumed as the lease asked: copied from another fork, or cut. The lease
+  // goes back without counting as a failed attempt, and the fork's next run starts a new session,
+  // from its context.
+  dropSession(forkId: string, leaseId: string, reason: string) {
     this.requireLease(forkId, leaseId);
-    this.update(forkId, { session_id: sessionId });
+    this.forgetLease(forkId, leaseId);
+    this.update(forkId, {
+      ...noLease,
+      session_id: null,
+      session_copy_from: null,
+      cut_at_entry_id: null,
+      status: 'idle',
+      status_detail: null,
+    });
+    // Any length is taken, as a refused report would leave the fork to retry the same cut forever.
+    console.info(`Fork ${forkId} starts a new session: ${reason.slice(0, 4_000)}`);
+    this.publishRun(forkId);
+  }
+
+  // Kept on the message that ended a turn; a later turn ending at the same message moves it on.
+  private keepSessionEntry(messageId: string, entry: SessionEntry) {
+    this.db.run(
+      `INSERT INTO message_session_entries (message_id, session_id, entry_id, recorded_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT (message_id) DO UPDATE SET
+         session_id = excluded.session_id, entry_id = excluded.entry_id,
+         recorded_at = excluded.recorded_at`,
+      messageId,
+      entry.sessionId,
+      entry.entryId,
+      this.now(),
+    );
+  }
+
+  // Where the engine session stood when the turn that ended at this message ended, or null for a
+  // message no runner turn ended at.
+  sessionEntry(messageId: string): SessionEntry | null {
+    const row = this.db.get<{ session_id: string; entry_id: string }>(
+      'SELECT session_id, entry_id FROM message_session_entries WHERE message_id = ?',
+      messageId,
+    );
+    return row ? { sessionId: row.session_id, entryId: row.entry_id } : null;
+  }
+
+  // The fork's next run resumes `sessionId` from another fork's engine, which copies it first, as
+  // for the new half of a split. It waits while that fork's engine runs. The fork's own engine must
+  // have gone: it would report its own session over the copy. A cut asked before was of the
+  // session the copy replaces.
+  copySessionFrom(forkId: string, fromForkId: string, sessionId: string) {
+    const fork = this.chats.requireWritableFork(forkId);
+    const source = this.db.get<{ exploration_id: string }>(
+      'SELECT exploration_id FROM forks WHERE id = ?',
+      fromForkId,
+    );
+    if (fromForkId === forkId || source?.exploration_id !== fork.exploration_id) {
+      throw new StoreError(
+        'invalid',
+        'A session is copied only from another fork of the same chat.',
+      );
+    }
+    if (this.liveLease(forkId)) {
+      throw new StoreError('invalid', "The fork's engine is running: close it before the copy.");
+    }
+    this.ensureRow(forkId, fork.exploration_id);
+    this.update(forkId, {
+      session_id: sessionId,
+      session_copy_from: fromForkId,
+      cut_at_entry_id: null,
+    });
+    this.publishRun(forkId);
+  }
+
+  // The fork's next run cuts its session where the turn that ended at this message ended, into a
+  // new session, as for the half of a split that keeps the fork. A running engine would go on with
+  // the whole session, so the fork's container must have gone first.
+  cutSessionAt(forkId: string, messageId: string) {
+    this.chats.requireWritableFork(forkId);
+    const message = this.db.get<{ fork_id: string }>(
+      'SELECT fork_id FROM messages WHERE id = ?',
+      messageId,
+    );
+    if (message?.fork_id !== forkId) {
+      throw new StoreError('invalid', `Message ${messageId} is not a message of this fork.`);
+    }
+    const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
+    if (!row?.session_id) throw new StoreError('invalid', 'This fork has no session to cut.');
+    const entry = this.sessionEntry(messageId);
+    if (!entry) {
+      throw new StoreError('invalid', "No turn of the fork's engine ended at that message.");
+    }
+    if (entry.sessionId !== row.session_id) {
+      throw new StoreError(
+        'invalid',
+        "That message ended a turn of an earlier session, not the fork's current one.",
+      );
+    }
+    if (this.liveLease(forkId)) {
+      throw new StoreError('invalid', "The fork's engine is running: close it before the cut.");
+    }
+    this.update(forkId, { cut_at_entry_id: entry.entryId });
+    this.publishRun(forkId);
   }
 
   recordUsage(forkId: string, leaseId: string, usage: RunUsage) {
@@ -723,23 +851,24 @@ export class RunStore {
   // next claim still tells the engine.
   release(forkId: string, leaseId: string) {
     this.requireLease(forkId, leaseId);
+    this.forgetLease(forkId, leaseId);
+    this.update(forkId, { ...noLease, status: 'idle', status_detail: null });
+    this.publishRun(forkId);
+  }
+
+  private forgetLease(forkId: string, leaseId: string) {
     this.briefAsksTaken.delete(forkId);
     this.askingBrief.delete(leaseId);
     this.briefRulesSeen.delete(leaseId);
     this.briefAskRetry.delete(leaseId);
     this.briefAskRetried.delete(leaseId);
-    this.update(forkId, { ...noLease, status: 'idle', status_detail: null });
-    this.publishRun(forkId);
+    this.turnAnswers.delete(leaseId);
   }
 
   // The run died before answering. The fork is claimable again, until it has failed too often.
   fail(forkId: string, leaseId: string, reason: string) {
     const row = this.requireLease(forkId, leaseId);
-    this.briefAsksTaken.delete(forkId);
-    this.askingBrief.delete(leaseId);
-    this.briefRulesSeen.delete(leaseId);
-    this.briefAskRetry.delete(leaseId);
-    this.briefAskRetried.delete(leaseId);
+    this.forgetLease(forkId, leaseId);
     const failedAttempts = row.failed_attempts + 1;
     this.interrupt(row);
     this.update(forkId, {
