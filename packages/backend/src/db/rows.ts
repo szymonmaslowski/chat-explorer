@@ -224,6 +224,7 @@ export interface ActivityRow {
   attempt: number;
   kind: ActivityKind;
   text: string;
+  result: string | null;
   interrupted: number;
   created_at: number;
 }
@@ -437,6 +438,7 @@ export const toActivity = (row: ActivityRow): Activity => ({
   attempt: row.attempt,
   kind: row.kind,
   text: row.text,
+  result: row.result,
   interrupted: row.interrupted === 1,
   createdAt: row.created_at,
 });

@@ -24,7 +24,7 @@ import RequestBar from '../components/RequestBar.vue';
 import ReplyBar from '../components/ReplyBar.vue';
 import SubmitReview from '../components/SubmitReview.vue';
 import SpeechPlayer from '../components/SpeechPlayer.vue';
-import ActivityGroup from '../components/ActivityGroup.vue';
+import StepTranscript from '../components/StepTranscript.vue';
 import AttentionDot from '../components/AttentionDot.vue';
 import ForkRunStatus from '../components/ForkRunStatus.vue';
 import CodingRoomHint from '../components/CodingRoomHint.vue';
@@ -738,14 +738,15 @@ watch(
             <p v-if="splitError?.messageId === message.id" class="split-error" role="alert">
               {{ splitError.text }}
             </p>
-            <ActivityGroup
+            <StepTranscript
               v-for="group in activityGroups.get(message.id) ?? []"
               :key="`${message.id}-${group.summary.attempt}`"
               :summary="group.summary"
-              :activities="group.activities"
+              :steps="group.activities"
               :working="isWorking(group)"
               :answered="isWorking(group) && answeredAfter(group)"
               :newest-arrived-at="newestArrivedAt(group)"
+              numbered
               @load="loadSteps(group)"
             />
             <RequestList
@@ -774,14 +775,15 @@ watch(
                 />
               </RouterLink>
               <!-- The steps Claude took after the fork was made there. -->
-              <ActivityGroup
+              <StepTranscript
                 v-for="group in activityGroups.get(child.id) ?? []"
                 :key="`${child.id}-${group.summary.attempt}`"
                 :summary="group.summary"
-                :activities="group.activities"
+                :steps="group.activities"
                 :working="isWorking(group)"
                 :answered="isWorking(group) && answeredAfter(group)"
                 :newest-arrived-at="newestArrivedAt(group)"
+                numbered
                 @load="loadSteps(group)"
               />
             </template>

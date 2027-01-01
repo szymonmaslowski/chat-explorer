@@ -743,4 +743,9 @@ export const migrations = [
   ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'reply'
     CHECK (kind IN ('reply', 'update'));
   `,
+  `
+  -- What a tool call returned, on its step, cut as a factory transcript's entries are. Steps from
+  -- before have none.
+  ALTER TABLE activities ADD COLUMN result TEXT;
+  `,
 ];

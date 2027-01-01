@@ -447,6 +447,29 @@ describe('runner API', () => {
     expect(steps).toEqual({ Halfway: true, 'After the answer': false });
   });
 
+  it("keeps the result of a tool step's call with its step", async () => {
+    const { runner, store, explorationId, mainForkId } = setup();
+    store.submit(explorationId, mainForkId, 'Run the tests');
+    const { leaseId } = (await runner('claim', { runnerId: 'runner-a' })).body.lease;
+    const { messages } = (await runner(`forks/${mainForkId}/input`, { leaseId })).body;
+    const step = await runner(`forks/${mainForkId}/activity`, {
+      leaseId,
+      afterMessageId: messages[0].id,
+      kind: 'tool',
+      text: 'Running pnpm test',
+    });
+
+    const recorded = await runner(`forks/${mainForkId}/activity/${step.body.id}/result`, {
+      leaseId,
+      text: 'Tests 12 passed',
+    });
+
+    expect(recorded.status).toBe(200);
+    expect(store.snapshot(explorationId).activities).toMatchObject([
+      { text: 'Running pnpm test', result: 'Tests 12 passed' },
+    ]);
+  });
+
   it('rejects a stale lease', async () => {
     const { runner, store, explorationId, mainForkId } = setup();
     store.submit(explorationId, mainForkId, 'Hello');

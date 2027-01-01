@@ -34,7 +34,7 @@ Every call goes to `/api/runner/*` on the main port, with the machine token (`~/
 | `note-topics` | in a loop, a long poll of up to 30 s | Notes saved without a topic, for the runner to name. |
 | `forks/:id/heartbeat` | every 20 s per fork it holds | Extends the fork's lease by 60 s. The answer says whether you pressed Stop. |
 | `forks/:id/input` | in a loop per fork, a long poll of up to 30 s | New messages, a stop, a restart, and changed fork settings. |
-| `forks/:id/context`, `turn/start`, `turn/finish`, `answer`, `activity`, `session`, `usage`, `waiting`, `waiting-memory` | as the engine works | The fork's history, and what the engine does. `turn/finish` carries where the session stood ([engines.md](engines.md)). |
+| `forks/:id/context`, `turn/start`, `turn/finish`, `answer`, `activity`, `activity/:activityId/result`, `session`, `usage`, `waiting`, `waiting-memory` | as the engine works | The fork's history, and what the engine does: a tool call's step, then what the call returned. `turn/finish` carries where the session stood ([engines.md](engines.md)). |
 | `forks/:id/session-unusable` | a session copy or cut the lease asked for can't be made | Gives the lease back and drops the fork's session, so its next run starts a new one ([engines.md](engines.md#when-an-operation-fails)). |
 | `forks/:id/release`, `stopped`, `fail` | when a fork's container goes, or a claimed fork can't start | Gives the lease back: idle or not started, stopped by you, or failed. |
 | `capacity` | every 15 s | Docker memory free for coding forks, for the page. |

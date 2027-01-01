@@ -7,6 +7,7 @@ import {
   type GateRecord,
   type TranscriptEntry,
 } from '@shared/factory';
+import type { Step } from '@shared/types';
 
 // One part of a run's view: a state the run was in, with the phases that ran in it, or its end.
 export interface FactorySection {
@@ -94,34 +95,29 @@ export function resolvedRounds(phases: FactoryPhase[]) {
   return rounds;
 }
 
-// What a phase did, as the conversation shows a turn's steps: the agent's text, and each tool call
-// by its summary with the result that came back for it, matched by the step they share.
-export type TranscriptStep =
-  | { kind: 'text'; id: number; text: string }
-  // Where the phase went on in its session after its container stopped.
-  | { kind: 'resumed'; id: number; text: string }
-  | { kind: 'step'; id: number; summary: string; result: TranscriptEntry | null };
-
-export function transcriptSteps(entries: TranscriptEntry[]): TranscriptStep[] {
-  const steps: TranscriptStep[] = [];
-  const byStep = new Map<string, Extract<TranscriptStep, { kind: 'step' }>>();
+// What a phase did, in the shape the conversation's steps have: the agent's text, where it went on
+// after its container stopped, and each tool call by its summary with the result that came back for
+// it, matched by the step they share.
+export function transcriptSteps(entries: TranscriptEntry[]): Step[] {
+  const steps: Step[] = [];
+  const awaitingResult = new Map<string, Step>();
   for (const entry of entries) {
+    const shown = { id: String(entry.id), createdAt: entry.createdAt };
     if (entry.kind === 'text' || entry.kind === 'resumed') {
-      steps.push({ kind: entry.kind, id: entry.id, text: entry.text });
+      steps.push({ ...shown, kind: entry.kind, text: entry.text, result: null });
       continue;
     }
-    const waiting = entry.stepId === null ? undefined : byStep.get(entry.stepId);
-    if (entry.kind === 'tool-result' && waiting && !waiting.result) {
-      waiting.result = entry;
+    const waiting = entry.stepId === null ? undefined : awaitingResult.get(entry.stepId);
+    if (entry.kind === 'tool-result' && waiting) {
+      waiting.result = entry.text;
+      awaitingResult.delete(entry.stepId!);
       continue;
     }
-    const step = {
-      kind: 'step' as const,
-      id: entry.id,
-      summary: entry.kind === 'tool' ? entry.text : 'A tool call’s result',
-      result: entry.kind === 'tool-result' ? entry : null,
-    };
-    if (entry.kind === 'tool' && entry.stepId !== null) byStep.set(entry.stepId, step);
+    const step: Step =
+      entry.kind === 'tool'
+        ? { ...shown, kind: 'tool', text: entry.text, result: null }
+        : { ...shown, kind: 'tool', text: 'A tool call’s result', result: entry.text };
+    if (entry.kind === 'tool' && entry.stepId !== null) awaitingResult.set(entry.stepId, step);
     steps.push(step);
   }
   return steps;

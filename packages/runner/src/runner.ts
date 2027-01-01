@@ -12,7 +12,7 @@ import type { DiskGuard } from './disk-guard.js';
 import type { MemoryGate } from './memory-gate.js';
 import type { RunnerConfig } from './runner-config.js';
 import { checkedAccess, checkedCopySource, checkedRunSpec, RunRefusedError } from './run-spec.js';
-import type { FactoryLease, FactoryRun } from '@chat-explorer/shared/factory.js';
+import { cappedText, type FactoryLease, type FactoryRun } from '@chat-explorer/shared/factory.js';
 import {
   defaultFactoryTimings,
   FactoryWorker,
@@ -355,6 +355,8 @@ class ForkWorker {
   private idleSinceAt = Date.now();
   // Text Claude wrote before a tool call is activity; text after the last one is the answer.
   private pendingText: string[] = [];
+  // By the engine's id of a tool call whose result hasn't come yet, the step the daemon made of it.
+  private readonly stepsAwaitingResult = new Map<string, string>();
   private contextWindow: number | null = null;
   private lastUsage: {
     model: string;
@@ -706,16 +708,26 @@ class ForkWorker {
           await client.session(this.lease, event.sessionId);
         }
         return;
-      case 'tool':
+      case 'tool': {
         await this.flushText();
         // An answer posted with the tool shows as a message of its own.
         if (event.name.endsWith('__answer')) return;
-        await client.activity(this.lease, {
+        const step = await client.activity(this.lease, {
           afterMessageId: this.newestSentId!,
           kind: 'tool',
           text: event.summary,
         });
+        if (event.id) this.stepsAwaitingResult.set(event.id, step.id);
         return;
+      }
+      case 'tool-result': {
+        const stepId = event.toolUseId && this.stepsAwaitingResult.get(event.toolUseId);
+        if (!stepId) return;
+        this.stepsAwaitingResult.delete(event.toolUseId!);
+        // Cut here, as a factory transcript's entries are, so a long output isn't sent whole.
+        await client.activityResult(this.lease, stepId, cappedText(event.text).text);
+        return;
+      }
       case 'text':
         this.pendingText.push(event.text);
         return;
@@ -743,6 +755,7 @@ class ForkWorker {
         return;
       case 'turn-finished':
         this.pendingText = [];
+        this.stepsAwaitingResult.clear();
         // The window size comes only with the result, after the turn's last usage.
         if (event.contextWindow !== this.contextWindow && this.lastUsage) {
           this.contextWindow = event.contextWindow;

@@ -242,6 +242,54 @@ describe('what a turn reports', () => {
   });
 });
 
+describe("a tool step's result", () => {
+  function toolStep() {
+    const context = setup();
+    const question = context.ask('A question');
+    const lease = context.runs.claim(context.mainForkId, 'runner-a')!;
+    const add = (kind: 'tool' | 'text') =>
+      context.runs.addActivity(context.mainForkId, lease.leaseId, {
+        afterMessageId: question.id,
+        kind,
+        text: 'Running pnpm test',
+      });
+    const record = (activityId: string, text: string) =>
+      context.runs.recordActivityResult(context.mainForkId, lease.leaseId, activityId, text);
+    return { ...context, add, record };
+  }
+  const long = `${'a'.repeat(2_000)}${'b'.repeat(1_000)}${'z'.repeat(3_072)}`;
+
+  it.each([
+    ['as it came, when short', 'Tests 12 passed', 'Tests 12 passed'],
+    [
+      'cut to its start and end, when long',
+      long,
+      `${'a'.repeat(1_024)}\n\n[… 1976 characters left out …]\n\n${'z'.repeat(3_072)}`,
+    ],
+  ])('is kept on its step %s, and the page is told', (_, text, kept) => {
+    const { add, record, store, events, explorationId } = toolStep();
+    const step = add('tool');
+
+    record(step.id, text);
+
+    expect(store.snapshot(explorationId).activities).toMatchObject([{ id: step.id, result: kept }]);
+    expect(events.at(-1)).toEqual({
+      type: 'activity.updated',
+      activity: expect.objectContaining({ id: step.id, result: kept }),
+    });
+  });
+
+  it('is refused for a step that is no tool call, or has its result already', () => {
+    const { add, record } = toolStep();
+    const text = add('text');
+    const tool = add('tool');
+    record(tool.id, 'Tests 12 passed');
+
+    expect(() => record(text.id, 'Tests 12 passed')).toThrow('Only a tool call has a result.');
+    expect(() => record(tool.id, 'Tests 13 passed')).toThrow('The step has its result already.');
+  });
+});
+
 describe('steps after an answer posted in the middle of a turn', () => {
   const step = (text: string, afterMessageId: string) => ({
     afterMessageId,
