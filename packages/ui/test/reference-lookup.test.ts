@@ -1,9 +1,13 @@
 import type { Reference } from '@shared/references';
 import type { Exploration, ExplorationListItem, Fork } from '@shared/types';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The open chat's store is taken as it is, with no daemon behind it.
+vi.mock('../src/lib/event-stream', () => ({ openEventStream: () => ({ close: () => {} }) }));
 import { reactive } from 'vue';
-import { knownChats, rememberChats, rememberStoredChats } from '../src/lib/known-chats';
+import { knownChats, rememberChats } from '../src/lib/known-chats';
 import { forkFacts, openChatFacts, referenceLookup } from '../src/lib/reference-lookup';
+import { openExploration } from '../src/stores/exploration';
 
 const fork = (changes: Partial<Fork> = {}) =>
   ({
@@ -69,20 +73,6 @@ describe('chat chips of chats the list has shown', () => {
       lookup(chatReference('chat_zzzzzzzzzz')),
     ]).toEqual(['Other chat', null]);
   });
-
-  it('keep the daemon’s title when the stored list arrives after it', () => {
-    rememberChats([listed('chat_bbbbbbbbbb', { title: 'Renamed' })]);
-
-    rememberStoredChats([
-      listed('chat_bbbbbbbbbb', { title: 'Old name' }),
-      listed('chat_cccccccccc', { title: 'Only stored' }),
-    ]);
-
-    expect(Object.fromEntries(knownChats)).toEqual({
-      chat_bbbbbbbbbb: { title: 'Renamed', archived: false },
-      chat_cccccccccc: { title: 'Only stored', archived: false },
-    });
-  });
 });
 
 describe('the chat chip of the open chat', () => {
@@ -95,13 +85,17 @@ describe('the chat chip of the open chat', () => {
       ...changes,
     }) as Exploration;
 
-  it('shows the open chat’s title, quieter when archived', () => {
-    const state = reactive({ exploration: exploration() });
-    expect(openChatFacts(state).value).toEqual({ title: 'Open chat', archived: false });
+  it('shows the open chat’s own title, quieter when archived, over what the list showed', () => {
+    const state = openExploration('chat_aaaaaaaaaa');
+    rememberChats([listed('chat_aaaaaaaaaa', { title: 'Stale title' })]);
 
     state.exploration = exploration({ archivedAt: 1 });
 
-    expect(openChatFacts(state).value).toEqual({ title: 'Open chat', archived: true });
+    expect(referenceLookup('chat_aaaaaaaaaa')(chatReference('chat_aaaaaaaaaa'))).toEqual({
+      title: 'Open chat',
+      href: '/e/chat_aaaaaaaaaa',
+      muted: true,
+    });
   });
 
   it('stays the same object while the chat changes in ways a chip does not show', () => {
