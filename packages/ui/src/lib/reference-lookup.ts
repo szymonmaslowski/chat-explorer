@@ -1,6 +1,7 @@
 import { referenceHref, type Reference, type ReferenceLookup } from '@shared/references';
 import { computed, type ComputedRef } from 'vue';
 import { openExploration, type ExplorationState } from '../stores/exploration';
+import { knownChats, type KnownChat } from './known-chats';
 import { noteTitle } from './notes';
 
 interface ForkChipFacts {
@@ -61,10 +62,43 @@ export function noteTitles(state: NotesOf) {
   return titles;
 }
 
-// What a reference names that this page knows: a fork or a note, and only of the open chat, since
-// its forks and notes are the ones loaded.
+// What a chat chip shows of the open chat, the same object while that stays, so a change of its
+// summary or settings leaves every rendered message as it was.
+type ChatOf = Pick<ExplorationState, 'exploration'>;
+const openChatByState = new WeakMap<ChatOf, ComputedRef<KnownChat | null>>();
+export function openChatFacts(state: ChatOf) {
+  let facts = openChatByState.get(state);
+  if (!facts) {
+    facts = computed<KnownChat | null>((previous) => {
+      if (!state.exploration) return null;
+      const next = {
+        title: state.exploration.title,
+        archived: state.exploration.archivedAt !== null,
+      };
+      return previous?.title === next.title && previous.archived === next.archived
+        ? previous
+        : next;
+    });
+    openChatByState.set(state, facts);
+  }
+  return facts;
+}
+
+// What a reference names that this page knows: a fork or a note of the open chat, whose forks and
+// notes are the ones loaded, or a chat: the open one, or one the chat list has shown.
 export function referenceLookup(explorationId: string): ReferenceLookup {
   return (reference: Reference) => {
+    if (reference.kind === 'chat') {
+      const open =
+        reference.id === explorationId ? openChatFacts(openExploration(explorationId)).value : null;
+      const chat = open ?? knownChats.get(reference.id);
+      if (!chat) return null;
+      return {
+        title: chat.title,
+        href: referenceHref('chat', reference.id, reference.id),
+        muted: chat.archived,
+      };
+    }
     if (reference.chatId !== null && reference.chatId !== explorationId) return null;
     if (reference.kind === 'note') {
       const title = noteTitles(openExploration(explorationId)).value.get(reference.id);

@@ -49,6 +49,23 @@ describe('finding references', () => {
     }
   });
 
+  // A bare id names no chat it sits in; an address names its chat.
+  it.each([
+    [chat, null],
+    [`https://some-machine.example.net/e/${chat}`, chat],
+    ['/e/htj2j6mjtg', chat],
+  ])('finds the chat %s', (written, chatId) => {
+    const text = `(see ${written}).`;
+
+    expect(findReferences(text)).toEqual([
+      { kind: 'chat', id: chat, chatId, hash: '', start: 5, end: 5 + written.length },
+    ]);
+  });
+
+  it('does not take a page below a chat for the chat', () => {
+    expect(findReferences(`/e/${chat}/map /e/${chat}/notes /e/${chat}/settings`)).toEqual([]);
+  });
+
   it('finds a note address, a chat address and a message inside a fork', () => {
     expect(findReferences(`/e/${chat}/notes#n-${note}`)[0]).toMatchObject({
       kind: 'note',
@@ -156,6 +173,20 @@ describe('chips in markdown', () => {
     expect(html).toContain('>the <strong>plan</strong><span class="ref-label" data-inserted');
     expect(html).toContain('<span class="ref-id">fork_em2ejp6bd4</span>');
     expect(html).not.toContain('ref-source');
+  });
+
+  it('shows a link to a chat with the author’s own words as one chip linking to the chat', () => {
+    const html = renderMarkdown(
+      `[that chat](https://my.tailnet.ts.net/e/${chat}) again`,
+      undefined,
+      undefined,
+      lookup,
+    );
+    const chip = chipOf(html)!;
+    expect(chip).toContain('class="ref-chip ref-worded"');
+    expect(chip).toContain(`href="/e/${chat}"`);
+    expect(html).toContain('>that chat<span class="ref-label" data-inserted');
+    expect(html).toContain('<span class="ref-title">The chat</span>');
   });
 
   it('shows a link that is itself the id or address as a plain chip, with hidden source text', () => {
