@@ -45,8 +45,8 @@ const lines = (finding: Finding) =>
         {{ formatDateTime(phase.startedAt) }}
         <template v-if="phase.endedAt"> to {{ formatDateTime(phase.endedAt) }}</template>
       </span>
-      <span v-if="phase.backfilled" class="backfilled">Rebuilt from the session file</span>
-      <span v-if="phase.resumedAfter" class="backfilled resumed"
+      <span v-if="phase.backfilled" class="badge">Rebuilt from the session file</span>
+      <span v-if="phase.resumedAfter" class="badge"
         >Resumed once after: {{ phase.resumedAfter }}</span
       >
     </header>
@@ -155,7 +155,7 @@ const lines = (finding: Finding) =>
   font-variant-numeric: tabular-nums;
 }
 
-.backfilled {
+.badge {
   padding: 0 0.4rem;
   border-radius: var(--radius);
   background: var(--surface-muted);
