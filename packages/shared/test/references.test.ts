@@ -85,6 +85,26 @@ describe('finding references', () => {
     });
   });
 
+  it.each([
+    `https://some-machine.example.net/e/${chat}/notes#n-${note}`,
+    `/e/htj2j6mjtg/notes#n-mbp74qtdje`,
+  ])('finds the note of the address %s, with its chat, and nothing else', (address) => {
+    const text = `(see ${address}).`;
+
+    const found = findReferences(text);
+
+    expect(found).toEqual([
+      {
+        kind: 'note',
+        id: note,
+        chatId: chat,
+        hash: '',
+        start: 5,
+        end: 5 + address.length,
+      },
+    ]);
+  });
+
   it('does not find an id inside a longer word, or a page that is not a chip', () => {
     expect(findReferences(`x${fork} ${fork}x my_${note}`)).toEqual([]);
     expect(findReferences(`/e/${chat}/map /e/${chat}/f/${fork}/settings`)).toEqual([]);

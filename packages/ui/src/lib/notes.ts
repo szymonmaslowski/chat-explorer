@@ -1,5 +1,9 @@
 import type { Note, NoteGroup } from '@shared/types';
 
+// What a chip naming the note shows: its topic, or, until it has one, the start of its description.
+export const noteTitle = (note: Pick<Note, 'topic' | 'description'>) =>
+  note.topic || note.description.split(/\s+/).filter(Boolean).slice(0, 6).join(' ');
+
 export const sortedGroups = (groups: Map<string, NoteGroup>) =>
   [...groups.values()].sort((first, second) => first.position - second.position);
 

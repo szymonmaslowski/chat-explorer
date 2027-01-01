@@ -1,9 +1,9 @@
 import type { Reference } from '@shared/references';
-import type { Exploration, ExplorationListItem, Fork } from '@shared/types';
+import type { Exploration, ExplorationListItem, Fork, Note } from '@shared/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 import { knownChats, rememberChats } from '../src/lib/known-chats';
-import { forkFacts, openChatFacts, referenceLookup } from '../src/lib/reference-lookup';
+import { forkFacts, noteTitles, openChatFacts, referenceLookup } from '../src/lib/reference-lookup';
 import { openExploration } from '../src/stores/exploration';
 
 // The open chat's store is taken as it is, with no daemon behind it.
@@ -105,5 +105,35 @@ describe('the chat chip of the open chat', () => {
     state.exploration = exploration({ summary: 'New summary' });
 
     expect(openChatFacts(state).value).toBe(before);
+  });
+});
+
+const note = (changes: Partial<Note> = {}) =>
+  ({
+    id: 'note_aaaaaaaaaa',
+    topic: 'Cache rules',
+    description: 'Keep it warm',
+    checked: false,
+    ...changes,
+  }) as Note;
+
+describe('the titles note chips show', () => {
+  it('stays the same map while a note changes in ways a chip does not show', () => {
+    const state = reactive({ notes: new Map([['note_aaaaaaaaaa', note()]]) });
+    const before = noteTitles(state).value;
+
+    state.notes.set('note_aaaaaaaaaa', note({ checked: true }));
+
+    expect(noteTitles(state).value).toBe(before);
+  });
+
+  it('changes with the title', () => {
+    const state = reactive({ notes: new Map([['note_aaaaaaaaaa', note()]]) });
+    const before = noteTitles(state).value;
+
+    state.notes.set('note_aaaaaaaaaa', note({ topic: 'Cache rules, revised' }));
+
+    expect(noteTitles(state).value).not.toBe(before);
+    expect(noteTitles(state).value).toEqual(new Map([['note_aaaaaaaaaa', 'Cache rules, revised']]));
   });
 });

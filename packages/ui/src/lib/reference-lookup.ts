@@ -2,6 +2,7 @@ import { referenceHref, type Reference, type ReferenceLookup } from '@shared/ref
 import { computed, type ComputedRef } from 'vue';
 import { openExploration, type ExplorationState } from '../stores/exploration';
 import { knownChats, type KnownChat } from './known-chats';
+import { noteTitle } from './notes';
 
 interface ForkChipFacts {
   title: string;
@@ -41,6 +42,26 @@ export function forkFacts(state: ForksOf) {
   return facts;
 }
 
+// Only the title a note chip shows, for the same reason as forkFacts: a note changing in any
+// other way, such as being checked, leaves every rendered message as it was.
+type NotesOf = Pick<ExplorationState, 'notes'>;
+const titlesByChat = new WeakMap<NotesOf, ComputedRef<Map<string, string>>>();
+export function noteTitles(state: NotesOf) {
+  let titles = titlesByChat.get(state);
+  if (!titles) {
+    titles = computed<Map<string, string>>((previous) => {
+      const next = new Map<string, string>();
+      for (const [id, note] of state.notes) next.set(id, noteTitle(note));
+      const unchanged =
+        previous?.size === next.size &&
+        [...next].every(([id, title]) => previous.get(id) === title);
+      return unchanged ? previous : next;
+    });
+    titlesByChat.set(state, titles);
+  }
+  return titles;
+}
+
 // What a chat chip shows of the open chat, the same object while that stays, so a change of its
 // summary or settings leaves every rendered message as it was.
 type ChatOf = Pick<ExplorationState, 'exploration'>;
@@ -63,8 +84,8 @@ export function openChatFacts(state: ChatOf) {
   return facts;
 }
 
-// What a reference names that this page knows: a fork of the open chat, whose forks are the ones
-// loaded, or a chat: the open one, or one the chat list has shown.
+// What a reference names that this page knows: a fork or a note of the open chat, whose forks and
+// notes are the ones loaded, or a chat: the open one, or one the chat list has shown.
 export function referenceLookup(explorationId: string): ReferenceLookup {
   return (reference: Reference) => {
     if (reference.kind === 'chat') {
@@ -78,8 +99,13 @@ export function referenceLookup(explorationId: string): ReferenceLookup {
         muted: chat.archived,
       };
     }
-    if (reference.kind !== 'fork') return null;
     if (reference.chatId !== null && reference.chatId !== explorationId) return null;
+    if (reference.kind === 'note') {
+      const title = noteTitles(openExploration(explorationId)).value.get(reference.id);
+      if (title === undefined) return null;
+      return { title, href: referenceHref('note', explorationId, reference.id) };
+    }
+    if (reference.kind !== 'fork') return null;
     const facts = forkFacts(openExploration(explorationId)).value.get(reference.id);
     if (!facts) return null;
     return {

@@ -249,6 +249,7 @@ const addMessageBody = z.discriminatedUnion('kind', [
   }),
 ]);
 const forkSummaryBody = shimBody.extend({ summary: z.string() });
+const sessionUpdateBody = z.object({ content: z.string().min(1) });
 const requestToolBody = shimBody.extend({
   tool: z.string(),
   args: z.record(z.string(), z.unknown()),
@@ -1096,6 +1097,44 @@ export function createApp(options: AppOptions) {
       briefRules,
       forkBriefRules,
     });
+  });
+
+  // The attached session whose turn just ended, or null for a session attached to no chat, or no
+  // longer live there.
+  const endedTurnSession = (sessionId: string) => {
+    const exploration = store.explorationForSession(sessionId);
+    const attachment = exploration ? store.attachment(exploration.id) : null;
+    if (!exploration || !attachment?.live || attachment.sessionId !== sessionId) return null;
+    return { explorationId: exploration.id, shimId: attachment.shimId };
+  };
+
+  // At a turn end: whether the session is attached, and whether it has a wait for feedback open.
+  internal.get('/sessions/:sessionId/listening', (context) => {
+    const session = endedTurnSession(context.req.param('sessionId'));
+    return context.json({
+      attached: session !== null,
+      listening: session !== null && hub.hasOpenWait(session.explorationId, session.shimId),
+    });
+  });
+
+  // Work a turn did without posting to the chat, as an update in its main fork.
+  internal.post('/sessions/:sessionId/update', async (context) => {
+    const { content } = sessionUpdateBody.parse(await context.req.json());
+    const session = endedTurnSession(context.req.param('sessionId'));
+    if (!session) return context.json({ messageId: null });
+    const update = store.addTerminalUpdate({
+      shimId: session.shimId,
+      forkId: store.mainFork(session.explorationId).id,
+      content,
+    });
+    return context.json({ messageId: update.id }, 201);
+  });
+
+  // The session ended its turn without waiting for feedback, and stays so: the page shows it paused.
+  internal.post('/sessions/:sessionId/stopped', (context) => {
+    const session = endedTurnSession(context.req.param('sessionId'));
+    if (session) hub.noteStopped(session.explorationId, session.shimId);
+    return context.json({ ok: true });
   });
 
   internal.get('/sessions/:sessionId/exploration', (context) =>
