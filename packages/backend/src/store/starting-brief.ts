@@ -49,6 +49,37 @@ interface Writing {
   finish: () => void;
 }
 
+// Asks the fork for its Brief on its session, with the on-demand ask, and waits until the Brief
+// covers the point, or until the fork is idle again when its reply brought none, at most `waitMs`.
+// The ask counts from the request until the end of the turn that answers it, so the fork looking
+// idle before that turn starts doesn't end the wait. An ask the runner hasn't taken by then is
+// withdrawn: asked later, the fork's cache may have run out. False when the fork can't be asked,
+// as when the terminal answers it, or the wait ran out.
+export async function askForBriefAndWait(
+  store: ChatStore,
+  runs: RunStore,
+  bus: EventBus,
+  forkId: string,
+  pointId: string,
+  options: { waitMs: number; signal?: AbortSignal; onAsked?: () => void },
+) {
+  try {
+    runs.askForBrief(forkId);
+  } catch {
+    return false;
+  }
+  options.onAsked?.();
+  const done = await waitUntil(
+    bus,
+    () =>
+      store.forkBrief(forkId)?.coversMessageId === pointId || runs.isIdle(forkId) ? true : null,
+    options.waitMs,
+    options.signal,
+  );
+  if (done === null) runs.withdrawBriefAsk(forkId);
+  return done !== null;
+}
+
 // A fork's Brief as of a point on its path, for a child that starts its first session there. What
 // was found for a point is remembered, so the children of one point start alike even after the
 // parent's Brief has moved past it. Lost with a daemon restart, after which it's found again by the
@@ -239,28 +270,16 @@ export class StartingBriefs {
     );
   }
 
-  private async askAndWait(forkId: string, pointId: string, search: Search) {
-    try {
-      this.runs.askForBrief(forkId);
-    } catch {
-      // Not askable after all, as when the terminal answers the parent.
-      return false;
-    }
-    search.waiting = true;
-    for (const onWait of search.onWaits) onWait();
-    // The ask ends with the Brief, or with the fork idle again when its reply brought none. It
-    // stops early once every caller went away.
-    const done = await waitUntil(
-      this.bus,
-      () =>
-        this.store.forkBrief(forkId)?.coversMessageId === pointId || this.runs.isIdle(forkId)
-          ? true
-          : null,
-      this.askWaitMs,
-      search.stop.signal,
-    );
-    if (done === null) this.runs.withdrawBriefAsk(forkId);
-    return done !== null;
+  private askAndWait(forkId: string, pointId: string, search: Search) {
+    return askForBriefAndWait(this.store, this.runs, this.bus, forkId, pointId, {
+      waitMs: this.askWaitMs,
+      // It stops early once every caller went away.
+      signal: search.stop.signal,
+      onAsked: () => {
+        search.waiting = true;
+        for (const onWait of search.onWaits) onWait();
+      },
+    });
   }
 
   private remember(
