@@ -383,6 +383,7 @@ async function decide(decision: 'approve' | 'reject') {
           :columns="columns"
           :notes="notes"
           :note-groups="noteGroups"
+          :live="waiting"
         />
         <RequestItemEditor
           v-else-if="waiting && open.has(item.id) && editable(item)"

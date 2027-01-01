@@ -2,9 +2,9 @@ import type { BoardBefore } from '@shared/requests';
 import type { ArrangeBoardInput, BoardColumn, Fork } from '@shared/types';
 import { archivedForkIds, boardLayout } from './board';
 
-// What a board request changes, in words: where things were when Claude asked and where they go,
-// or the forks a deleted column sends to Ungrouped. Cards made before the daemon recorded the
-// board have a null `from` or `forkIds`.
+// What a board request changes, in words: where things were when the agent asked and where they
+// go, or the forks a deleted column sends to Ungrouped. Cards made before the daemon recorded the
+// board have a null `from` or `forkIds`. `to` may name a fork by its id, for a chip.
 export type BoardChange =
   | { kind: 'move'; from: string | null; to: string }
   | { kind: 'deletion'; forkIds: string[] | null };
@@ -18,7 +18,7 @@ export function ordinal(place: number) {
 }
 
 // A board request's line, with the columns it names by id shown by their names: as they were
-// when Claude asked, or else as the page knows them.
+// when the agent asked, or else as the page knows them.
 export function withColumnNames(
   line: string,
   before: BoardBefore | undefined,
@@ -34,7 +34,7 @@ export function withColumnNames(
   return text;
 }
 
-// A column named by its id or by its name, as Claude may name it.
+// A column named by its id or by its name, as the agent may name it.
 const columnNamed = (columns: BoardColumn[], reference: string | null | undefined) =>
   columns.find((column) => column.id === reference) ??
   columns.find((column) => column.name === reference);
@@ -48,10 +48,13 @@ function matching(input: ArrangeBoardInput, before: BoardBefore | undefined) {
     : undefined;
 }
 
+// While the card waits (`live`), a target place is counted on the board as it is now. Once
+// decided, the board moves on, so the card names the target as asked instead: a count made later
+// would rewrite the record.
 export function boardChange(
   input: ArrangeBoardInput,
   recorded: BoardBefore | undefined,
-  page: { forks: Map<string, Fork>; columns: BoardColumn[] },
+  page: { forks: Map<string, Fork>; columns: BoardColumn[]; live: boolean },
 ): BoardChange {
   const before = matching(input, recorded);
   const column = columnNamed(page.columns, input.column);
@@ -72,11 +75,14 @@ export function boardChange(
     case 'move_column': {
       const others = page.columns.filter((each) => each.id !== column?.id);
       const anchor = input.afterColumn ? columnNamed(others, input.afterColumn) : undefined;
+      const anchorName = anchor?.name ?? input.afterColumn;
       const to = !input.afterColumn
-        ? ordinal(1)
-        : anchor
-          ? `${ordinal(others.indexOf(anchor) + 2)}, after ${anchor.name}`
-          : `after ${input.afterColumn}`;
+        ? page.live
+          ? ordinal(1)
+          : 'first'
+        : page.live && anchor
+          ? `${ordinal(others.indexOf(anchor) + 2)}, after ${anchorName}`
+          : `after ${anchorName}`;
       return {
         kind: 'move',
         from: before?.action === 'move_column' ? ordinal(before.place) : null,
@@ -85,14 +91,20 @@ export function boardChange(
     }
     case 'move_fork': {
       const target = input.column ? (column?.name ?? input.column) : 'Ungrouped';
-      const place = forkPlace(input, column, page);
+      const place = page.live ? forkPlace(input, column, page) : null;
+      const asked =
+        input.afterForkId === null
+          ? 'first'
+          : input.afterForkId === undefined
+            ? 'last'
+            : `after ${input.afterForkId}`;
       return {
         kind: 'move',
         from:
           before?.action === 'move_fork'
             ? `${before.column?.name ?? 'Ungrouped'}, ${ordinal(before.place)}`
             : null,
-        to: place === null ? target : `${target}, ${ordinal(place)}`,
+        to: `${target}, ${place === null ? asked : ordinal(place)}`,
       };
     }
   }

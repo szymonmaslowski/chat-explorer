@@ -15,6 +15,8 @@ const props = defineProps<{
   columns: BoardColumn[];
   notes: Map<string, Note>;
   noteGroups: Map<string, NoteGroup>;
+  // The card waits: places are counted on the board as it is now.
+  live: boolean;
 }>();
 
 // How much of a deleted note's text shows: enough to recognise it.
@@ -23,7 +25,11 @@ const excerptLength = 300;
 
 const change = computed(() =>
   props.action.kind === 'board'
-    ? boardChange(props.action.input, props.before, { forks: props.forks, columns: props.columns })
+    ? boardChange(props.action.input, props.before, {
+        forks: props.forks,
+        columns: props.columns,
+        live: props.live,
+      })
     : null,
 );
 
@@ -56,7 +62,7 @@ const note = computed(() => {
           <span class="from">{{ change.from }}</span>
           <span class="arrow" aria-label="to">→</span>
         </template>
-        <span class="to">{{ change.to }}</span>
+        <span class="to"><LinkedText :text="change.to" :exploration-id="explorationId" /></span>
       </p>
     </template>
     <template v-else-if="change?.kind === 'deletion'">

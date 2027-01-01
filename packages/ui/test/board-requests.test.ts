@@ -28,7 +28,7 @@ const forks = new Map(
     fork('fork_d', null, 1),
   ].map((each) => [each.id, each]),
 );
-const page = { forks, columns };
+const page = { forks, columns, live: true };
 
 describe('the before and after of a board request', () => {
   it.each<[string, ArrangeBoardInput, BoardBefore | undefined, string | null, string]>([
@@ -83,6 +83,32 @@ describe('the before and after of a board request', () => {
     ],
   ])('names the places of %s', (_what, input, before, from, to) => {
     expect(boardChange(input, before, page)).toEqual({ kind: 'move', from, to });
+  });
+
+  it.each<[string, ArrangeBoardInput, string]>([
+    [
+      'after another fork',
+      { action: 'move_fork', forkId: 'fork_d', column: 'System', afterForkId: 'fork_a' },
+      'System, after fork_a',
+    ],
+    ['last', { action: 'move_fork', forkId: 'fork_c', column: system.id }, 'System, last'],
+    [
+      'first',
+      { action: 'move_fork', forkId: 'fork_c', column: null, afterForkId: null },
+      'Ungrouped, first',
+    ],
+    [
+      'a column after another',
+      { action: 'move_column', column: 'Later', afterColumn: system.id },
+      'after System',
+    ],
+    ['a column first', { action: 'move_column', column: 'Later', afterColumn: null }, 'first'],
+  ])('names the target %s as asked once decided, not a place counted later', (_what, input, to) => {
+    expect(boardChange(input, undefined, { ...page, live: false })).toEqual({
+      kind: 'move',
+      from: null,
+      to,
+    });
   });
 
   it('lists the forks a deleted column held, or none on an old card', () => {

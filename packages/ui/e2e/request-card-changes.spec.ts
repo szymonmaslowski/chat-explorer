@@ -86,11 +86,13 @@ for (const [width, viewport] of [
       await expect(card).not.toContainText('Nothing to change here.');
       await expect(card.locator('.change')).toHaveCount(2);
 
-      // Once approved, the board item keeps its before and after.
+      // Once approved, the board item keeps where the fork was, and names its target as asked.
       await card.getByRole('button', { name: 'Approve 2' }).click();
       await card.getByRole('button', { name: 'Sure?' }).click();
       const decided = page.locator('.request-card', { hasText: 'Approved 2 of 2' });
-      await expect(decided.locator('.change')).toHaveText(/Ungrouped, 2nd\s*→\s*System, 2nd/);
+      await expect(decided.locator('.change')).toHaveText(
+        /^Ungrouped, 2nd\s*→\s*System, after\s*\S+\s*Answering in parts$/,
+      );
     });
   });
 }
