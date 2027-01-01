@@ -150,7 +150,6 @@ const resultParts = (text: string) => {
             :aria-expanded="openSteps.has(step.id)"
             @click="toggleStep(step.id)"
           >
-            <span class="marker" aria-hidden="true">{{ openSteps.has(step.id) ? '▾' : '▸' }}</span>
             <span :class="['step-text', { 'current-text': step === timedStep }]">{{
               step.text
             }}</span>
@@ -249,24 +248,35 @@ p.current-step .current-text {
   overflow-wrap: anywhere;
 }
 
-/* Numbered, a step's number goes before its text, or before the marker of one that opens. */
+/* A step that opens to its result says so by the pointer and a background under it, as a row of a
+   list does; with no marker, it lines up with the steps that don't open. */
+.step-toggle {
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.step-toggle:hover,
+.step-toggle:focus-visible {
+  background: var(--surface-muted);
+}
+
 .steps.numbered {
   padding-left: 1.6rem;
   list-style: decimal;
 }
 
 .steps.numbered .step-toggle {
-  padding-left: 0;
+  margin-left: -0.5rem;
 }
 
-/* Unnumbered, a step with nothing to open lines up with the ones that open, behind a dot for their
-   marker. */
+/* Unnumbered, every step that is a call or a note has a dot before it, opening or not. */
 .steps:not(.numbered) li > .step-text {
   padding-left: 0.5rem;
 }
 
 .steps:not(.numbered) li.tool > .step-text::before,
-.steps:not(.numbered) li.progress > .step-text::before {
+.steps:not(.numbered) li.progress > .step-text::before,
+.steps:not(.numbered) .step-toggle > .step-text::before {
   content: '·';
   margin-right: 0.35rem;
 }
