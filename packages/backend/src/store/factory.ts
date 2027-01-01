@@ -37,9 +37,11 @@ import { StoreError } from './errors.js';
 import { newId } from './ids.js';
 import type { EventBus } from './event-bus.js';
 import {
+  shownPhaseColumns,
   toFactoryPhase,
   toTranscriptEntry,
   type FactoryPhaseRow,
+  type ShownFactoryPhaseRow,
   type TranscriptEntryRow,
 } from './factory-phases.js';
 import type { ChatStore } from './store.js';
@@ -492,8 +494,8 @@ export class FactoryStore {
     return {
       run: toFactoryRun(row),
       phases: this.db
-        .all<FactoryPhaseRow>(
-          'SELECT * FROM factory_phases WHERE run_id = ? ORDER BY started_at, rowid',
+        .all<ShownFactoryPhaseRow>(
+          `SELECT ${shownPhaseColumns} FROM factory_phases WHERE run_id = ? ORDER BY started_at, rowid`,
           runId,
         )
         .map(toFactoryPhase),
@@ -728,7 +730,10 @@ export class FactoryStore {
 
   private publishPhase(phaseId: string, explorationId: string) {
     const phase = toFactoryPhase(
-      this.db.get<FactoryPhaseRow>('SELECT * FROM factory_phases WHERE id = ?', phaseId)!,
+      this.db.get<ShownFactoryPhaseRow>(
+        `SELECT ${shownPhaseColumns} FROM factory_phases WHERE id = ?`,
+        phaseId,
+      )!,
     );
     this.bus.publish(explorationId, { type: 'factory-phase.updated', phase });
     return phase;

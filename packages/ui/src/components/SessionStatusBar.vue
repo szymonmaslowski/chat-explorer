@@ -7,7 +7,8 @@ const props = defineProps<{
   status: SessionStatus;
   connected: boolean;
   explorationId: string;
-  run?: { status: RunStatus; awaitingAnswer: boolean };
+  // `factoryDetail`: where the fork's factory run is, as "Reviewer, round 2", while one is active.
+  run?: { status: RunStatus; awaitingAnswer: boolean; factoryDetail?: string | null };
   // Only the dot, as on a fork's box: the state is then its accessible name.
   labelHidden?: boolean;
 }>();
@@ -17,6 +18,7 @@ const runLabels: Record<RunState, string> = {
   idle: 'done',
   waiting: 'waiting',
   working: 'working',
+  building: 'building',
   waiting_limit: 'waiting for the limit',
   waiting_memory: 'waiting for memory',
   failed: 'failed',
@@ -25,6 +27,7 @@ const runExplanations: Record<RunState, string> = {
   idle: 'Claude has answered in this fork',
   waiting: 'This fork waits for Claude to start',
   working: 'Claude is answering in this fork',
+  building: "This fork's factory run is building and reviewing its task",
   waiting_limit: 'Claude waits for the usage limit in this fork',
   waiting_memory: 'This coding fork waits for Docker memory another one is using',
   failed: 'Claude could not answer in this fork',
@@ -43,12 +46,21 @@ const explanations: Record<SessionStatus, string> = {
 
 // Only the short state: the changes waiting to send show in the banner above the page, and a
 // paused terminal with messages queued gets a box above the reply box.
+const factoryDetail = computed(() => props.run?.factoryDetail ?? null);
 const label = computed(() => {
   if (!props.connected) return 'reconnecting…';
-  return runState.value ? runLabels[runState.value] : props.status;
+  if (!runState.value) return props.status;
+  // Building, or working while the factory runs: where the run is, on a touch screen too.
+  const shown = runLabels[runState.value];
+  return factoryDetail.value ? `${shown} · ${factoryDetail.value}` : shown;
 });
 const title = computed(() => {
-  if (props.connected && runState.value) return runExplanations[runState.value];
+  if (props.connected && runState.value) {
+    const explanation = runExplanations[runState.value];
+    return factoryDetail.value
+      ? `${explanation}; its factory run: ${factoryDetail.value}`
+      : explanation;
+  }
   const explanation = props.connected ? explanations[props.status] : 'Reconnecting to the daemon';
   const command = `run /explore-chat ${props.explorationId} in Claude Code`;
   return props.status === 'listening' || props.status === 'working'
@@ -109,6 +121,12 @@ const title = computed(() => {
 .working .dot,
 .waiting .dot {
   background: var(--warning);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* Its own colour: the factory works on the fork, not the fork's agent. */
+.building .dot {
+  background: var(--accent);
   animation: pulse 1.2s ease-in-out infinite;
 }
 

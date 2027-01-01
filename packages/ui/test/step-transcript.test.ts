@@ -164,6 +164,23 @@ describe("a finished turn's steps", () => {
     expect(group.get('.result .left-out').text()).toBe('[… 500 characters left out …]');
   });
 
+  it('open a step with a result by a click on it, with no arrow, saying whether it is open', async () => {
+    const group = await opened([{ ...ran, result: 'Tests 12 passed' }]);
+    const toggle = group.get('.step-toggle');
+    expect(toggle.text()).toBe('Running pnpm test');
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+
+    await toggle.trigger('click');
+    const openState = [toggle.attributes('aria-expanded'), group.find('.result').exists()];
+    await toggle.trigger('click');
+
+    expect(openState).toEqual(['true', true]);
+    expect([toggle.attributes('aria-expanded'), group.find('.result').exists()]).toEqual([
+      'false',
+      false,
+    ]);
+  });
+
   it('show a step whose result never came as a line with nothing to open', async () => {
     const group = await opened([ran]);
 

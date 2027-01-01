@@ -155,8 +155,8 @@ test("opens a phase's message, its findings and its transcript, down to a step's
 
   await building.getByText('Message it received').click();
   await firstReview.getByText('f1').first().click();
-  await building.getByRole('button', { name: 'Transcript', exact: true }).click();
-  await expect(building.getByRole('button', { name: 'Transcript · 1 step' })).toBeVisible();
+  // Its transcript reads as a conversation turn's steps: how long it worked and how many.
+  await building.getByRole('button', { name: /^Worked( for \S+)? · 2 steps$/ }).click();
   await building.getByRole('button', { name: 'Running pnpm test' }).click();
 
   await expect(building.locator('.message-text strong')).toHaveText('save');
@@ -195,6 +195,23 @@ test('takes new steps and phases of a running run as they come, without a reload
   );
 
   await expect(stateHeaders(page)).toHaveText(['Building', 'Reviewing round 1']);
+});
+
+test('shows a fork building while its factory runs, in its header and on its card', async ({
+  page,
+  request,
+}) => {
+  const { explorationId, forkId, startRun } = await factoryFork(request);
+  await runningRun(await startRun('Add a reset button'));
+
+  await page.goto(`/e/${explorationId}/f/${forkId}`);
+  await expect(page.locator('.controls .status .label')).toHaveText('building · Builder');
+  await page.goto(`/e/${explorationId}/map`);
+
+  await expect(page.locator('.fork-box .fork-status')).toHaveAttribute(
+    'aria-label',
+    'Status: building · Builder',
+  );
 });
 
 test('goes back from a run to the list of runs', async ({ page, request }) => {

@@ -34,11 +34,17 @@ export function awaitsAnswer(
 export const followsSession = (fork: Fork, run: ForkRun | undefined) =>
   Boolean(run?.heldByTerminal) || (!run && fork.parentForkId === null);
 
-// The run a fork's status shows, with an unanswered message as waiting. Undefined for a fork that
-// follows the session's state instead.
+// The run a fork's status shows, with an unanswered message as waiting, and where its factory run
+// is while it builds or works. Undefined for a fork that follows the session's state instead.
 export function shownRun(fork: Fork, messages: Map<string, MessageHead>, run: ForkRun | undefined) {
   if (followsSession(fork, run)) return undefined;
-  return { status: run?.status ?? 'idle', awaitingAnswer: awaitsAnswer(fork, messages, run) };
+  const status = run?.status ?? 'idle';
+  return {
+    status,
+    awaitingAnswer: awaitsAnswer(fork, messages, run),
+    factoryDetail:
+      status === 'building' || status === 'working' ? (run?.statusDetail ?? null) : null,
+  };
 }
 
 // While a runner is set up but offline, the terminal session answers only the main fork, so the

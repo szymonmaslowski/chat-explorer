@@ -26,12 +26,15 @@ const transcript = useFactoryTranscript(props.phase.id, {
   onGrew: () => emit('grew'),
 });
 const { steps, loaded, failed } = transcript;
-const transcriptLabel = computed(() => {
-  const what = props.phase.backfilled ? 'Transcript, rebuilt from the session file' : 'Transcript';
-  if (!loaded.value) return running.value ? `${what} · working` : what;
-  const count = steps.value.filter((step) => step.kind === 'tool').length;
-  return `${what} · ${count} step${count === 1 ? '' : 's'}`;
-});
+// The phase's steps told as a turn's summary tells the conversation's, so its transcript reads the
+// same: how many, from the phase's record until they are read, and from its start to its end, or to
+// its newest step while it runs, which that step is timed by.
+const transcriptSummary = computed(() => ({
+  count: loaded.value ? steps.value.length : Math.max(props.phase.stepCount, steps.value.length),
+  interrupted: false,
+  firstAt: props.phase.startedAt,
+  lastAt: props.phase.endedAt ?? steps.value.at(-1)?.createdAt ?? props.phase.startedAt,
+}));
 // The message, as a conversation message shows it: the task, the ranges, the index of changed
 // files, the Builder's report and the open findings are all in it.
 const messageHtml = computed(() => renderMarkdown(props.phase.message));
@@ -80,7 +83,7 @@ const lines = (finding: Finding) =>
     </details>
 
     <div class="output">
-      <p v-if="running" class="working">Working…</p>
+      <p v-if="running" class="phase-working">Working…</p>
       <template v-else-if="phase.outcome !== 'answered'">
         <p class="failure">
           <strong>{{ phase.outcome ? outcomeText[phase.outcome] : 'Ended' }}:</strong>
@@ -138,13 +141,17 @@ const lines = (finding: Finding) =>
     <StepTranscript
       :steps="steps"
       :working="running"
-      :label="transcriptLabel"
+      :summary="transcriptSummary"
       @load="transcript.readOn()"
     >
       <template #status>
         <p v-if="failed" class="muted transcript-note">Could not load the transcript.</p>
-        <p v-else-if="!loaded && steps.length === 0" class="muted transcript-note">Loading…</p>
-        <p v-else-if="steps.length === 0" class="muted transcript-note">No step yet.</p>
+        <template v-else-if="steps.length === 0">
+          <p v-if="loaded || transcriptSummary.count === 0" class="muted transcript-note">
+            No step yet.
+          </p>
+          <p v-else class="muted transcript-note">Loading…</p>
+        </template>
       </template>
       <template #after>
         <p v-if="phase.transcriptTruncated" class="muted transcript-note">
@@ -241,7 +248,7 @@ const lines = (finding: Finding) =>
   white-space: pre-wrap;
 }
 
-.working {
+.phase-working {
   color: var(--accent);
 }
 

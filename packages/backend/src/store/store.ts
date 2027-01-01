@@ -94,6 +94,8 @@ import {
   type ForkBrief,
 } from '@chat-explorer/shared/brief.js';
 import { StoreError } from './errors.js';
+import { withFactoryRun } from './building-status.js';
+import type { FactoryRun } from '@chat-explorer/shared/factory.js';
 import { idAlphabet, idLength, withPrefix } from '@chat-explorer/shared/ids.js';
 import type { EventBus } from './event-bus.js';
 import { newId, newPrefixedId } from './ids.js';
@@ -285,10 +287,14 @@ export class ChatStore {
 
   // Set by the run store, which keeps them: a run the page gets carries its fork's tasks.
   backgroundTasksOf: BackgroundTasksOf = () => [];
-  private readonly forkRunOf = (row: ForkRunRow): ForkRun => ({
-    ...toForkRun(row),
-    backgroundTasks: this.backgroundTasksOf(row),
-  });
+  // Set by the run store, which keeps the factory: a fork's active factory run, which its status
+  // shows.
+  activeFactoryRunOf: (forkId: string) => FactoryRun | null = () => null;
+  private readonly forkRunOf = (row: ForkRunRow): ForkRun =>
+    withFactoryRun(
+      { ...toForkRun(row), backgroundTasks: this.backgroundTasksOf(row) },
+      this.activeFactoryRunOf(row.fork_id),
+    );
 
   constructor(
     private readonly db: Database,

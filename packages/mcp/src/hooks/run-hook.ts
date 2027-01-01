@@ -5,8 +5,8 @@ import { probe } from '@chat-explorer/shared/health.js';
 import type { Exploration } from '@chat-explorer/shared/types.js';
 import { postCompactOutput } from './post-compact.js';
 import {
-  assistantTexts,
   postToolUseOutput,
+  postToolUseTexts,
   postToolUseStep,
   readNewTranscriptLines,
 } from './post-tool-use.js';
@@ -87,7 +87,8 @@ async function postToolUse(request: DaemonRequest, input: HookInput, config: Con
     forkBriefRules?: { forkId: string; text: string }[];
   }>(`/api/internal/sessions/${encodeURIComponent(sessionId)}/steps`, {
     json: {
-      texts: assistantTexts(lines),
+      // The lines are read whatever the tool, so the next call reads on after them.
+      texts: postToolUseTexts(input.tool_name ?? '', lines),
       ...postToolUseStep(input.tool_name ?? '', input.tool_input ?? {}, input.tool_response),
     },
   });

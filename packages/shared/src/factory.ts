@@ -172,6 +172,8 @@ interface FactoryPhaseFields {
   afterScan: PhaseScan | null;
   // Its transcript hit the cap, and later entries were dropped.
   transcriptTruncated: boolean;
+  // How many steps its transcript shows, as of this record: every entry but a tool call's result.
+  stepCount: number;
   // Rebuilt from the phase's session file by the factory backfill, for a run from before phases
   // were recorded, rather than reported by the runner as it ran. Such a record has no scans.
   backfilled: boolean;

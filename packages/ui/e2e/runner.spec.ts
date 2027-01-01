@@ -201,6 +201,48 @@ test('opens a step to what its tool call returned, once the result comes', async
   await expect(steps.locator('.result')).toHaveText('Tests 12 passed');
 });
 
+test('opens and closes a step from the keyboard, saying whether it is open', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Run the tests' } })
+  ).json();
+  const runner = fakeRunner(request);
+  const { lease } = await runner.call('claim', {
+    runnerId: 'e2e-runner',
+    explorationId,
+    waitMs: 5_000,
+  });
+  const fork = `forks/${lease.forkId}`;
+  const { messages } = await runner.call(`${fork}/input`, { leaseId: lease.leaseId });
+  await runner.call(`${fork}/turn/start`, { leaseId: lease.leaseId });
+  const step = await runner.call(`${fork}/activity`, {
+    leaseId: lease.leaseId,
+    afterMessageId: messages[0].id,
+    kind: 'tool',
+    text: 'Running pnpm test',
+  });
+  await runner.call(`${fork}/activity/${step.id}/result`, {
+    leaseId: lease.leaseId,
+    text: 'Tests 12 passed',
+  });
+  await page.goto(`/e/${explorationId}`);
+  const toggle = page
+    .locator('.step-transcript')
+    .getByRole('button', { name: 'Running pnpm test' });
+  await expect(toggle).toHaveCSS('cursor', 'pointer');
+
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.step-transcript .result')).toHaveText('Tests 12 passed');
+  await page.keyboard.press('Space');
+
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.step-transcript .result')).toHaveCount(0);
+});
+
 test('offers Retry on a fork whose runner failed too often', async ({ page, request }) => {
   const { explorationId } = await (
     await request.post('/api/explorations', { data: { message: 'Fail please' } })

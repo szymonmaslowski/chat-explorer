@@ -39,6 +39,7 @@ const phase = (id: string, role: FactoryPhase['role'], startedAt: number): Facto
     resumedAfter: null,
     afterScan: null,
     transcriptTruncated: false,
+    stepCount: 0,
     backfilled: false,
     report: null,
   }) as FactoryPhase;
