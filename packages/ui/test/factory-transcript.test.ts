@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TranscriptEntry } from '@shared/factory';
-import FactoryTranscript from '../src/components/FactoryTranscript.vue';
+import type { FactoryPhase, TranscriptEntry } from '@shared/factory';
+import FactoryPhaseDetails from '../src/components/FactoryPhaseDetails.vue';
 import { emitFactoryEvent } from '../src/stores/factory-events';
 
 // The daemon's transcript of the phase, which the view reads a page at a time.
@@ -28,19 +28,40 @@ const step = (id: number, text: string): TranscriptEntry => ({
   createdAt: id,
 });
 
+const running = {
+  id: 'phase_1',
+  runId: 'factory_1',
+  role: 'builder',
+  state: 'building',
+  round: 0,
+  model: 'opus',
+  effort: null,
+  message: '# Task',
+  inputScan: { repos: [], outside: { changes: [], moreChanges: 0 }, takenAt: 0 },
+  startedAt: 0,
+  endedAt: null,
+  outcome: null,
+  failure: null,
+  exit: null,
+  hostSlept: false,
+  resumedAfter: null,
+  afterScan: null,
+  transcriptTruncated: false,
+  backfilled: false,
+  report: null,
+} as FactoryPhase;
+
+// The phase's transcript, with the rest of its details around it.
 const mountTranscript = async () => {
-  const view = mount(FactoryTranscript, {
-    props: {
-      phaseId: 'phase_1',
-      running: true,
-      truncated: false,
-      backfilled: false,
-      connected: true,
-    },
+  const view = mount(FactoryPhaseDetails, {
+    props: { phase: running, resolvedIn: new Map(), connected: true },
   });
   await flushPromises();
   return view;
 };
+
+const stepTexts = (view: Awaited<ReturnType<typeof mountTranscript>>) =>
+  view.findAll('.steps li').map((step) => step.text());
 
 beforeEach(() => {
   daemon.splice(0, daemon.length, step(1, 'Reading toolbar.ts'));
@@ -62,10 +83,10 @@ describe("a running phase's transcript", () => {
     await view.setProps({ connected: true });
     await flushPromises();
 
-    expect(view.findAll('.step-toggle').map((button) => button.text())).toEqual([
-      '· Reading toolbar.ts',
-      '· Running pnpm test',
-      '· Running pnpm build',
+    expect(stepTexts(view)).toEqual([
+      'Reading toolbar.ts',
+      'Running pnpm test',
+      'Running pnpm build',
     ]);
   });
 
@@ -73,10 +94,10 @@ describe("a running phase's transcript", () => {
     const view = await mountTranscript();
     daemon.push(step(2, 'Running pnpm test'));
 
-    await view.setProps({ running: false });
+    await view.setProps({ phase: { ...running, endedAt: 10, outcome: 'answered' } });
     await flushPromises();
 
-    expect(view.get('.summary').text()).toContain('Transcript · 2 steps');
+    expect(view.get('.step-transcript > .summary').text()).toContain('Transcript · 2 steps');
   });
 
   it('shows the line where the phase went on after its container stopped', async () => {

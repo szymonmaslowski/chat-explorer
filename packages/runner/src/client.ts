@@ -127,6 +127,11 @@ export class RunnerClient {
     return this.fork<Activity>(lease, 'activity', activity);
   }
 
+  // What a tool step's call returned.
+  activityResult(lease: Lease, activityId: string, text: string) {
+    return this.fork<Activity>(lease, `activity/${activityId}/result`, { text });
+  }
+
   session(lease: Lease, sessionId: string) {
     return this.fork(lease, 'session', { sessionId });
   }

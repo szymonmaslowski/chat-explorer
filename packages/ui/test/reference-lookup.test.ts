@@ -1,7 +1,7 @@
-import type { Fork } from '@shared/types';
+import type { Fork, Note } from '@shared/types';
 import { describe, expect, it } from 'vitest';
 import { reactive } from 'vue';
-import { forkFacts } from '../src/lib/reference-lookup';
+import { forkFacts, noteTitles } from '../src/lib/reference-lookup';
 
 const fork = (changes: Partial<Fork> = {}) =>
   ({
@@ -30,5 +30,35 @@ describe('the facts a fork chip shows', () => {
     expect(renamed.get('fork_aaaaaaaaaa')?.title).toBe('Plan, revised');
     state.forks.set('fork_aaaaaaaaaa', fork({ summary: 'Plan, revised', archivedAt: 1 }));
     expect(forkFacts(state).value.get('fork_aaaaaaaaaa')?.archived).toBe(true);
+  });
+});
+
+const note = (changes: Partial<Note> = {}) =>
+  ({
+    id: 'note_aaaaaaaaaa',
+    topic: 'Cache rules',
+    description: 'Keep it warm',
+    checked: false,
+    ...changes,
+  }) as Note;
+
+describe('the titles note chips show', () => {
+  it('stays the same map while a note changes in ways a chip does not show', () => {
+    const state = reactive({ notes: new Map([['note_aaaaaaaaaa', note()]]) });
+    const before = noteTitles(state).value;
+
+    state.notes.set('note_aaaaaaaaaa', note({ checked: true }));
+
+    expect(noteTitles(state).value).toBe(before);
+  });
+
+  it('changes with the title', () => {
+    const state = reactive({ notes: new Map([['note_aaaaaaaaaa', note()]]) });
+    const before = noteTitles(state).value;
+
+    state.notes.set('note_aaaaaaaaaa', note({ topic: 'Cache rules, revised' }));
+
+    expect(noteTitles(state).value).not.toBe(before);
+    expect(noteTitles(state).value).toEqual(new Map([['note_aaaaaaaaaa', 'Cache rules, revised']]));
   });
 });

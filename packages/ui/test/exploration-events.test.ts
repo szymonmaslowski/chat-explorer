@@ -114,6 +114,7 @@ it('notes when this device got a step the daemon sent as it happened', () => {
     attempt: 1,
     kind: 'tool',
     text: 'Running gh pr view 110',
+    result: null,
     interrupted: false,
     // The daemon's clock runs 20 s ahead of this device's.
     createdAt: 1_020_000,
@@ -124,4 +125,32 @@ it('notes when this device got a step the daemon sent as it happened', () => {
   applyServerEvent(state, { type: 'activity.added', activity });
   expect(state.stepsArrivedAt.get(activity.id)).toBe(1_000_000);
   vi.useRealTimers();
+});
+
+it("takes a tool call's result for a step the page has, and not for one it hasn't loaded", () => {
+  const step = (id: string): Activity => ({
+    id,
+    explorationId: 'e',
+    forkId: 'f',
+    afterMessageId: 'm',
+    attempt: 1,
+    kind: 'tool',
+    text: 'Running pnpm test',
+    result: null,
+    interrupted: false,
+    createdAt: 1_000_000,
+  });
+  const state = emptyState('e');
+  applyServerEvent(state, { type: 'activity.added', activity: step('activity_1') });
+
+  for (const id of ['activity_1', 'activity_2']) {
+    applyServerEvent(state, {
+      type: 'activity.updated',
+      activity: { ...step(id), result: 'Tests 12 passed' },
+    });
+  }
+
+  expect([...state.activities.values()]).toEqual([
+    { ...step('activity_1'), result: 'Tests 12 passed' },
+  ]);
 });

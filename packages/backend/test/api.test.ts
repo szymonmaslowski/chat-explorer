@@ -277,6 +277,89 @@ describe('internal API', () => {
   });
 });
 
+describe("the terminal's messages to a fork", () => {
+  // The terminal holds the main fork, with a question from the reader to answer.
+  async function setup() {
+    const context = createTestApp({ sessionLeases: true });
+    const conversation = seedConversation(context.store);
+    const { explorationId, mainForkId } = conversation;
+    context.store.attach({
+      explorationId,
+      shimId: 'shim-a',
+      sessionId: 'session-a',
+      takeover: false,
+    });
+    context.store.submit(explorationId, mainForkId, 'Start a timer');
+    const feedback = await context.hub.waitForFeedback({
+      explorationId,
+      shimId: 'shim-a',
+      waitMs: 10,
+    });
+    const question = feedback.status === 'feedback' ? feedback.forks[0]!.inReplyTo : '';
+    const write = (json: object) =>
+      context.request(`/api/internal/forks/${mainForkId}/messages`, {
+        method: 'POST',
+        json: { shimId: 'shim-a', ...json },
+      });
+    return { ...context, ...conversation, question, write };
+  }
+
+  it('posts an update without inReplyTo, and the question stays with the terminal to answer', async () => {
+    const { hub, store, write, explorationId, mainForkId, question } = await setup();
+
+    const response = await write({ kind: 'update', content: 'The timer is done.' });
+
+    expect(response.status).toBe(201);
+    const { messageId } = await response.json();
+    expect(store.fork(mainForkId).tipMessageId).toBe(messageId);
+    expect(store.snapshot(explorationId).forkRuns[0]).toMatchObject({ handledUpTo: null });
+    expect(
+      await hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 10 }),
+    ).toMatchObject({ status: 'feedback', forks: [{ inReplyTo: question }], briefAsks: [] });
+  });
+
+  // No push, notification or app badge exists; what tells the reader a fork answered is the run
+  // and session state and the chats list's awaiting mark, and an update changes none of them.
+  it('publishes an update as a message only, changing no run or session state', async () => {
+    const { write, events } = await setup();
+    const before = events.length;
+
+    await write({ kind: 'update', content: 'The timer is done.' });
+
+    expect(events.slice(before).map((event) => event.type)).toEqual(['message.added']);
+  });
+
+  it('leaves the chat awaiting its answer on the chats list, though unread', async () => {
+    const { request, write, explorationId } = await setup();
+
+    await write({ kind: 'update', content: 'The timer is done.' });
+
+    const list = await (await request('/api/explorations')).json();
+    expect(list).toMatchObject([{ id: explorationId, awaitingAnswer: true, hasUnread: true }]);
+  });
+
+  it('refuses a reply without inReplyTo', async () => {
+    const { write } = await setup();
+
+    const response = await write({ content: 'Started it.' });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: 'invalid',
+      message: expect.stringContaining("A reply needs inReplyTo: the fork's last user message."),
+    });
+  });
+
+  it("refuses a reply to a message other than the fork's last user message", async () => {
+    const { write, answer } = await setup();
+
+    const response = await write({ inReplyTo: answer.id, content: 'Started it.' });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: 'stale_tip' });
+  });
+});
+
 describe('a chat setting', () => {
   it('sets the page a chat opens on, which starts as the map', async () => {
     const { request, store } = createTestApp();

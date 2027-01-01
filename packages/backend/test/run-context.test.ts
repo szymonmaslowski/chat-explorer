@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { briefForm } from '@chat-explorer/shared/brief.js';
+import { updateRule } from '@chat-explorer/shared/updates.js';
 import type { ForkNetwork } from '@chat-explorer/shared/network.js';
 import { buildRunContext, factoryPrompt, historyBudget } from '../src/store/run-context.js';
 import { createTestStore } from './helpers.js';
@@ -73,6 +74,23 @@ describe('the context of a new engine session', () => {
       'utf8',
     );
     expect(skill).toContain(`\`<brief>\`, ${briefForm}, then \`</brief>\``);
+  });
+
+  it("tells the terminal's skill where to post an update, and not a runner fork", () => {
+    const { store } = createTestStore();
+    const { mainFork } = store.createExploration({ messages: [{ role: 'user', content: 'Hi' }] });
+    const skill = readFileSync(
+      new URL('../../../plugin/skills/explore-chat/SKILL.md', import.meta.url),
+      'utf8',
+    );
+
+    const { systemPrompt } = buildRunContext(store, mainFork.id, {
+      resume: true,
+      pendingIds: new Set(),
+    });
+
+    expect(skill).toContain(updateRule);
+    expect(systemPrompt).not.toContain('add_message');
   });
 
   it("runs a fork on its own model, or on the chat's when it picks none", () => {

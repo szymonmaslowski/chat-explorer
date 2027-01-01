@@ -236,8 +236,20 @@ const startExplorationBody = shimBody.extend({
   title: z.string().optional(),
 });
 const attachBody = shimBody.extend({ sessionId: z.string(), takeover: z.boolean().default(false) });
-const addMessageBody = shimBody.extend({ inReplyTo: z.string(), content: z.string().min(1) });
+// A reply answers the fork's last user message; an update answers nothing, so it names none.
+const addMessageBody = z.discriminatedUnion('kind', [
+  shimBody.extend({ kind: z.literal('update'), content: z.string().min(1) }),
+  shimBody.extend({
+    kind: z.literal('reply').default('reply'),
+    inReplyTo: z.string({
+      error:
+        "A reply needs inReplyTo: the fork's last user message. A message nobody asked for is kind 'update'.",
+    }),
+    content: z.string().min(1),
+  }),
+]);
 const forkSummaryBody = shimBody.extend({ summary: z.string() });
+const sessionUpdateBody = z.object({ content: z.string().min(1) });
 const requestToolBody = shimBody.extend({
   tool: z.string(),
   args: z.record(z.string(), z.unknown()),
@@ -953,6 +965,11 @@ export function createApp(options: AppOptions) {
   internal.post('/forks/:id/messages', async (context) => {
     const forkId = context.req.param('id');
     const body = addMessageBody.parse(await context.req.json());
+    // An update ends no turn and asks for no Brief, as it answers nothing.
+    if (body.kind === 'update') {
+      const update = store.addTerminalUpdate({ forkId, ...body });
+      return context.json({ messageId: update.id }, 201);
+    }
     const message = store.addTerminalReply({ forkId, ...body });
     // A reply to the Brief ask posts nothing and ends no turn.
     if (!message) return context.json({ messageId: null, brief: store.forkBrief(forkId) });
@@ -1080,6 +1097,44 @@ export function createApp(options: AppOptions) {
       briefRules,
       forkBriefRules,
     });
+  });
+
+  // The attached session whose turn just ended, or null for a session attached to no chat, or no
+  // longer live there.
+  const endedTurnSession = (sessionId: string) => {
+    const exploration = store.explorationForSession(sessionId);
+    const attachment = exploration ? store.attachment(exploration.id) : null;
+    if (!exploration || !attachment?.live || attachment.sessionId !== sessionId) return null;
+    return { explorationId: exploration.id, shimId: attachment.shimId };
+  };
+
+  // At a turn end: whether the session is attached, and whether it has a wait for feedback open.
+  internal.get('/sessions/:sessionId/listening', (context) => {
+    const session = endedTurnSession(context.req.param('sessionId'));
+    return context.json({
+      attached: session !== null,
+      listening: session !== null && hub.hasOpenWait(session.explorationId, session.shimId),
+    });
+  });
+
+  // Work a turn did without posting to the chat, as an update in its main fork.
+  internal.post('/sessions/:sessionId/update', async (context) => {
+    const { content } = sessionUpdateBody.parse(await context.req.json());
+    const session = endedTurnSession(context.req.param('sessionId'));
+    if (!session) return context.json({ messageId: null });
+    const update = store.addTerminalUpdate({
+      shimId: session.shimId,
+      forkId: store.mainFork(session.explorationId).id,
+      content,
+    });
+    return context.json({ messageId: update.id }, 201);
+  });
+
+  // The session ended its turn without waiting for feedback, and stays so: the page shows it paused.
+  internal.post('/sessions/:sessionId/stopped', (context) => {
+    const session = endedTurnSession(context.req.param('sessionId'));
+    if (session) hub.noteStopped(session.explorationId, session.shimId);
+    return context.json({ ok: true });
   });
 
   internal.get('/sessions/:sessionId/exploration', (context) =>

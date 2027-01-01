@@ -71,7 +71,9 @@ export const router = createRouter({
     await whenActiveExplorationLoaded();
     await whenWindowReady();
     if (isStale()) return;
-    const firstUnread = document.querySelector<HTMLElement>('.message[data-unread]');
+    const firstUnread = document.querySelector<HTMLElement>(
+      '.message[data-unread], .update-group[data-unread]',
+    );
     const target = firstUnread ? () => scrollTopAtStartOf(firstUnread) : pageScrollHeight;
     holdScroll(target);
     scrollPageTo({ top: target() });

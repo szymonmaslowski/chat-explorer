@@ -6,9 +6,10 @@ How the plugin in `plugin/` reaches the daemon, and what it relies on in Claude 
 
 - **The skill,** `explore-chat`, started with `/explore-chat [id]`. It passes `${CLAUDE_SESSION_ID}`, which Claude Code replaces in a plugin's skills, to `start_exploration` or `attach_exploration`.
 - **The MCP server,** `plugin/.mcp.json`: `chat-explorer mcp`, from `packages/mcp`. Claude Code starts one for each session and keeps it until the session ends. Before its first tool call it runs the same check as `chat-explorer start`, then turns each tool call into an HTTP request. It sends the daemon a heartbeat every 15 s.
-- **Two hooks,** `plugin/hooks/hooks.json`:
+- **Three hooks,** `plugin/hooks/hooks.json`:
   - `SessionStart` with the matcher `compact` runs `chat-explorer hook post-compact`, which reminds the session which chat it is attached to, since the compaction took its memory of that.
   - `PostToolUse` for every tool runs `chat-explorer hook post-tool-use`, with a 5 s limit. It sends the call, unless it is one of the chat-explorer tools, and the agent's short status lines as steps, and hands the session messages that arrived while it worked. It keeps how far it has read the session's transcript in `~/.chat-explorer/hooks/<session id>.offset`.
+  - `Stop` runs `chat-explorer hook stop` at each turn end, with a 10 s limit, only for a session attached to a chat. When the turn worked with tools but posted nothing to the chat, as after a timer or a background task, its final text and steps go to the chat's main fork as an update. When the session has no `await_feedback` open, the hook sends the turn back with "Call await_feedback now.", at most twice in a row and never after the user stopped the turn by hand; then it lets the session stop and the page shows it `paused`. It keeps how far it has read the transcript, and the blocks in a row, in `~/.chat-explorer/hooks/<session id>.stop`.
 - The hooks never start the daemon, and never fail: a hook that can't reach it prints nothing.
 
 ## Chats and sessions

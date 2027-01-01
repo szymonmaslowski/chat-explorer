@@ -117,6 +117,7 @@ const eventTypes: ExplorationEvent['type'][] = [
   'brief.updated',
   'reply-draft.updated',
   'activity.added',
+  'activity.updated',
   'activities.interrupted',
   'request.created',
   'request.updated',
@@ -244,6 +245,12 @@ export function applyEvent(state: ExplorationState, event: ExplorationEvent) {
         state.stepsArrivedAt.set(event.activity.id, Date.now());
       }
       put(state.activities, event.activity.id, event.activity);
+      break;
+    // Only a step the page has: the others come with the rest of their turn when it opens.
+    case 'activity.updated':
+      if (state.activities.has(event.activity.id)) {
+        put(state.activities, event.activity.id, event.activity);
+      }
       break;
     case 'activities.interrupted':
       for (const activity of state.activities.values()) {

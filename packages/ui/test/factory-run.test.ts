@@ -205,14 +205,10 @@ describe("a phase's transcript steps", () => {
       entry(5, 'tool-result', '3 passed', 'a'),
     ]);
 
-    expect(
-      steps.map((step) =>
-        step.kind === 'step' ? [step.summary, step.result?.text ?? null] : [step.kind, step.text],
-      ),
-    ).toEqual([
-      ['text', 'Looking.'],
-      ['Running pnpm test', '3 passed'],
-      ['Reading a.ts', 'contents of a.ts'],
+    expect(steps.map((step) => [step.kind, step.text, step.result])).toEqual([
+      ['text', 'Looking.', null],
+      ['tool', 'Running pnpm test', '3 passed'],
+      ['tool', 'Reading a.ts', 'contents of a.ts'],
     ]);
   });
 
@@ -223,19 +219,17 @@ describe("a phase's transcript steps", () => {
       entry(3, 'tool', 'Running pnpm build', 'b'),
     ]);
 
-    expect(
-      steps.map((step) => (step.kind === 'step' ? step.summary : [step.kind, step.text])),
-    ).toEqual([
-      'Running pnpm test',
+    expect(steps.map((step) => [step.kind, step.text])).toEqual([
+      ['tool', 'Running pnpm test'],
       ['resumed', 'Resumed after: the computer slept during the phase'],
-      'Running pnpm build',
+      ['tool', 'Running pnpm build'],
     ]);
   });
 
   it('shows a result with no step of its own as a step', () => {
     const steps = transcriptSteps([entry(1, 'tool-result', 'orphan', 'z')]);
 
-    expect(steps).toMatchObject([{ kind: 'step', result: { text: 'orphan' } }]);
+    expect(steps).toMatchObject([{ kind: 'tool', result: 'orphan' }]);
   });
 });
 
