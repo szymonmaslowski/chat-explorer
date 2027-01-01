@@ -318,6 +318,26 @@ describe("the terminal's messages to a fork", () => {
     ).toMatchObject({ status: 'feedback', forks: [{ inReplyTo: question }], briefAsks: [] });
   });
 
+  // No push, notification or app badge exists; what tells the reader a fork answered is the run
+  // and session state and the chats list's awaiting mark, and an update changes none of them.
+  it('publishes an update as a message only, changing no run or session state', async () => {
+    const { write, events } = await setup();
+    const before = events.length;
+
+    await write({ kind: 'update', content: 'The timer is done.' });
+
+    expect(events.slice(before).map((event) => event.type)).toEqual(['message.added']);
+  });
+
+  it('leaves the chat awaiting its answer on the chats list, though unread', async () => {
+    const { request, write, explorationId } = await setup();
+
+    await write({ kind: 'update', content: 'The timer is done.' });
+
+    const list = await (await request('/api/explorations')).json();
+    expect(list).toMatchObject([{ id: explorationId, awaitingAnswer: true, hasUnread: true }]);
+  });
+
   it('refuses a reply without inReplyTo', async () => {
     const { write } = await setup();
 

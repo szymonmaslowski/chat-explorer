@@ -1059,6 +1059,27 @@ export class ChatStore {
       }));
   }
 
+  // The fork's own updates after this rowid, oldest first, each with the message after it on the
+  // fork's path, null for its newest message.
+  forkUpdatesAfter(forkId: string, afterRowid: number) {
+    return this.db
+      .all<MessageRow & { next_message_id: string | null }>(
+        `SELECT messages.*,
+           (SELECT next.id FROM messages AS next
+             WHERE next.parent_id = messages.id AND next.fork_id = messages.fork_id) AS next_message_id
+         FROM messages
+         WHERE fork_id = ? AND kind = 'update' AND rowid > ?
+         ORDER BY rowid`,
+        forkId,
+        afterRowid,
+      )
+      .map((row) => ({
+        id: row.id,
+        text: this.messageText(row),
+        nextMessageId: row.next_message_id,
+      }));
+  }
+
   newestMessageRowid(explorationId: string) {
     return (
       this.db.get<{ rowid: number | null }>(

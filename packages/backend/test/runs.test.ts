@@ -67,6 +67,16 @@ describe('claiming forks', () => {
     expect(runs.claimable()).toEqual([{ forkId: mainForkId, explorationId }]);
   });
 
+  it('offers no fork for an update after its last answer', () => {
+    const { runs, store, explorationId, mainForkId } = setup();
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    store.addTerminalUpdate({ shimId: 'shim-a', forkId: mainForkId, content: 'Timer done.' });
+
+    store.detach('shim-a');
+
+    expect(runs.claimable()).toEqual([]);
+  });
+
   it('answers archived chats, and skips deleted ones', () => {
     const { runs, ask, store, explorationId } = setup();
     store.archiveExploration(explorationId);

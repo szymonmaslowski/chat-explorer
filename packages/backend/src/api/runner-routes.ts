@@ -225,10 +225,11 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     const briefAsk =
       input.messages.length === 0 && !input.stop ? runs.takeBriefAsk(forkId, leaseId) : null;
     // What happened elsewhere, and what the user decided on this fork's requests, go before the
-    // next message.
+    // next message. The missed updates come before `othersUpdate` moves what the engine heard on.
     const news =
       input.messages.length > 0
         ? [
+            runs.missedUpdates(forkId, leaseId),
             runs.othersUpdate(forkId, leaseId),
             options.requests.takeOutcomes(forkId),
             runs.briefRulesUpdate(forkId, leaseId),

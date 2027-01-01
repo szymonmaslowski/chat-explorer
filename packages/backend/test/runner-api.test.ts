@@ -468,3 +468,104 @@ describe('runner API', () => {
     });
   });
 });
+
+describe("a runner fork's missed updates", () => {
+  // A runner fork that answered a first turn, on a session it resumes for the next one.
+  async function answeredTurn() {
+    const context = setup();
+    const { runner, store, explorationId, mainForkId } = context;
+    store.submit(explorationId, mainForkId, 'Watch the build');
+    const { body } = await runner('claim', { runnerId: 'runner-a', waitMs: 5_000 });
+    const { leaseId } = body.lease;
+    await runner(`forks/${mainForkId}/context`, { leaseId, resume: false });
+    const first = await runner(`forks/${mainForkId}/input`, { leaseId });
+    const upToMessageId = first.body.messages[0].id;
+    await runner(`forks/${mainForkId}/answer`, {
+      leaseId,
+      content: 'On it.',
+      seenUpTo: upToMessageId,
+    });
+    await runner(`forks/${mainForkId}/turn/finish`, { leaseId, upToMessageId });
+    // The terminal session posts its updates into the fork, then goes.
+    const postUpdates = (...contents: string[]) => {
+      store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: true });
+      const updates = contents.map((content) =>
+        store.addTerminalUpdate({ shimId: 'shim-a', forkId: mainForkId, content }),
+      );
+      store.detach('shim-a');
+      return updates;
+    };
+    const nextTurn = async (message: string) => {
+      store.submit(explorationId, mainForkId, message);
+      return (await runner(`forks/${mainForkId}/input`, { leaseId })).body;
+    };
+    return { ...context, leaseId, postUpdates, nextTurn };
+  }
+
+  it("come before the next turn's message, oldest first, and only once", async () => {
+    const { postUpdates, nextTurn } = await answeredTurn();
+    postUpdates('The build passed.', 'The deploy is done.');
+
+    const next = await nextTurn('What now?');
+    const after = await nextTurn('And then?');
+
+    expect(next).toMatchObject({ messages: [{ text: 'What now?' }] });
+    expect(next.others).toBe(
+      'Updates posted in this fork since your last turn, by another session:\n\nThe build passed.\n\nThe deploy is done.',
+    );
+    expect(after.others).toBeNull();
+  });
+
+  it('come only once to a fork that hears nothing of the other forks', async () => {
+    const { store, postUpdates, nextTurn, mainForkId } = await answeredTurn();
+    store.setForkAwareness(mainForkId, 'separate');
+    postUpdates('The build passed.');
+    await nextTurn('What now?');
+
+    const after = await nextTurn('And then?');
+
+    expect(after.others).toBeNull();
+  });
+
+  it('cut a long update, with where to read the rest', async () => {
+    const { postUpdates, nextTurn, mainForkId } = await answeredTurn();
+    const [, after] = postUpdates('x'.repeat(2_500), 'Short one.');
+
+    const { others } = await nextTurn('What now?');
+
+    expect(others).toContain(
+      `${'x'.repeat(2_000)}… read the rest with read_fork (forkId ${mainForkId}, before ${after!.id})`,
+    );
+    expect(others).not.toContain('x'.repeat(2_001));
+  });
+
+  it('keep to the newest 10, and say how many earlier ones were left out', async () => {
+    const { postUpdates, nextTurn, mainForkId } = await answeredTurn();
+    const updates = postUpdates(...Array.from({ length: 12 }, (_, index) => `Update ${index + 1}`));
+
+    const { others } = await nextTurn('What now?');
+
+    expect(others.split('\n\n')).toEqual([
+      'Updates posted in this fork since your last turn, by another session:',
+      `2 earlier updates are left out: read them with read_fork (forkId ${mainForkId}, before ${updates[2]!.id}).`,
+      ...Array.from({ length: 10 }, (_, index) => `Update ${index + 3}`),
+    ]);
+  });
+
+  it('are left to the history of a new session', async () => {
+    const { runner, store, leaseId, postUpdates, explorationId, mainForkId } = await answeredTurn();
+    await runner(`forks/${mainForkId}/release`, { leaseId });
+    postUpdates('The build passed.');
+    store.submit(explorationId, mainForkId, 'What now?');
+    const { body } = await runner('claim', { runnerId: 'runner-a', waitMs: 5_000 });
+
+    const context = await runner(`forks/${mainForkId}/context`, {
+      leaseId: body.lease.leaseId,
+      resume: false,
+    });
+    const input = await runner(`forks/${mainForkId}/input`, { leaseId: body.lease.leaseId });
+
+    expect(context.body.history).toContain('The build passed.');
+    expect(input.body).toMatchObject({ messages: [{ text: 'What now?' }], others: null });
+  });
+});
