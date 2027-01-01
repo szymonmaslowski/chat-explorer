@@ -113,6 +113,28 @@ describe('runner API', () => {
     expect(context.history).not.toContain('Child question');
   });
 
+  it("tells a resumed engine the fork's notices once, in front of its next message", async () => {
+    const { runner, store, explorationId, mainForkId } = setup();
+    store.submit(explorationId, mainForkId, 'Second question');
+    store.deliverQueued(explorationId);
+    const moved = store.readFork(mainForkId).messages.at(-1)!;
+    store.addRunnerAnswer(mainForkId, 'Second answer');
+    const { fork } = store.splitFork(moved.id);
+    store.submit(explorationId, mainForkId, 'Back here');
+    const { body } = await runner('claim', { runnerId: 'runner-a', waitMs: 1_000 });
+    const input = async () =>
+      (await runner(`forks/${mainForkId}/input`, { leaseId: body.lease.leaseId, after: 'x' })).body;
+
+    const first = await input();
+    store.submit(explorationId, mainForkId, 'And again');
+    const second = await input();
+
+    expect([first.others?.includes(fork.id), second.others?.includes(fork.id) ?? false]).toEqual([
+      true,
+      false,
+    ]);
+  });
+
   describe('the Brief written for a new session', () => {
     // A child of the first answer, whose parent's Brief covers a later message, so its first
     // context asks for a Brief written as of the first answer.

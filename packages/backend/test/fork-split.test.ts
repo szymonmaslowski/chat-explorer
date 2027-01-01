@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { RunnerCapabilities } from '@chat-explorer/shared/types.js';
+import { FeedbackHub } from '../src/store/feedback-hub.js';
 import { ForkSplits } from '../src/store/fork-split.js';
+import { buildRunContext } from '../src/store/run-context.js';
 import { answerWithRunner, createTestStore, seedConversation, testSessionId } from './helpers.js';
 
 const capabilities = (sessionOperations: boolean): RunnerCapabilities => ({
@@ -41,6 +43,10 @@ const until = async (condition: () => boolean, timeoutMs = 3_000) => {
 };
 
 type Context = ReturnType<typeof setup>;
+
+const noticesOf = ({ database }: Context, forkId: string) =>
+  database.get<{ notices: string | null }>('SELECT notices FROM forks WHERE id = ?', forkId)!
+    .notices;
 
 const runRow = ({ database }: Context, forkId: string) =>
   database.get<{
@@ -360,5 +366,43 @@ describe('the notices of a split', () => {
     const forNewFork = store.takeNotices(fork.id)!;
     expect([forNewFork.includes(fork.id), forNewFork.includes(mainForkId)]).toEqual([true, true]);
     expect(store.takeNotices(mainForkId)).toContain(fork.id);
+  });
+
+  it("go once in front of the new session's conversation", async () => {
+    const context = setup({ sessionOperations: false });
+    const { store, splits, mainForkId } = context;
+    const third = answerWithRunner(context, mainForkId, 'Third');
+    const { fork } = await splits.split(third.questionId);
+    const notices = noticesOf(context, mainForkId)!;
+    const build = () =>
+      buildRunContext(store, mainForkId, { resume: false, pendingIds: new Set() });
+
+    const first = build().history!;
+    const second = build().history!;
+
+    expect([first.includes(notices), second.includes(notices)]).toEqual([true, false]);
+    expect(notices).toContain(fork.id);
+  });
+
+  it('go once to the terminal session that answers the fork', async () => {
+    const context = setup();
+    const { store, splits, bus, clock, explorationId, mainForkId } = context;
+    const third = answerWithRunner(context, mainForkId, 'Third');
+    const { fork } = await splits.split(third.questionId);
+    const notices = noticesOf(context, fork.id);
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    const hub = new FeedbackHub(store, bus, () => clock.now);
+    const feedback = () => hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 10 });
+    const handedNotices = (result: Awaited<ReturnType<typeof feedback>>) =>
+      result.status === 'feedback'
+        ? result.forks.find((pending) => pending.forkId === fork.id)?.notices
+        : undefined;
+
+    store.submit(explorationId, fork.id, 'Go on here');
+    const handed = await feedback();
+    const handedAgain = await feedback();
+
+    expect(notices).toContain(fork.id);
+    expect([handedNotices(handed), handedNotices(handedAgain)]).toEqual([notices, null]);
   });
 });

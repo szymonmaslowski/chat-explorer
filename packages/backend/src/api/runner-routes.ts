@@ -254,6 +254,7 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     const news =
       input.messages.length > 0
         ? [
+            store.takeNotices(forkId),
             runs.othersUpdate(forkId, leaseId),
             options.requests.takeOutcomes(forkId),
             runs.briefRulesUpdate(forkId, leaseId),

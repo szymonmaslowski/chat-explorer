@@ -58,6 +58,7 @@ describe('the post-tool-use hook', () => {
       repliesTo: null,
       briefReminder: null,
       forkBriefRules: null,
+      notices: null,
     };
     const context = postToolUseOutput('abc', [fork])?.hookSpecificOutput.additionalContext;
     expect(context).toContain('exploration abc');

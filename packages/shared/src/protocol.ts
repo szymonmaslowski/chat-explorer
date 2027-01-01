@@ -127,6 +127,8 @@ export interface PendingFork {
   briefReminder: string | null;
   // The user's own rules for this fork's Brief, which win over the chat's; null when it has none.
   forkBriefRules: string | null;
+  // What the app tells the agent about the fork before its messages, once, as after a split.
+  notices: string | null;
 }
 
 export interface ForkMapEntry {

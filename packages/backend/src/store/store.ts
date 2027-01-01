@@ -2547,6 +2547,7 @@ export class ChatStore {
             : null,
           briefReminder: this.briefReminder(fork.id),
           forkBriefRules: forkBriefRules(fork.brief_instructions) || null,
+          notices: fork.notices,
         };
       });
   }
