@@ -20,13 +20,27 @@ describe('the run a fork status shows', () => {
     expect(shownRun(fork(null), messages, run({ heldByTerminal: false }))).toEqual({
       status: 'working',
       awaitingAnswer: true,
+      factoryDetail: null,
     });
   });
+
+  it.each(['building', 'working'] as const)(
+    'shows where the factory run of a fork %s is',
+    (status) => {
+      const shown = run({ status, statusDetail: 'Reviewer, round 2', heldByTerminal: false });
+
+      expect(shownRun(fork('fork_main'), messages, shown)).toMatchObject({
+        status,
+        factoryDetail: 'Reviewer, round 2',
+      });
+    },
+  );
 
   it('shows a fork nobody has run yet as waiting for its unanswered message', () => {
     expect(shownRun(fork('fork_main'), messages, undefined)).toEqual({
       status: 'idle',
       awaitingAnswer: true,
+      factoryDetail: null,
     });
   });
 
@@ -49,6 +63,7 @@ describe('the run a fork status shows', () => {
     expect(shownRun(endsWithUpdate, withUpdate, undefined)).toEqual({
       status: 'idle',
       awaitingAnswer: true,
+      factoryDetail: null,
     });
   });
 });

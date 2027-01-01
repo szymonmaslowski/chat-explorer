@@ -268,8 +268,10 @@ export interface ReplyDraft {
   updatedAt: number;
 }
 
-// The agent loop's state of a fork: what its runner is doing and how full the context is.
-export type RunStatus = 'idle' | 'working' | 'waiting_limit' | 'waiting_memory' | 'failed';
+// The agent loop's state of a fork: what its runner is doing and how full the context is. `building`
+// is never stored: a fork whose agent is idle is building while its factory run is active.
+export type RunStatus =
+  'idle' | 'working' | 'building' | 'waiting_limit' | 'waiting_memory' | 'failed';
 
 // How many coding forks fit in Docker's memory at once, each at its cap, and which forks hold that
 // room now: a coding fork outside them waits while all of it is taken.
@@ -322,7 +324,8 @@ export interface ForkRun {
   forkId: string;
   explorationId: string;
   status: RunStatus;
-  // Why it failed, until when it waits for the usage limit, or why it waits for memory.
+  // Why it failed, until when it waits for the usage limit, or why it waits for memory. While its
+  // factory run is active, building or working, the run's phase and round: "Reviewer, round 2".
   statusDetail: string | null;
   attempt: number;
   // An attached terminal session holds the fork: the page cannot stop it.

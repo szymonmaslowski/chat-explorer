@@ -197,6 +197,23 @@ test('takes new steps and phases of a running run as they come, without a reload
   await expect(stateHeaders(page)).toHaveText(['Building', 'Reviewing round 1']);
 });
 
+test('shows a fork building while its factory runs, in its header and on its card', async ({
+  page,
+  request,
+}) => {
+  const { explorationId, forkId, startRun } = await factoryFork(request);
+  await runningRun(await startRun('Add a reset button'));
+
+  await page.goto(`/e/${explorationId}/f/${forkId}`);
+  await expect(page.locator('.controls .status .label')).toHaveText('building · Builder');
+  await page.goto(`/e/${explorationId}/map`);
+
+  await expect(page.locator('.fork-box .fork-status')).toHaveAttribute(
+    'aria-label',
+    'Status: building · Builder',
+  );
+});
+
 test('goes back from a run to the list of runs', async ({ page, request }) => {
   const { explorationId, forkId, startRun } = await factoryFork(request);
   const driver = await startRun('Add a save button');

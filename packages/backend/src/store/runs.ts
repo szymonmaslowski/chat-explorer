@@ -19,6 +19,7 @@ import {
 } from '@chat-explorer/shared/types.js';
 import { appendsToOpenAnswer, type OpenAnswer } from './answer-parts.js';
 import { StoreError } from './errors.js';
+import { withFactoryRun } from './building-status.js';
 import { FactoryStore } from './factory.js';
 import type { EventBus } from './event-bus.js';
 import { newId } from './ids.js';
@@ -167,6 +168,7 @@ export class RunStore {
     private readonly now: () => number = Date.now,
   ) {
     chats.backgroundTasksOf = (row) => this.backgroundTasksOf(row);
+    chats.activeFactoryRunOf = (forkId) => this.factory.activeRun(forkId);
     this.factory = new FactoryStore(
       db,
       chats,
@@ -185,6 +187,8 @@ export class RunStore {
     // is done with.
     bus.subscribe((_explorationId, event) => {
       if (event.type === 'brief.updated') this.setTooLongBrief(event.brief.forkId, null);
+      // A factory run that starts, moves on or ends changes its fork's status.
+      if (event.type === 'factory-run.updated') this.publishForkRun(event.run.forkId);
     });
   }
 
@@ -1463,7 +1467,16 @@ export class RunStore {
   }
 
   private runOf(row: ForkRunRow): ForkRun {
-    return { ...toForkRun(row), backgroundTasks: this.backgroundTasksOf(row) };
+    return withFactoryRun(
+      { ...toForkRun(row), backgroundTasks: this.backgroundTasksOf(row) },
+      this.factory.activeRun(row.fork_id),
+    );
+  }
+
+  private publishForkRun(forkId: string) {
+    const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
+    if (row)
+      this.bus.publish(row.exploration_id, { type: 'fork-run.updated', run: this.runOf(row) });
   }
 
   private backgroundTasksOf(row: ForkRunRow) {
