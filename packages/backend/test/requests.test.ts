@@ -8,10 +8,12 @@ import { migrations } from '../src/db/schema.js';
 import {
   defaultAutonomousForksPerHour,
   type ActionRequest,
+  type BoardBefore,
   type RequestAction,
   type RequestItem,
 } from '@chat-explorer/shared/requests.js';
-import type { RunnerCapabilities } from '@chat-explorer/shared/types.js';
+import type { ArrangeBoardInput, RunnerCapabilities } from '@chat-explorer/shared/types.js';
+import { actionFromTool } from '../src/api/request-tools.js';
 import { newPrefixedId } from '../src/store/ids.js';
 import { outcomeText, RequestStore, runDeferredOnTurnEnd } from '../src/store/requests.js';
 import { createTestApp, createTestStore, seedConversation } from './helpers.js';
@@ -1557,5 +1559,133 @@ describe('a fork asked for in a first turn that ended unanswered', () => {
     runs.finishTurn(mainFork.id, second.leaseId, question!.id);
     requests.decide(asked.requestId, { decision: 'approve' });
     expect(store.fork(asked.forkId!).baseMessageId).toBe(answer.id);
+  });
+});
+
+describe('where a board request found the board', () => {
+  // Columns System and Later; forks one and two in Later, three in Ungrouped.
+  function board() {
+    const context = setup();
+    const { store, explorationId, answer } = context;
+    store.addBoardColumn(explorationId, 'System');
+    store.addBoardColumn(explorationId, 'Later');
+    const [system, later] = store.snapshot(explorationId).exploration.boardColumns;
+    const [one, two, three] = [1, 2, 3].map(() => store.forkAtAnswer(answer.id));
+    store.moveFork(one!.id, later!.id, null);
+    store.moveFork(two!.id, later!.id, one!.id);
+    return { ...context, system: system!, later: later!, one: one!, two: two!, three: three! };
+  }
+  type Board = ReturnType<typeof board>;
+  const recorded = (context: Board, input: ArrangeBoardInput) => {
+    const { requestId, itemId } = context.requests.request(context.mainForkId, 'fork', {
+      kind: 'board',
+      input,
+    });
+    return context.requests.get(requestId).items.find((item) => item.id === itemId)!.before;
+  };
+
+  it.each<[string, (context: Board) => ArrangeBoardInput, (context: Board) => BoardBefore]>([
+    [
+      'the column and place of a moved fork',
+      ({ two }) => ({ action: 'move_fork', forkId: two.id, column: 'System' }),
+      ({ two, later }) => ({ action: 'move_fork', forkId: two.id, column: later, place: 2 }),
+    ],
+    [
+      'Ungrouped for a fork with no column',
+      ({ three, system }) => ({ action: 'move_fork', forkId: three.id, column: system.id }),
+      ({ three }) => ({ action: 'move_fork', forkId: three.id, column: null, place: 1 }),
+    ],
+    [
+      'the forks a deleted column holds',
+      () => ({ action: 'delete_column', column: 'Later' }),
+      ({ later, one, two }) => ({
+        action: 'delete_column',
+        column: later,
+        forkIds: [one.id, two.id],
+      }),
+    ],
+    [
+      'the old name of a renamed column',
+      ({ later }) => ({ action: 'rename_column', column: later.id, name: 'Postponed' }),
+      ({ later }) => ({ action: 'rename_column', column: later }),
+    ],
+    [
+      'the old place of a moved column',
+      () => ({ action: 'move_column', column: 'Later', afterColumn: null }),
+      ({ later }) => ({ action: 'move_column', column: later, place: 2 }),
+    ],
+  ])('records %s when the agent asks', (_what, input, expected) => {
+    const context = board();
+
+    const before = recorded(context, input(context));
+
+    expect(before).toEqual(expected(context));
+  });
+
+  it("leaves archived forks out of a fork's place, as the board does", () => {
+    const context = board();
+    context.store.archiveFork(context.one.id);
+
+    const before = recorded(context, { action: 'move_fork', forkId: context.two.id, column: null });
+
+    expect(before).toMatchObject({ column: context.later, place: 1 });
+  });
+
+  it('records where the fork was when the Autonomous setting runs the move at once', () => {
+    const context = board();
+    context.store.setForkAutonomous(context.mainForkId, ['board']);
+
+    const before = recorded(context, { action: 'move_fork', forkId: context.two.id, column: null });
+
+    expect(before).toEqual({
+      action: 'move_fork',
+      forkId: context.two.id,
+      column: context.later,
+      place: 2,
+    });
+    expect(context.store.fork(context.two.id).boardColumnId).toBeNull();
+  });
+
+  it('keeps what the daemon recorded, whatever the agent sends or the user edits', async () => {
+    const { store, request: http } = createTestApp();
+    const { mainForkId, explorationId, answer } = seedConversation(store);
+    store.addBoardColumn(explorationId, 'System');
+    const child = store.forkAtAnswer(answer.id);
+    const requests = new RequestStore(store);
+    const forged = { action: 'move_fork', forkId: child.id, column: null, place: 9 };
+    const { requestId } = requests.request(
+      mainForkId,
+      'fork',
+      actionFromTool('arrange_board', {
+        action: 'move_fork',
+        forkId: child.id,
+        column: 'System',
+        before: forged,
+      }),
+    );
+    const [item] = requests.get(requestId).items;
+    const original = item!.original as Extract<RequestAction, { kind: 'board' }>;
+    const edit = {
+      id: item!.id,
+      selected: true,
+      before: forged,
+      action: { ...original, before: forged, input: { ...original.input, before: forged } },
+    };
+    const recordedBefore = { action: 'move_fork', forkId: child.id, column: null, place: 1 };
+
+    const saved = await http(`/api/requests/${requestId}/draft`, {
+      method: 'PUT',
+      json: { items: [edit] },
+    });
+    const decided = await http(`/api/requests/${requestId}/decide`, {
+      method: 'POST',
+      json: { decision: 'approve', items: [edit] },
+    });
+
+    expect(saved.status).toBe(200);
+    expect(item!.before).toEqual(recordedBefore);
+    expect(await decided.json()).toMatchObject({
+      items: [{ outcome: 'done', before: recordedBefore }],
+    });
   });
 });
