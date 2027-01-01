@@ -45,6 +45,7 @@ import {
   mainFork,
 } from '../lib/conversation';
 import { scrollToAndFlash } from '../lib/flash';
+import { splitConfirmLabel } from '../lib/split-confirm';
 import { forkPageView } from '../lib/fork-page-view';
 import { holdScroll } from '../lib/hold-scroll';
 import {
@@ -175,6 +176,9 @@ const ownStart = computed(() =>
 );
 const forkRun = computed(() =>
   fork.value ? (state.value.forkRuns.get(fork.value.id) ?? null) : null,
+);
+const splitConfirm = computed(() =>
+  fork.value ? splitConfirmLabel(fork.value, forkRun.value) : undefined,
 );
 // The terminal session holds the chat but stopped listening, so queued messages wait for the
 // user to wake it there: the app can't.
@@ -758,6 +762,7 @@ watch(
               :answered-part="answeredPart"
               :forkable="!archived && forkableFrom(message.id, state)"
               :splittable="splittable(message, pathIndex.get(message.id)!)"
+              :split-confirm="splitConfirm"
               :answer-index="answerIndexes.get(message.id) ?? null"
               :next-answer-id="nextAnswerIds.get(message.id) ?? null"
               @mark-unread="markUnread(message.id)"

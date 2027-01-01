@@ -403,3 +403,28 @@ describe('archiving a fork with a run', () => {
     expect(store.archiveFork(child!.id).archivedAt).not.toBeNull();
   });
 });
+
+describe('Briefs the writer writes apart from a run', () => {
+  const forksOf = (writes: { forkId: string }[]) => writes.map((write) => write.forkId);
+
+  it('drops a write whose chat was purged, and still hands out the others', () => {
+    const { store, runs, mainForkId, answer } = setup();
+    const purged = seedConversation(store);
+    runs.queueBriefWrite(purged.mainForkId, purged.answer.id, null);
+    runs.queueBriefWrite(mainForkId, answer.id, null);
+    store.purgeExploration(purged.explorationId);
+
+    expect(forksOf(runs.takeBriefWrites())).toEqual([mainForkId]);
+  });
+
+  it('hands a write out again once the runner that took it would have sent it back', () => {
+    const { runs, clock, mainForkId, answer } = setup();
+    runs.queueBriefWrite(mainForkId, answer.id, null);
+    runs.takeBriefWrites();
+    const whileWriting = forksOf(runs.takeBriefWrites());
+
+    clock.now += 120_000;
+
+    expect([whileWriting, forksOf(runs.takeBriefWrites())]).toEqual([[], [mainForkId]]);
+  });
+});

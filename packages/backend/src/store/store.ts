@@ -153,6 +153,41 @@ export interface Attachment {
 
 type PendingEvent = [explorationId: string, event: ExplorationEvent];
 
+// A split's two halves: the fork that keeps the messages up to `lastKeptId`, and the new fork that
+// takes the rest.
+export interface SplitSession {
+  forkId: string;
+  newForkId: string;
+  lastKeptId: string;
+}
+
+// What the new half of a split is told in front of its first message: which fork it is now, so it
+// names itself right, and where it starts.
+function splitNoticeForNewFork(fork: ForkRow, newForkId: string, lastKeptId: string) {
+  return [
+    `This fork was split off from fork ${fork.id}: it is fork ${newForkId} now, a child of fork ${fork.id} that starts after its message ${lastKeptId}. The messages from there on are this fork's. Use ${newForkId} wherever you name this fork, as in links and read_fork.`,
+    'Give this fork a summary with set_fork_summary.',
+  ].join(' ');
+}
+
+// What the new half of a coding fork's split is told of its workspace, which the runner copied
+// from the fork it split from, or failed to.
+export function workspaceCopyNotice(forkId: string, fromForkId: string, error: string | null) {
+  return error === null
+    ? `This fork's workspace is a copy of fork ${fromForkId}'s, with its branch checked out: create a branch of your own, fork/${forkId}/<topic>, before you commit.`
+    : `This fork's workspace wasn't copied from fork ${fromForkId}'s: ${error.slice(0, 500)} Its files are still in fork ${fromForkId}'s workspace.`;
+}
+
+// What the fork a split took messages from is told in front of its next message.
+function splitNoticeForFork(fork: ForkRow, newForkId: string, lastKeptId: string) {
+  return [
+    `The messages after ${lastKeptId} were split off into fork ${newForkId}, which carries on from there: this fork ends at ${lastKeptId} now.`,
+    ...(fork.coding === 1
+      ? ['Its workspace still holds the changes made in the messages that moved.']
+      : []),
+  ].join(' ');
+}
+
 const shortened = (text: string, length: number) => {
   const singleLine = text.replace(/\s+/g, ' ').trim();
   return singleLine.length > length ? `${singleLine.slice(0, length - 1)}…` : singleLine;
@@ -2020,21 +2055,27 @@ export class ChatStore {
     return toFork(fork);
   }
 
-  // The message and every one after it move into a new fork under the old one, which then ends
-  // at the answer before it. What hangs on those messages moves with them.
-  splitFork(messageId: string, options: { forkId?: string } = {}) {
+  // The fork a split at this message takes its messages from, once it may be split there: the
+  // message is the user's and follows one of the agent's answers in the same fork, and the fork
+  // isn't answering. An idle engine may still hold it: the split closes that first.
+  splittableFork(messageId: string) {
+    return this.splitPoint(messageId).fork.id;
+  }
+
+  // The split a retry of the same request made already, or null.
+  existingSplit(messageId: string, forkId: string) {
     const message = this.requireMessageRow(messageId);
-    const explorationId = message.exploration_id;
-    const existing = options.forkId
-      ? this.db.get<ForkRow>('SELECT * FROM forks WHERE id = ?', options.forkId)
-      : undefined;
-    if (existing) {
-      if (existing.exploration_id !== explorationId) {
-        throw new StoreError('invalid', `Id ${options.forkId} is already taken.`);
-      }
-      return this.forkSplit(existing.id);
+    const existing = this.db.get<ForkRow>('SELECT * FROM forks WHERE id = ?', forkId);
+    if (!existing) return null;
+    if (existing.exploration_id !== message.exploration_id) {
+      throw new StoreError('invalid', `Id ${forkId} is already taken.`);
     }
-    const fork = this.requireWritableFork(message.fork_id, explorationId);
+    return this.forkSplit(existing.id);
+  }
+
+  private splitPoint(messageId: string) {
+    const message = this.requireMessageRow(messageId);
+    const fork = this.requireWritableFork(message.fork_id, message.exploration_id);
     const previous = message.parent_id === null ? null : this.requireMessageRow(message.parent_id);
     if (message.role !== 'user' || previous?.role !== 'assistant' || previous.fork_id !== fork.id) {
       throw new StoreError(
@@ -2042,22 +2083,44 @@ export class ChatStore {
         "Only a message of yours that follows one of Claude's answers in the same fork can move into a new fork.",
       );
     }
-    if (this.isBusy(fork.id)) {
+    if (this.isAnswering(fork.id)) {
       throw new StoreError(
         'invalid',
         'Claude is answering in this fork. Wait for the answer or stop it first.',
       );
     }
+    return { message, fork, previous };
+  }
+
+  // The message and every one after it move into a new fork under the old one, which then ends
+  // at the answer before it. What hangs on those messages moves with them, and the new fork takes
+  // the old one's settings, place on the board, Brief and run, so it carries on where the old one
+  // was. `moveSession` moves the engine session, in the same transaction.
+  splitFork(
+    messageId: string,
+    options: { forkId?: string; moveSession?: (split: SplitSession) => void } = {},
+  ) {
+    const done = options.forkId ? this.existingSplit(messageId, options.forkId) : null;
+    if (done) return done;
+    const { message, fork, previous } = this.splitPoint(messageId);
+    const explorationId = message.exploration_id;
+    if (this.liveLeaseOn(fork.id)) {
+      throw new StoreError(
+        'invalid',
+        'An engine still holds this fork. Try the split again in a moment.',
+      );
+    }
     const path = this.pathTo(fork.tip_message_id);
-    const movedIds = JSON.stringify(
-      path.slice(path.findIndex((row) => row.id === messageId)).map((row) => row.id),
-    );
+    const movedList = path
+      .slice(path.findIndex((row) => row.id === messageId))
+      .map((row) => row.id);
+    const movedIds = JSON.stringify(movedList);
     const moved = `(SELECT value FROM json_each(?))`;
     const firstComment = this.db.get<{ body: string }>(
       'SELECT body FROM comments WHERE reply_message_id = ? ORDER BY created_at, rowid',
       messageId,
     );
-    const split = this.db.transaction(() => {
+    const { split, placed, requests } = this.db.transaction(() => {
       const created = this.insertFork({
         id: options.forkId,
         explorationId,
@@ -2067,11 +2130,25 @@ export class ChatStore {
         summary: summaryFrom(message.content.trim() || (firstComment?.body ?? '')),
       });
       const now = this.now();
+      // Coordination and the autonomous areas grant power of their own, so they are left off.
       this.db.run(
-        'UPDATE forks SET tip_message_id = ?, needs_summary = 1 WHERE id = ?',
+        `UPDATE forks SET tip_message_id = ?, needs_summary = 1, coding = ?, model = ?,
+           allowed_hosts = ?, registries = ?, credentials = ?, awareness = ?, brief_instructions = ?
+         WHERE id = ?`,
         fork.tip_message_id,
+        fork.coding,
+        fork.model,
+        fork.allowed_hosts,
+        fork.registries,
+        fork.credentials,
+        fork.awareness,
+        fork.brief_instructions,
         created.id,
       );
+      const placed =
+        fork.parent_fork_id !== null && fork.board_column_id !== null
+          ? this.placeFork(explorationId, created.id, fork.board_column_id, fork.id)
+          : [];
       this.db.run(
         'UPDATE forks SET tip_message_id = ?, updated_at = ? WHERE id = ?',
         previous.id,
@@ -2111,20 +2188,109 @@ export class ChatStore {
         fork.id,
         movedIds,
       );
-      // The runner must not take the moved messages it already answered for new ones.
+      const requests = this.db
+        .all<{ id: string }>(
+          `UPDATE action_requests SET fork_id = ?
+           WHERE fork_id = ? AND after_message_id IN ${moved} RETURNING id`,
+          created.id,
+          fork.id,
+          movedIds,
+        )
+        .map((row) => row.id);
+      this.splitBrief(fork.id, created.id, previous.id);
+      // The new fork takes the old one's place in what the chat's engines hear of each other, and
+      // the runner must not take the moved messages it already answered for new ones.
       this.db.run(
-        `INSERT INTO fork_runs (fork_id, exploration_id, input_cursor, updated_at)
-         SELECT ?, exploration_id, input_cursor, ? FROM fork_runs
-         WHERE fork_id = ? AND input_cursor IN ${moved}`,
+        `INSERT INTO fork_runs (fork_id, exploration_id, engine, others_seen_rowid, input_cursor,
+           workspace_copy_from, updated_at)
+         SELECT ?, ?, coalesce(runs.engine, 'claude-code'), runs.others_seen_rowid,
+           CASE WHEN runs.input_cursor IN ${moved} THEN runs.input_cursor END, ?, ?
+         FROM (SELECT 1) LEFT JOIN fork_runs AS runs ON runs.fork_id = ?`,
         created.id,
+        explorationId,
+        movedIds,
+        // The runner copies a coding fork's workspace, as the daemon can't reach it.
+        fork.coding === 1 ? fork.id : null,
         now,
         fork.id,
-        movedIds,
       );
-      return this.forkSplit(created.id);
+      options.moveSession?.({ forkId: fork.id, newForkId: created.id, lastKeptId: previous.id });
+      this.addNotice(created.id, splitNoticeForNewFork(fork, created.id, previous.id));
+      this.addNotice(fork.id, splitNoticeForFork(fork, created.id, previous.id));
+      return { split: this.forkSplit(created.id), placed, requests };
     });
-    this.publish([[explorationId, { type: 'fork.split', ...split }]]);
+    this.publish([
+      [explorationId, { type: 'fork.split', ...split }],
+      ...placed
+        .filter((id) => id !== split.fork.id && id !== fork.id)
+        .map((id): PendingEvent => [
+          explorationId,
+          { type: 'fork.updated', fork: toFork(this.requireForkRow(id)) },
+        ]),
+      ...requests.map((id): PendingEvent => [
+        explorationId,
+        {
+          type: 'request.updated',
+          request: toActionRequest(
+            this.db.get<ActionRequestRow>('SELECT * FROM action_requests WHERE id = ?', id)!,
+          ),
+        },
+      ]),
+    ]);
     return split;
+  }
+
+  // The fork's Brief as a split leaves it. A Brief that covers a message still on the fork's path
+  // is still true of both halves, so the new fork gets a copy. One that covers a moved message
+  // describes the new fork alone, so it moves there, and the fork has none until one is written.
+  private splitBrief(forkId: string, newForkId: string, lastKeptId: string) {
+    const brief = this.db.get<ForkBriefRow>('SELECT * FROM fork_briefs WHERE fork_id = ?', forkId);
+    if (!brief) return;
+    const stillTrue =
+      brief.covers_message_id !== null &&
+      this.pathTo(lastKeptId).some((row) => row.id === brief.covers_message_id);
+    if (!stillTrue) this.db.run('DELETE FROM fork_briefs WHERE fork_id = ?', forkId);
+    this.db.run(
+      `INSERT INTO fork_briefs
+         (fork_id, text, updated_at, covers_message_id, written_at, written_message_id)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      newForkId,
+      brief.text,
+      brief.updated_at,
+      brief.covers_message_id,
+      brief.written_at,
+      brief.written_message_id,
+    );
+  }
+
+  private liveLeaseOn(forkId: string) {
+    return (
+      this.db.get<{ found: number }>(
+        `SELECT 1 AS found FROM fork_runs
+         WHERE fork_id = ? AND lease_id IS NOT NULL AND lease_expires_at > ?`,
+        forkId,
+        this.now(),
+      ) !== undefined
+    );
+  }
+
+  // Said once to the fork's agent, in front of its next message, after what waits already.
+  addNotice(forkId: string, notice: string) {
+    this.db.run(
+      `UPDATE forks SET notices = CASE WHEN notices IS NULL THEN ? ELSE notices || char(10, 10) || ? END
+       WHERE id = ?`,
+      notice,
+      notice,
+      forkId,
+    );
+  }
+
+  // What waits to be told to the fork's agent, or null, taken by the caller, who tells it: each
+  // notice is said once.
+  takeNotices(forkId: string) {
+    const { notices } = this.requireForkRow(forkId);
+    if (notices !== null) this.db.run('UPDATE forks SET notices = NULL WHERE id = ?', forkId);
+    return notices;
   }
 
   private forkSplit(forkId: string): ForkSplit {
@@ -2174,10 +2340,20 @@ export class ChatStore {
       forkRuns: this.db
         .all<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId)
         .map(toForkRun),
+      briefs: this.db
+        .all<ForkBriefRow>(
+          `SELECT * FROM fork_briefs
+           WHERE fork_id = ? OR fork_id = (SELECT parent_fork_id FROM forks WHERE id = ?)`,
+          forkId,
+          forkId,
+        )
+        .map(toForkBrief),
     };
   }
 
-  private isBusy(forkId: string) {
+  // The fork waits for an answer or gets one. An idle engine that still holds its lease doesn't
+  // count: a split closes it.
+  private isAnswering(forkId: string) {
     return (
       this.db.get<{ id: string }>(
         `SELECT id FROM forks WHERE id = ? AND (
@@ -2185,7 +2361,10 @@ export class ChatStore {
            OR EXISTS (SELECT 1 FROM submissions WHERE fork_id = forks.id AND status = 'queued')
            OR EXISTS (
              SELECT 1 FROM fork_runs WHERE fork_id = forks.id
-               AND (status = 'working' OR (lease_id IS NOT NULL AND lease_expires_at > ?))
+               AND (status = 'working' OR (
+                 status IN ('waiting_limit', 'waiting_memory')
+                 AND lease_id IS NOT NULL AND lease_expires_at > ?
+               ))
            )
          )`,
         forkId,
@@ -2547,6 +2726,7 @@ export class ChatStore {
             : null,
           briefReminder: this.briefReminder(fork.id),
           forkBriefRules: forkBriefRules(fork.brief_instructions) || null,
+          notices: fork.notices,
         };
       });
   }

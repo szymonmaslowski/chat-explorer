@@ -240,6 +240,11 @@ export function applyEvent(state: ExplorationState, event: ExplorationEvent) {
       for (const activity of event.activities) put(state.activities, activity.id, activity);
       for (const note of event.notes) put(state.notes, note.id, note);
       for (const run of event.forkRuns) put(state.forkRuns, run.forkId, run);
+      for (const forkId of [event.fork.id, event.fork.parentForkId]) {
+        const brief = event.briefs.find((candidate) => candidate.forkId === forkId);
+        if (brief) put(state.briefs, brief.forkId, brief);
+        else if (forkId) state.briefs.delete(forkId);
+      }
       break;
     case 'fork-run.updated':
       put(state.forkRuns, event.run.forkId, event.run);

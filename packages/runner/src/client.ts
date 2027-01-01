@@ -7,6 +7,7 @@ import type {
 import {
   runnerIdHeader,
   runnerReplacedError,
+  type BriefWrite,
   type Lease,
   type RunContext,
   type RunInput,
@@ -71,6 +72,20 @@ export class RunnerClient {
       signal,
     );
     return notes;
+  }
+
+  async briefWrites(waitMs: number, signal?: AbortSignal) {
+    const { writes } = await this.post<{ writes: BriefWrite[] }>(
+      '/api/runner/brief-writes',
+      { waitMs },
+      signal,
+    );
+    return writes;
+  }
+
+  // The writer's reply for a fork's Brief as of `pointId`; null when writing it failed.
+  briefWritten(forkId: string, pointId: string, text: string | null) {
+    return this.post(`/api/runner/brief-writes/${forkId}`, { pointId, text });
   }
 
   setNoteTopic(noteId: string, topic: string) {
@@ -140,6 +155,16 @@ export class RunnerClient {
   // the fork's next run starts a new session.
   sessionUnusable(lease: Lease, reason: string) {
     return this.fork(lease, 'session-unusable', { reason });
+  }
+
+  // The workspace the lease asked to copy is copied, or failed to be with `error`. `pending`: the
+  // fork has something to answer, or the lease goes back.
+  workspaceCopied(lease: Lease, error: string | null) {
+    return this.fork<{ pending: boolean }>(lease, 'workspace-copied', { error });
+  }
+
+  workspaceSize(lease: Lease, bytes: number) {
+    return this.fork(lease, 'workspace-size', { bytes });
   }
 
   usage(lease: Lease, usage: RunUsage) {

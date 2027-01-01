@@ -81,6 +81,7 @@ export interface ForkRow {
   board_column_id: string | null;
   board_position: number;
   brief_instructions: string;
+  notices: string | null;
 }
 
 export interface MessageRow {
@@ -204,6 +205,9 @@ export interface ForkRunRow {
   context_window: number | null;
   too_long_brief: string | null;
   too_long_brief_length: number | null;
+  workspace_copy_from: string | null;
+  workspace_size_bytes: number | null;
+  workspace_measured_at: number | null;
   updated_at: number;
 }
 
@@ -418,6 +422,10 @@ export const toForkRun = (row: ForkRunRow): ForkRun => ({
           text: row.too_long_brief,
           length: row.too_long_brief_length ?? row.too_long_brief.length,
         },
+  workspaceSize:
+    row.workspace_size_bytes === null || row.workspace_measured_at === null
+      ? null
+      : { bytes: row.workspace_size_bytes, measuredAt: row.workspace_measured_at },
   updatedAt: row.updated_at,
 });
 

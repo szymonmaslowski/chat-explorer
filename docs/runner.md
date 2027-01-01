@@ -32,13 +32,15 @@ Every call goes to `/api/runner/*` on the main port, with the machine token (`~/
 |---|---|---|
 | `claim` | in a loop, a long poll of up to 30 s, while the runner has a free slot (`maxParallel`) or an idle fork | Takes one fork that needs an answer, with a lease. A full runner with no idle fork stops claiming until a slot frees or a fork goes idle (see [Slots](#slots)). |
 | `note-topics` | in a loop, a long poll of up to 30 s | Notes saved without a topic, for the runner to name. |
+| `brief-writes`, `brief-writes/:forkId` | in a loop, a long poll of up to 30 s | Briefs the writer writes apart from a fork's run, as for the fork a split took messages from ([forks.md](forks.md#after-the-transaction)), and the replies. |
 | `forks/:id/heartbeat` | every 20 s per fork it holds | Extends the fork's lease by 60 s. The answer says whether you pressed Stop. |
 | `forks/:id/input` | in a loop per fork, a long poll of up to 30 s | New messages, a stop, a restart, and changed fork settings. |
 | `forks/:id/context`, `turn/start`, `turn/finish`, `answer`, `activity`, `activity/:activityId/result`, `session`, `usage`, `waiting`, `waiting-memory` | as the engine works | The fork's history, and what the engine does: a tool call's step, then what the call returned. `turn/finish` carries where the session stood ([engines.md](engines.md)). |
+| `forks/:id/workspace-copied`, `workspace-size` | after copying a workspace the lease asked for; after each turn of a coding fork | That the workspace is copied from another fork, or why it failed ([forks.md](forks.md#the-workspace-of-a-coding-fork)); the workspace's size, for the split's confirmation. |
 | `forks/:id/session-unusable` | a session copy or cut the lease asked for can't be made | Gives the lease back and drops the fork's session, so its next run starts a new one ([engines.md](engines.md#when-an-operation-fails)). |
 | `forks/:id/release`, `stopped`, `fail` | when a fork's container goes, or a claimed fork can't start | Gives the lease back: idle or not started, stopped by you, or failed. |
 | `capacity` | every 15 s | Docker memory free for coding forks, for the page. |
-| `capabilities` | every 30 s | What the runner's config allows, for the fork settings. |
+| `capabilities` | every 30 s | What the runner's config allows, for the fork settings, and whether its engine can copy and cut sessions, for splits. |
 | `factory/claim`, `factory/:id/…` | a long poll while a slot is free, then per run | Factory runs: see [Factory runs](#factory-runs). |
 | `gates/claim`, `gates/:id/verdict` | a long poll, with the review App configured | The review gate: see [The review gate](#the-review-gate). |
 

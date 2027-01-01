@@ -21,6 +21,9 @@ export interface Lease {
   // The run resumes `sessionId` cut after this entry, into a new session, as for the half of a split
   // that keeps the fork. Missing or null to resume it whole.
   cutAtEntryId?: string | null;
+  // The fork whose workspace the runner copies into this fork's before anything else, as for the
+  // new half of a coding fork's split. Missing or null when there is nothing to copy.
+  workspaceCopyFrom?: string | null;
 }
 
 // Where a fork's engine session stood when a turn ended: the turn's last entry in it, which a later
@@ -69,6 +72,11 @@ export interface BriefToWrite {
   pointId: string;
   prompt: string;
   model: CompletionModel;
+}
+
+// A Brief the writer writes for a fork of its own, as after a split, apart from any run of it.
+export interface BriefWrite extends BriefToWrite {
+  forkId: string;
 }
 
 // What a running engine gets next: new messages, or a stop the reader asked for.
@@ -122,6 +130,8 @@ export interface PendingFork {
   briefReminder: string | null;
   // The user's own rules for this fork's Brief, which win over the chat's; null when it has none.
   forkBriefRules: string | null;
+  // What the app tells the agent about the fork before its messages, once, as after a split.
+  notices: string | null;
 }
 
 export interface ForkMapEntry {

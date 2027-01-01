@@ -19,6 +19,10 @@ export interface DiskGuard {
   refusal(spec: EngineRunSpec): Promise<string | null>;
   // Measured while a coding run works: a warning to show, or a reason to stop it.
   check(spec: EngineRunSpec): Promise<{ warning?: string; stop?: string }>;
+  // The bytes the fork's workspace takes now.
+  size(spec: EngineRunSpec): Promise<number>;
+  // Why the workspace at `path` must not be copied now, as the copy would leave too little free.
+  copyRefusal(path: string): Promise<string | null>;
 }
 
 const shown = (bytes: number) => `${(bytes / gigabyte).toFixed(1)} GB`;
@@ -55,6 +59,12 @@ export function diskGuard(options: {
       if (free < minFree) return lowOnMac(free);
       const { size, hard } = await overLimit(spec);
       return hard ? tooBig(size) : null;
+    },
+    size: (spec) => workspaceSize(options.workspaceOf(spec)),
+    async copyRefusal(path) {
+      const [free, size] = await Promise.all([hostFreeBytes(), workspaceSize(path)]);
+      if (free - size >= minFree) return null;
+      return `Copying the workspace, ${shown(size)}, would leave your Mac less than the ${options.limits.minFreeGb} GB this runner keeps free.`;
     },
     async check(spec) {
       const free = await hostFreeBytes();

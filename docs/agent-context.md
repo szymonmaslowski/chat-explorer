@@ -29,7 +29,7 @@ Claude Code adds its own base prompt and the definitions of the tools it was giv
 
 **The first message** is the history block put before the user's message, in this order:
 
-1. An intro: the fork and chat ids, and how many earlier messages the Brief sums up or were left out.
+1. An intro: the fork and chat ids, the fork's notices, once, such as what a split changed for it, and how many earlier messages the Brief sums up or were left out.
 2. "This fork is new: give it a summary" when the fork has no answer yet or is marked `needs_summary`.
 3. "This fork has no Brief of its own yet: end your first reply with a `<brief>` block" when the fork has none. A child that has just read its parent's Brief would otherwise answer with the unchanged marker, which does nothing on a fork with no Brief.
 4. "This chat has no title yet" when the chat has none.
@@ -83,11 +83,14 @@ The parent's Brief can be used only when its **cover is on the child's path, at 
 
 **The budget.** Whatever the way, the messages shown are at most `historyBudget` characters, newest first. Three are always kept: the last exchange at the branch point or the Brief's cover, the fork's first own message, because it states the fork's task, and the newest message.
 
+A split also decides how both of its forks go on: the new fork resumes a copy of the session, and the fork it took messages from a cut one, or a new session from its own Brief. [forks.md](forks.md#splits) covers it.
+
 ## 3. A new message
 
 When messages are waiting, the runner sends them with `inputLoop`. The user's text goes as it is, with comments in their tag format. Before the *first* message of the batch the runner puts:
 
 - the history block, only if it still holds one: the first message of a session. Then it is cleared;
+- the fork's notices, such as what a split changed for it, once (`takeNotices`). A new session gets them in its history block's intro instead;
 - "Meanwhile in this chat's other forks": the forks with new messages since the engine last heard, one line each with a count, at most 10. Not for a separate fork, and nothing when nothing changed;
 - the outcomes of the fork's own requests that were decided since (`takeOutcomes`).
 
@@ -130,7 +133,7 @@ The same path covers a change of the coding switch or the credentials.
 
 ## 8. When the session is not resumed
 
-A fork whose session id is unknown starts a new session, with a new context. A fork with a Brief starts from its own Brief (section 2a). I found no code that clears the id once recorded. Whether a long session is compacted by Claude Code itself is not handled by the app, and I haven't checked it.
+A fork whose session id is unknown starts a new session, with a new context. A fork with a Brief starts from its own Brief (section 2a). The id is cleared when a copied or cut session can't be used (`dropSession`), and when a split can't cut the session of the fork it took messages from ([forks.md](forks.md#splits)), which must not go on remembering them. Whether a long session is compacted by Claude Code itself is not handled by the app, and I haven't checked it.
 
 ## Where each part lives
 
@@ -472,6 +475,6 @@ The number 134,000 stands for the size of the session at that moment, and is not
 
 ### Phase 8: a session that is not resumed
 
-*Input:* a fork whose `fork_runs.session_id` is empty, even though it has run before. I found no code that clears it once it is recorded, so this is a case that shouldn't happen, but the code allows it.
+*Input:* a fork whose `fork_runs.session_id` is empty, even though it has run before, as after a split that couldn't cut its session (section 8).
 
 *Output:* the runner treats it as a new session, as in phase 2. The fork gets a history block, the digest and the notes index again. A fork that has a Brief of its own starts from it, with the messages after it (section 2a).

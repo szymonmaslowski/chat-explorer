@@ -213,3 +213,38 @@ export function draft(
     ...input,
   });
 }
+
+export const testSessionId = '11111111-2222-3333-4444-555555555555';
+
+// A turn the runner answers: the fork is claimed, its engine runs on `testSessionId`, answers with
+// a Brief and ends the turn where the session stood, as `entry-<answer id>`. The engine then lets
+// the fork go, or with `idle`, idles with its lease, as a container does until it closes.
+export function answerWithRunner(
+  { store, runs }: Pick<ReturnType<typeof createTestStore>, 'store' | 'runs'>,
+  forkId: string,
+  question: string,
+  options: { idle?: boolean } = {},
+) {
+  store.submit(store.forkExplorationId(forkId), forkId, question);
+  const lease = runs.claim(forkId, 'runner-test')!;
+  const [pending] = runs.pendingInput(forkId, lease.leaseId);
+  runs.recordSession(forkId, lease.leaseId, testSessionId);
+  runs.startTurn(forkId, lease.leaseId);
+  runs.recordUsage(forkId, lease.leaseId, {
+    model: 'sonnet',
+    contextTokens: 1_000,
+    contextWindow: null,
+    cacheLifetimeMs: null,
+  });
+  const answer = runs.finalAnswer(
+    forkId,
+    lease.leaseId,
+    `${question} answered\n\n<brief>\nAfter ${question}.\n</brief>`,
+    pending!.id,
+  )!;
+  runs.finishTurn(forkId, lease.leaseId, pending!.id, {
+    sessionEntry: { sessionId: testSessionId, entryId: `entry-${answer.id}` },
+  });
+  if (!options.idle) runs.release(forkId, lease.leaseId);
+  return { leaseId: lease.leaseId, questionId: pending!.id, answerId: answer.id };
+}

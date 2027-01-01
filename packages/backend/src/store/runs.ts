@@ -19,8 +19,11 @@ import { StoreError } from './errors.js';
 import { FactoryStore } from './factory.js';
 import type { EventBus } from './event-bus.js';
 import { newId } from './ids.js';
-import type { ChatStore } from './store.js';
+import { workspaceCopyNotice, type ChatStore, type SplitSession } from './store.js';
+import { briefToWrite, writtenBriefText } from './brief-writer.js';
+import { briefWriteWaitMs } from './starting-brief.js';
 import {
+  type BriefWrite,
   type Lease,
   type PendingMessage,
   type RunUsage,
@@ -106,6 +109,12 @@ export class RunStore {
   // By fork: when its engine last made a request, and how long the provider keeps that request's
   // cache. Lost with a daemon restart, after which every session counts as cold.
   private readonly lastRequests = new Map<string, { at: number; cacheLifetimeMs: number | null }>();
+  // By fork: a Brief for the writer to write, and when a runner took it. Lost with a daemon
+  // restart, after which the fork writes its own Brief with its next reply.
+  private readonly briefWrites = new Map<
+    string,
+    { pointId: string; briefSince: number | null; takenAt: number | null }
+  >();
   private readonly runnerReports: {
     [Kind in keyof RunnerReports]?: { value: RunnerReports[Kind]; at: number };
   } = {};
@@ -186,6 +195,8 @@ export class RunStore {
              WHERE source.fork_id = fork_runs.session_copy_from
                AND source.lease_id IS NOT NULL AND source.lease_expires_at > ?
            )
+           -- Nor may a workspace another fork's runner is to copy.
+           AND NOT EXISTS (SELECT 1 FROM fork_runs AS copy WHERE copy.workspace_copy_from = forks.id)
            AND (
              EXISTS (
                SELECT 1 FROM messages
@@ -196,12 +207,15 @@ export class RunStore {
                SELECT 1 FROM submissions WHERE fork_id = forks.id AND status = 'queued'
              )
              OR forks.id IN (SELECT value FROM json_each(?))
+             OR (fork_runs.workspace_copy_from IS NOT NULL AND ?)
            )
          ORDER BY forks.created_at, forks.rowid`,
         this.now(),
         this.now(),
-        // An ask for a fresh Brief is the runner's: the terminal has no way to ask it.
+        // An ask for a fresh Brief is the runner's: the terminal has no way to ask it. So is a
+        // workspace copy.
         JSON.stringify(attachedShimId === undefined ? [...this.briefAsks] : []),
+        attachedShimId === undefined ? 1 : 0,
       )
       .filter((row) => this.answerable(row.fork_id, row.exploration_id, attachedShimId))
       .map((row) => ({ forkId: row.fork_id, explorationId: row.exploration_id }));
@@ -382,6 +396,7 @@ export class RunStore {
         cutOff,
         sessionCopyFrom: row.session_copy_from,
         cutAtEntryId: row.cut_at_entry_id,
+        workspaceCopyFrom: row.workspace_copy_from,
       };
     });
     this.publishRun(forkId);
@@ -472,6 +487,25 @@ export class RunStore {
     const row = this.requireLease(forkId, leaseId);
     if (isShimRunnerId(row.runner_id) || !this.isIdle(forkId)) return false;
     return !this.answerable(forkId, row.exploration_id);
+  }
+
+  // An idle engine another fork waits on to copy its session, as the new half of a split with
+  // something to answer does: it lets its container go, so the copy needn't wait for it to close
+  // on its own.
+  owedToSessionCopy(forkId: string, leaseId: string) {
+    const row = this.requireLease(forkId, leaseId);
+    if (isShimRunnerId(row.runner_id) || !this.isIdle(forkId)) return false;
+    return this.db
+      .all<{ fork_id: string }>('SELECT fork_id FROM fork_runs WHERE session_copy_from = ?', forkId)
+      .some((copy) => this.hasWork(copy.fork_id));
+  }
+
+  private hasWork(forkId: string) {
+    const queued = this.db.get<{ found: number }>(
+      "SELECT 1 AS found FROM submissions WHERE fork_id = ? AND status = 'queued'",
+      forkId,
+    );
+    return queued !== undefined || this.hasUnanswered(forkId) || this.briefAsks.has(forkId);
   }
 
   // The runner stopped the turn: the messages it had count as handled, without an answer, and
@@ -927,6 +961,118 @@ export class RunStore {
       throw new StoreError('invalid', "The fork's engine is running: close it before the cut.");
     }
     this.update(forkId, { cut_at_entry_id: entry.entryId });
+    this.publishRun(forkId);
+  }
+
+  // The fork's next run starts a new session from its context, as the fork that keeps the start of
+  // a split must when its session can't be cut. Its own engine must have gone: it would report the
+  // session back.
+  clearSession(forkId: string) {
+    this.chats.requireWritableFork(forkId);
+    if (this.liveLease(forkId)) {
+      throw new StoreError('invalid', "The fork's engine is running: close it first.");
+    }
+    this.update(forkId, { session_id: null, session_copy_from: null, cut_at_entry_id: null });
+    this.publishRun(forkId);
+  }
+
+  // A split's sessions, in its transaction. The new fork resumes a copy of the session, which
+  // remembers its messages; the fork that keeps the start is cut where it ends now, and starts a
+  // new session from its context when it can't be, so it never remembers the moved messages. True
+  // when the cut is set.
+  splitSession({ forkId, newForkId, lastKeptId }: SplitSession) {
+    const sessionId = this.db.get<{ session_id: string | null }>(
+      'SELECT session_id FROM fork_runs WHERE fork_id = ?',
+      forkId,
+    )?.session_id;
+    if (!sessionId) return false;
+    if (this.lastCapabilities()?.capabilities.sessionOperations?.available) {
+      this.copySessionFrom(newForkId, forkId, sessionId);
+      try {
+        this.cutSessionAt(forkId, lastKeptId);
+        return true;
+      } catch (error) {
+        if (!(error instanceof StoreError)) throw error;
+        console.info(`Fork ${forkId} starts a new session after its split: ${error.message}`);
+      }
+    }
+    this.clearSession(forkId);
+    return false;
+  }
+
+  // Whether an engine holds the fork now, a runner's or a terminal session's.
+  holdsLease(forkId: string) {
+    return this.liveLease(forkId) !== null;
+  }
+
+  // The writer writes the fork's Brief as of `pointId`, in a runner's short completion. It is kept
+  // only while the fork's Brief is as it was: `briefSince`, its `updatedAt`, or null for none. A
+  // later call for the fork replaces an earlier one.
+  queueBriefWrite(forkId: string, pointId: string, briefSince: number | null) {
+    this.briefWrites.set(forkId, { pointId, briefSince, takenAt: null });
+    this.publishRun(forkId);
+  }
+
+  // The Briefs to write that no runner took yet, taken by the caller. One a runner took and never
+  // sent back, as when it died, is handed out again once a write would have ended. One whose fork
+  // is gone, or whose point left the fork's path since, is dropped.
+  takeBriefWrites(): BriefWrite[] {
+    return [...this.briefWrites].flatMap(([forkId, write]) => {
+      if (write.takenAt !== null && this.now() - write.takenAt < briefWriteWaitMs) return [];
+      if (!this.onPath(forkId, write.pointId)) {
+        this.briefWrites.delete(forkId);
+        return [];
+      }
+      write.takenAt = this.now();
+      return [{ forkId, ...briefToWrite(this.chats, forkId, write.pointId) }];
+    });
+  }
+
+  // False too for a fork that is gone, as with its chat purged.
+  private onPath(forkId: string, messageId: string) {
+    try {
+      return this.chats.readFork(forkId).messages.some((message) => message.id === messageId);
+    } catch (error) {
+      if (error instanceof StoreError) return false;
+      throw error;
+    }
+  }
+
+  // The writer's reply for the fork, or null when it failed.
+  briefWritten(forkId: string, pointId: string, reply: string | null) {
+    const write = this.briefWrites.get(forkId);
+    if (write?.pointId !== pointId) return;
+    this.briefWrites.delete(forkId);
+    const text = reply === null ? null : writtenBriefText(reply);
+    if (text === null) {
+      console.warn(`No Brief was written for fork ${forkId} as of ${pointId}.`);
+      return;
+    }
+    this.chats.keepWrittenBrief(forkId, pointId, text, write.briefSince);
+  }
+
+  // The runner copied the workspace the lease asked for, or failed to with `error`, in which case
+  // the fork starts with an empty one. Either way its notices say so, and the fork it was copied
+  // from may take turns again. `pending`: whether the fork has anything to answer, or the runner
+  // lets it go.
+  workspaceCopied(forkId: string, leaseId: string, error: string | null) {
+    const row = this.requireLease(forkId, leaseId);
+    const from = row.workspace_copy_from;
+    if (from === null) return { pending: this.hasWork(forkId) };
+    this.update(forkId, { workspace_copy_from: null });
+    this.chats.addNotice(forkId, workspaceCopyNotice(forkId, from, error));
+    if (error !== null) {
+      console.warn(`The workspace of fork ${from} wasn't copied to fork ${forkId}: ${error}`);
+    }
+    this.publishRun(forkId);
+    this.publishRun(from);
+    return { pending: this.hasWork(forkId) };
+  }
+
+  // Measured by the runner after a turn of a coding fork, for the split's confirmation.
+  recordWorkspaceSize(forkId: string, leaseId: string, bytes: number) {
+    this.requireLease(forkId, leaseId);
+    this.update(forkId, { workspace_size_bytes: bytes, workspace_measured_at: this.now() });
     this.publishRun(forkId);
   }
 

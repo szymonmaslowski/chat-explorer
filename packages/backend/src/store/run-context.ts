@@ -232,8 +232,10 @@ export function buildRunContext(
   const isNewFork =
     store.fork(forkId).needsSummary ||
     !fork.messages.some((message) => message.forkId === forkId && message.role === 'assistant');
+  const notices = store.takeNotices(forkId);
   const intro = [
     `This is fork ${forkId} of chat ${explorationId}. Its conversation so far follows; the messages after it are new.`,
+    ...(notices ? [notices] : []),
     ...(omitted > 0 && shown[0]
       ? [
           `${omitted} earlier messages are ${brief ? 'summed up by the Brief or ' : ''}left out; read them with read_fork (forkId ${forkId}, before ${shown[0].id}).`,

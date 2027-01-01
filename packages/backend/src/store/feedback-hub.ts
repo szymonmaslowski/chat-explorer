@@ -7,7 +7,7 @@ import type { SessionStatus } from '@chat-explorer/shared/types.js';
 import { StoreError } from './errors.js';
 import type { EventBus } from './event-bus.js';
 import { attachmentLivenessMs, type ChatStore } from './store.js';
-import { type FeedbackResult } from '@chat-explorer/shared/protocol.js';
+import { type FeedbackResult, type PendingFork } from '@chat-explorer/shared/protocol.js';
 
 interface Waiter {
   explorationId: string;
@@ -241,6 +241,7 @@ export class FeedbackHub {
     this.briefAsksOwed.delete(explorationId);
     for (const note of notesNeedingTopic) handed.noteIds.add(note.noteId);
     for (const fork of forks) this.handedTips.set(fork.forkId, fork.inReplyTo);
+    this.markNoticesHanded(forks);
     this.markForkBriefRulesHanded(explorationId, forks);
     const instructions = this.store.briefInstructions(explorationId);
     this.handedBriefRules.set(explorationId, { shimId, instructions });
@@ -289,6 +290,7 @@ export class FeedbackHub {
     const working = this.heldPendingForks(explorationId, shimId);
     const arrived = working.filter((fork) => this.handedTips.get(fork.forkId) !== fork.inReplyTo);
     for (const fork of arrived) this.handedTips.set(fork.forkId, fork.inReplyTo);
+    this.markNoticesHanded(arrived);
     const forkBriefRules = working
       .filter((fork) => !arrived.includes(fork))
       .flatMap((fork) => {
@@ -304,6 +306,11 @@ export class FeedbackHub {
       briefRules: this.briefRulesUpdate(explorationId, shimId),
       forkBriefRules,
     };
+  }
+
+  // A fork handed again, as to a session that lost track, comes without the notices it had.
+  private markNoticesHanded(forks: PendingFork[]) {
+    for (const fork of forks) if (fork.notices !== null) this.store.takeNotices(fork.forkId);
   }
 
   private forkBriefRulesHanded(explorationId: string) {

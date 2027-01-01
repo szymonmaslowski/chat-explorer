@@ -748,4 +748,17 @@ export const migrations = [
   -- before have none.
   ALTER TABLE activities ADD COLUMN result TEXT;
   `,
+  `
+  -- What the fork's agent is told in front of its next message, such as what a split changed for
+  -- it. Cleared once delivered; null while nothing waits.
+  ALTER TABLE forks ADD COLUMN notices TEXT;
+  `,
+  `
+  -- The fork whose workspace the fork's runner copies before the fork's first turn, as for the new
+  -- half of a coding fork's split; cleared once the copy is done or failed. And the size of the
+  -- fork's workspace as the runner last measured it after a turn, with when.
+  ALTER TABLE fork_runs ADD COLUMN workspace_copy_from TEXT;
+  ALTER TABLE fork_runs ADD COLUMN workspace_size_bytes INTEGER;
+  ALTER TABLE fork_runs ADD COLUMN workspace_measured_at INTEGER;
+  `,
 ];

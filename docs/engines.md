@@ -1,6 +1,6 @@
 # Engines and their sessions
 
-An **engine** is the agent harness that answers a fork: Claude Code today. The runner talks to it only through the engine adapter (`packages/runner/src/engine.ts`), so a second harness is a second adapter, not a redesign. This doc covers what the adapter does with a fork's **saved sessions**, which splits rely on. How the runner claims forks and talks to the daemon is in [runner.md](runner.md).
+An **engine** is the agent harness that answers a fork: Claude Code today. The runner talks to it only through the engine adapter (`packages/runner/src/engine.ts`), so a second harness is a second adapter, not a redesign. This doc covers what the adapter does with a fork's **saved sessions**, which splits rely on: what a split does with them is in [forks.md](forks.md#splits). How the runner claims forks and talks to the daemon is in [runner.md](runner.md).
 
 ## The adapter
 
@@ -87,7 +87,7 @@ The fork then starts a **new session**, built from its Brief and messages by the
 
 It runs:
 
-- **in the runner**, at start and whenever a new image is ready. The result goes to the backend as `sessionOperations` in the runner's capabilities. A split checks it, and falls back to a new session without a cut when it's false. A failure is also logged to `runner.log`: `Sessions can't be copied or cut with <image>: <reason>`;
+- **in the runner**, at start and whenever a new image is ready. The result goes to the backend as `sessionOperations` in the runner's capabilities. A split checks it, and falls back to a new session without a cut when it's false ([forks.md](forks.md#in-the-transaction)). A failure is also logged to `runner.log`: `Sessions can't be copied or cut with <image>: <reason>`;
 - **as a container check**, `packages/runner/test/session-operations.test.ts`, in `pnpm --filter @chat-explorer/runner test:docker`, so a Claude Code version that drops the flag shows before a deploy.
 
 ## Other harnesses

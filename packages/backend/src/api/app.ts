@@ -34,6 +34,7 @@ import { StoreError } from '../store/errors.js';
 import { newId } from '../store/ids.js';
 import type { EventBus } from '../store/event-bus.js';
 import type { FeedbackHub } from '../store/feedback-hub.js';
+import { ForkSplits } from '../store/fork-split.js';
 import type { RunStore } from '../store/runs.js';
 import type { ChatStore } from '../store/store.js';
 import { requestStoreFor } from '../store/requests.js';
@@ -323,6 +324,7 @@ export function createApp(options: AppOptions) {
   });
   const app = new Hono();
   const requests = requestStoreFor(store, options.runs);
+  const splits = new ForkSplits(store, options.runs, bus);
 
   app.use('*', guardLocalRequests(port, options.publicUrl));
   // A long chat's snapshot is megabytes of JSON, loaded again on every reconnect over the
@@ -820,7 +822,7 @@ export function createApp(options: AppOptions) {
 
   app.post('/api/messages/:id/split', async (context) => {
     const { forkId } = answerForkBody.parse(await context.req.json());
-    return context.json(store.splitFork(context.req.param('id'), { forkId }), 201);
+    return context.json(await splits.split(context.req.param('id'), { forkId }), 201);
   });
 
   app.post('/api/notes/:id/fork', async (context) => {

@@ -42,6 +42,27 @@ describe('runner API', () => {
     );
   });
 
+  it("keeps whether the runner's engine can copy and cut sessions, which splits rely on", async () => {
+    const { runner, runs } = setup();
+    const capabilities = {
+      coding: false,
+      codingOff: null,
+      allowedHosts: null,
+      privateHosts: [],
+      credentials: [],
+      limits: { memory: '6656m', cpus: null, processes: 512, workspaceLimitGb: 20 },
+      sessionOperations: { available: true, reason: null },
+      configHash: 'hash',
+    };
+
+    expect((await runner('capabilities', { capabilities })).status).toBe(200);
+
+    expect(runs.lastCapabilities()?.capabilities.sessionOperations).toEqual({
+      available: true,
+      reason: null,
+    });
+  });
+
   it('waits for a submit, claims its fork, delivers the message and stores the answer', async () => {
     const { runner, store, explorationId, mainForkId } = setup();
     const claim = runner('claim', { runnerId: 'runner-a', waitMs: 5_000 });
@@ -90,6 +111,28 @@ describe('runner API', () => {
     expect(context.history).toContain('Second question');
     expect(context.history).not.toContain('Question one');
     expect(context.history).not.toContain('Child question');
+  });
+
+  it("tells a resumed engine the fork's notices once, in front of its next message", async () => {
+    const { runner, store, explorationId, mainForkId } = setup();
+    store.submit(explorationId, mainForkId, 'Second question');
+    store.deliverQueued(explorationId);
+    const moved = store.readFork(mainForkId).messages.at(-1)!;
+    store.addRunnerAnswer(mainForkId, 'Second answer');
+    const { fork } = store.splitFork(moved.id);
+    store.submit(explorationId, mainForkId, 'Back here');
+    const { body } = await runner('claim', { runnerId: 'runner-a', waitMs: 1_000 });
+    const input = async () =>
+      (await runner(`forks/${mainForkId}/input`, { leaseId: body.lease.leaseId, after: 'x' })).body;
+
+    const first = await input();
+    store.submit(explorationId, mainForkId, 'And again');
+    const second = await input();
+
+    expect([first.others?.includes(fork.id), second.others?.includes(fork.id) ?? false]).toEqual([
+      true,
+      false,
+    ]);
   });
 
   describe('the Brief written for a new session', () => {

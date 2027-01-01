@@ -57,10 +57,13 @@ const activityBody = leaseBody.extend({
 const activityResultBody = leaseBody.extend({ text: z.string() });
 const sessionBody = leaseBody.extend({ sessionId: z.string().min(1) });
 const sessionUnusableBody = leaseBody.extend({ reason: z.string() });
-const writtenBriefBody = leaseBody.extend({
+const workspaceCopiedBody = leaseBody.extend({ error: z.string().max(10_000).nullable() });
+const workspaceSizeBody = leaseBody.extend({ bytes: z.number().int().min(0) });
+const briefWrittenBody = z.object({
   pointId: z.string(),
   text: z.string().max(100_000).nullable(),
 });
+const writtenBriefBody = leaseBody.extend(briefWrittenBody.shape);
 const usageBody = leaseBody.extend({
   model: z.string().min(1),
   contextTokens: z.number().int().min(0),
@@ -92,6 +95,9 @@ const capabilitiesBody = z.object({
       workspaceLimitGb: z.number().positive(),
     }),
     autonomousForksPerHour: z.number().int().min(0).optional(),
+    sessionOperations: z
+      .object({ available: z.boolean(), reason: z.string().nullable() })
+      .optional(),
     configHash: z.string(),
   }),
 });
@@ -173,6 +179,27 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     return context.json({ notes: notes ?? [] });
   });
 
+  // Briefs the writer writes apart from any run, as for the fork a split took messages from.
+  app.post('/api/runner/brief-writes', async (context) => {
+    const { waitMs } = waitBody.parse(await context.req.json());
+    const writes = await waitUntil(
+      bus,
+      () => {
+        const taken = runs.takeBriefWrites();
+        return taken.length > 0 ? taken : null;
+      },
+      waitMs,
+      context.req.raw.signal,
+    );
+    return context.json({ writes: writes ?? [] });
+  });
+
+  app.post('/api/runner/brief-writes/:forkId', async (context) => {
+    const { pointId, text } = briefWrittenBody.parse(await context.req.json());
+    runs.briefWritten(context.req.param('forkId'), pointId, text);
+    return context.json({ ok: true });
+  });
+
   app.post('/api/runner/notes/:noteId/topic', async (context) => {
     const { topic } = topicBody.parse(await context.req.json());
     return context.json(runs.setNoteTopic(context.req.param('noteId'), topic));
@@ -191,7 +218,11 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
       bus,
       () => {
         if (runs.stopRequested(forkId, leaseId)) return { messages: [], stop: true };
-        if (runs.restartRequested(leaseId) || runs.owedToTerminal(forkId, leaseId)) {
+        if (
+          runs.restartRequested(leaseId) ||
+          runs.owedToTerminal(forkId, leaseId) ||
+          runs.owedToSessionCopy(forkId, leaseId)
+        ) {
           return { messages: [], stop: false };
         }
         const pending = runs.pendingInput(forkId, leaseId, after);
@@ -207,8 +238,12 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     const factoryRun = runs.factory.activeRun(forkId);
     const workspaceReadOnly = factoryRun !== null;
     // A fork the terminal answers now goes back to it the way a restart lets a container go:
-    // between turns, without the messages that wait.
-    const restart = runs.takeRestart(forkId, leaseId) || runs.owedToTerminal(forkId, leaseId);
+    // between turns, without the messages that wait. So does an idle one whose session another
+    // fork waits to copy.
+    const restart =
+      runs.takeRestart(forkId, leaseId) ||
+      runs.owedToTerminal(forkId, leaseId) ||
+      runs.owedToSessionCopy(forkId, leaseId);
     if (!input) {
       return context.json<RunInput>({
         messages: [],
@@ -230,6 +265,7 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     const news =
       input.messages.length > 0
         ? [
+            store.takeNotices(forkId),
             runs.missedUpdates(forkId, leaseId),
             runs.othersUpdate(forkId, leaseId),
             options.requests.takeOutcomes(forkId),
@@ -356,6 +392,17 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
   app.post('/api/runner/forks/:forkId/session-unusable', async (context) => {
     const { leaseId, reason } = sessionUnusableBody.parse(await context.req.json());
     runs.dropSession(context.req.param('forkId'), leaseId, reason);
+    return context.json({ ok: true });
+  });
+
+  app.post('/api/runner/forks/:forkId/workspace-copied', async (context) => {
+    const { leaseId, error } = workspaceCopiedBody.parse(await context.req.json());
+    return context.json(runs.workspaceCopied(context.req.param('forkId'), leaseId, error));
+  });
+
+  app.post('/api/runner/forks/:forkId/workspace-size', async (context) => {
+    const { leaseId, bytes } = workspaceSizeBody.parse(await context.req.json());
+    runs.recordWorkspaceSize(context.req.param('forkId'), leaseId, bytes);
     return context.json({ ok: true });
   });
 
