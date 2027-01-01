@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { FactoryPhase, Finding } from '@shared/factory';
 import { renderMarkdown } from '@shared/markdown';
-import { computed } from 'vue';
+import { computed, toRef } from 'vue';
+import { useFactoryTranscript } from '../composables/useFactoryTranscript';
 import { formatDateTime } from '../lib/date-time';
-import FactoryTranscript from './FactoryTranscript.vue';
+import StepTranscript from './StepTranscript.vue';
 
 // One phase of a factory run: what it was given, what it answered or why it didn't, and what it
 // did on the way.
@@ -18,6 +19,19 @@ const emit = defineEmits<{ grew: [] }>();
 
 const roleName = computed(() => (props.phase.role === 'builder' ? 'Builder' : 'Reviewer'));
 const running = computed(() => props.phase.endedAt === null);
+
+const transcript = useFactoryTranscript(props.phase.id, {
+  running,
+  connected: toRef(props, 'connected'),
+  onGrew: () => emit('grew'),
+});
+const { steps, loaded, failed } = transcript;
+const transcriptLabel = computed(() => {
+  const what = props.phase.backfilled ? 'Transcript, rebuilt from the session file' : 'Transcript';
+  if (!loaded.value) return running.value ? `${what} · working` : what;
+  const count = steps.value.filter((step) => step.kind === 'tool').length;
+  return `${what} · ${count} step${count === 1 ? '' : 's'}`;
+});
 // The message, as a conversation message shows it: the task, the ranges, the index of changed
 // files, the Builder's report and the open findings are all in it.
 const messageHtml = computed(() => renderMarkdown(props.phase.message));
@@ -121,18 +135,32 @@ const lines = (finding: Finding) =>
       </template>
     </div>
 
-    <FactoryTranscript
-      :phase-id="phase.id"
-      :running="running"
-      :truncated="phase.transcriptTruncated"
-      :backfilled="phase.backfilled"
-      :connected="connected"
-      @grew="emit('grew')"
-    />
+    <StepTranscript
+      :steps="steps"
+      :working="running"
+      :label="transcriptLabel"
+      @load="transcript.readOn()"
+    >
+      <template #status>
+        <p v-if="failed" class="muted transcript-note">Could not load the transcript.</p>
+        <p v-else-if="!loaded && steps.length === 0" class="muted transcript-note">Loading…</p>
+        <p v-else-if="steps.length === 0" class="muted transcript-note">No step yet.</p>
+      </template>
+      <template #after>
+        <p v-if="phase.transcriptTruncated" class="muted transcript-note">
+          The transcript reached its cap; later steps weren't kept.
+        </p>
+      </template>
+    </StepTranscript>
   </article>
 </template>
 
 <style scoped>
+.transcript-note {
+  margin: 0.25rem 0 0 1.6rem;
+  font-size: 0.8rem;
+}
+
 .factory-phase {
   margin: 0.75rem 0 1.25rem;
 }

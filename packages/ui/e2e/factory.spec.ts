@@ -181,7 +181,8 @@ test('takes new steps and phases of a running run as they come, without a reload
   await driver.transcript(build, [
     { kind: 'tool', toolName: 'Bash', stepId: 'r2', text: 'Running pnpm build', truncated: false },
   ]);
-  await expect(page.getByRole('button', { name: 'Running pnpm build' })).toBeVisible();
+  // A step with no result yet has nothing to open: a line, not a button.
+  await expect(page.locator('.steps li', { hasText: 'Running pnpm build' })).toBeVisible();
   await driver.endPhase(build, {
     outcome: 'answered',
     report: { summary: 'Added it', checks: 'ok', answers: [] },

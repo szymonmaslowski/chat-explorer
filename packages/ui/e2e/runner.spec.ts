@@ -66,7 +66,7 @@ test('shows what the runner does in a fork, its usage, and stops it on request',
   const dot = status.locator('.dot');
   await expect(dot).toHaveCSS('background-color', warning);
   await expect(dot).toHaveCSS('animation-name', /pulse/);
-  const activity = page.locator('.activity-group');
+  const activity = page.locator('.step-transcript');
   await expect(activity).toContainText('Working · 2 steps');
   // The newest step also shows how long it has run.
   await expect(activity.locator('li')).toHaveText([
@@ -143,7 +143,7 @@ test('shows the steps after a mid-turn answer, or a fork made at it, in a new se
   await step('Writing the docs');
 
   await page.goto(`/e/${explorationId}`);
-  const groups = page.locator('.activity-group');
+  const groups = page.locator('.step-transcript');
   await expect(groups).toHaveCount(3);
   await expect(groups.nth(0)).toContainText('Worked');
   await expect(groups.nth(0)).toContainText('1 step');
@@ -154,14 +154,49 @@ test('shows the steps after a mid-turn answer, or a fork made at it, in a new se
     'Editing the backend',
     'Running the tests',
   ]);
-  const order = await page.locator('.activity-group, .message, .reply-fork').evaluateAll((nodes) =>
+  const order = await page.locator('.step-transcript, .message, .reply-fork').evaluateAll((nodes) =>
     nodes.map((node) => {
-      if (node.classList.contains('activity-group')) return 'steps';
+      if (node.classList.contains('step-transcript')) return 'steps';
       if (node.classList.contains('reply-fork')) return 'fork';
       return node.textContent?.includes('Started: cloned.') ? 'answer' : 'question';
     }),
   );
   expect(order).toEqual(['question', 'steps', 'answer', 'steps', 'fork', 'steps']);
+});
+
+test('opens a step to what its tool call returned, once the result comes', async ({
+  page,
+  request,
+}) => {
+  const { explorationId } = await (
+    await request.post('/api/explorations', { data: { message: 'Run the tests' } })
+  ).json();
+  const runner = fakeRunner(request);
+  const { lease } = await runner.call('claim', {
+    runnerId: 'e2e-runner',
+    explorationId,
+    waitMs: 5_000,
+  });
+  const fork = `forks/${lease.forkId}`;
+  const { messages } = await runner.call(`${fork}/input`, { leaseId: lease.leaseId });
+  await runner.call(`${fork}/turn/start`, { leaseId: lease.leaseId });
+  const step = await runner.call(`${fork}/activity`, {
+    leaseId: lease.leaseId,
+    afterMessageId: messages[0].id,
+    kind: 'tool',
+    text: 'Running pnpm test',
+  });
+  await page.goto(`/e/${explorationId}`);
+  const steps = page.locator('.step-transcript');
+  await expect(steps.locator('li')).toHaveText([/^Running pnpm test/]);
+
+  await runner.call(`${fork}/activity/${step.id}/result`, {
+    leaseId: lease.leaseId,
+    text: 'Tests 12 passed',
+  });
+  await steps.getByRole('button', { name: 'Running pnpm test' }).click();
+
+  await expect(steps.locator('.result')).toHaveText('Tests 12 passed');
 });
 
 test('offers Retry on a fork whose runner failed too often', async ({ page, request }) => {
@@ -462,7 +497,7 @@ test("shows a runner fork's newest step and how long ago it started, live, until
   });
 
   await page.goto(`/e/${explorationId}`);
-  const current = page.locator('.activity-group .current-step');
+  const current = page.locator('.step-transcript .current-step');
   await expect(current.locator('.current-text')).toHaveText(
     'Running gh pr view 110 --json statusCheckRollup',
   );
@@ -479,7 +514,7 @@ test("shows a runner fork's newest step and how long ago it started, live, until
   // No step runs once the answer is out, though the turn is still open.
   await expect(page.getByText('The checks passed.')).toBeVisible();
   await expect(current).toHaveCount(0);
-  await expect(page.locator('.activity-group')).toContainText('Working · 1 step');
+  await expect(page.locator('.step-transcript')).toContainText('Working · 1 step');
   await runner.call(`${fork}/turn/finish`, {
     leaseId: lease.leaseId,
     upToMessageId: messages[0].id,
@@ -517,7 +552,7 @@ test("times a turn's first step by this device's clock when the clocks differ", 
     text: 'Running gh pr view 110 --json statusCheckRollup',
   });
 
-  const time = page.locator('.activity-group .current-step .current-time');
+  const time = page.locator('.step-transcript .current-step .current-time');
   await expect(time).toHaveText(/^\s*· started [0-5]s ago$/);
   await runner.call(`${fork}/release`, { leaseId: lease.leaseId });
 });
