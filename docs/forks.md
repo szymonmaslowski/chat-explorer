@@ -33,7 +33,9 @@ A fork's engine gets its conversation once per session, in the first message of 
 
 A split is meant to leave B where A was, and A where it was at message 6. So B takes A's session, Brief, settings and run, not just its messages.
 
-The split is `ForkSplits.split` (`packages/backend/src/store/fork-split.ts`), around one transaction, `ChatStore.splitFork`. It refuses a message that doesn't follow one of the agent's answers in the same fork, and a fork that is answering.
+The split is `ForkSplits.split` (`packages/backend/src/store/fork-split.ts`), around one transaction, `ChatStore.splitFork`. It refuses a message that doesn't follow one of the agent's answers in the same fork, and a fork that is answering. It also refuses a coding fork while no runner is online: "Start the runner to split a coding fork: it copies the workspace." *Why:* only the runner reaches the workspaces, and a split whose copy waits for a runner would hold A back until one starts.
+
+The confirmation of "Move from here into a new fork" says, for a coding fork, that its workspace is copied, with its size: "about 1.2 GB, as of <time>", or "size not measured yet". The runner measures a coding fork's workspace after each of its turns (`workspace-size`, with `workspaceSize` in the disk guard) and the daemon keeps it on the fork's run (`fork_runs.workspace_size_bytes` and `workspace_measured_at`). *Why:* a large workspace takes disk space and time to copy, which the user should know before they split.
 
 ### Before the transaction
 
@@ -55,8 +57,20 @@ The split is `ForkSplits.split` (`packages/backend/src/store/fork-split.ts`), ar
 - **B's run.** B gets a run row with A's engine and A's place in what the chat's engines hear of each other (`others_seen_rowid`), so B's first "Meanwhile" update starts where A's would have. When the newest message A's runner handled is among the moved messages, B takes it too, so B's runner doesn't answer them again. A's cursor is left as it is: runs compare cursors by the order messages were written in, so a cursor on a moved message still marks all of A's kept messages as handled, and A's next message as new.
 - **Requests** asked under the moved messages move to B.
 - **Notices.** Each fork gets a notice (`forks.notices`), said once in front of its next message, in the new session's conversation, in front of a resumed engine's next message, or with the fork handed to the terminal:
-  - B hears its new id, to use in links and `read_fork`, that it is A's child after message 6, and to set a summary. A coding B hears that its workspace starts empty.
+  - B hears its new id, to use in links and `read_fork`, that it is A's child after message 6, and to set a summary. A coding B hears about its workspace once it is copied (below).
   - A hears that the messages after message 6 went to B. A coding A hears that its workspace still holds the changes made in them.
+
+- **The workspace,** for a coding fork: B's run gets `workspace_copy_from` = A (below).
+
+### The workspace of a coding fork
+
+The daemon can't reach the runner's folders, so the runner copies A's workspace into B's, as it copies a session.
+
+- **B is claimed for the copy,** even with nothing to answer: its lease carries `workspaceCopyFrom`. The runner copies before anything else, reports it (`workspace-copied`), then goes on to answer B's messages if it has any, or lets B go.
+- **Neither fork takes a turn until the copy is done.** B only copies on that claim, and A isn't claimable while a fork's `workspace_copy_from` names it. *Why:* A's files must not change while they are copied, or B would get a mix of two moments.
+- **The copy** (`packages/runner/src/workspace-copy.ts`) takes both paths from the engine's folders (`forkFolders`), and checks the fork ids first, as they name the folders. It refuses a target that isn't empty, and a copy that would leave less free space than the disk guard keeps (`copyRefusal`). It uses `fs.cp` with `verbatimSymlinks` and without following links, so a link the agent planted in its workspace is copied as the link itself, never what it points at on the host, and clones files where the disk can (`COPYFILE_FICLONE`), so the copy takes little room until one side changes. A workspace A never had copies as an empty one.
+- **B's notice** says its workspace is a copy of A's with A's branch checked out, and that it must create a branch of its own, `fork/<B>/<topic>`, before it commits. *Why:* both forks would otherwise push to the same branch.
+- **If the copy fails,** B starts with an empty workspace, its notice says why, and A is free to take turns again.
 
 ### After the transaction
 
@@ -71,3 +85,4 @@ A's next turn never waits for either.
 
 - Links to moved messages still name A.
 - The writer's queue and the Brief ask are kept in memory: after a daemon restart, A writes its own Brief with its next reply. A write a runner took and never sent back, as when it died, is handed out again after two minutes; one for a fork that is gone is dropped.
+- A coding A takes no turn until the runner has copied its workspace, so if the runner stops right after a split, A waits for it to start again.
