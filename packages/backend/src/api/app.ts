@@ -368,8 +368,8 @@ export function createApp(options: AppOptions) {
     return context.json(requests.saveDraft(context.req.param('id'), draft));
   });
 
-  // The user's decision on a card of requested actions: approve the ticked items, edited, or
-  // reject them all.
+  // The user's decision on some items of a card of requested actions: approve the ticked items,
+  // edited, or reject them. The others keep waiting.
   app.post('/api/requests/:id/decide', async (context) => {
     const decision = requestDecisionSchema.parse(await context.req.json());
     return context.json(requests.decide(context.req.param('id'), decision));
@@ -393,11 +393,12 @@ export function createApp(options: AppOptions) {
     return context.json(store.setForkCoordination(context.req.param('id'), coordination));
   });
 
+  // Turning an area on runs the fork's waiting requests it covers.
   app.patch('/api/forks/:id/autonomous', async (context) => {
     const { areas } = z
       .object({ areas: z.array(z.enum(autonomousAreas)) })
       .parse(await context.req.json());
-    return context.json(store.setForkAutonomous(context.req.param('id'), areas));
+    return context.json(requests.setForkAutonomous(context.req.param('id'), areas));
   });
 
   app.patch('/api/forks/:id/model', async (context) => {

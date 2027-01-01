@@ -163,6 +163,7 @@ describe('MCP shim', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ areas }),
       });
+    // Turning the area on runs the waiting group too.
     await setAutonomous(['notes']);
     const { value: group } = await call('add_note_group', { name: 'Shopping', checklist: true });
     expect(group.status).toBe('done');
@@ -180,12 +181,13 @@ describe('MCP shim', () => {
 
     const { value: notes } = await call('list_notes');
     expect(notes.groups).toMatchObject([
-      { name: 'Group 2', notes: [{ topic: 'Lemon', checked: true, createdBy: 'claude' }] },
+      { name: 'Group 3', notes: [{ topic: 'Lemon', checked: true, createdBy: 'claude' }] },
+      { name: 'Ideas', notes: [] },
       { name: 'Shopping', notes: [{ topic: 'Milk' }] },
     ]);
     await setAutonomous([]);
     const { value: read } = await call('read_notes', { noteIds: [lemon] });
-    expect(read.notes).toMatchObject([{ topic: 'Lemon', groupName: 'Group 2', description: '' }]);
+    expect(read.notes).toMatchObject([{ topic: 'Lemon', groupName: 'Group 3', description: '' }]);
     const { value: found } = await call('search_notes', { query: 'milk' });
     expect(found.notes).toMatchObject([{ id: milk, topic: 'Milk' }]);
 

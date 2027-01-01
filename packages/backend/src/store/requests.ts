@@ -7,10 +7,14 @@ import {
   defaultAutonomousForksPerHour,
   describeAction,
   editedFields,
+  isWaitingItem,
   targetOf,
+  waitingItems,
   type ActionRequest,
+  type AutonomousArea,
   type BoardBefore,
   type RequestAction,
+  type RequestDecider,
   type RequestDecision,
   type RequestDraft,
   type RequestItem,
@@ -330,23 +334,32 @@ export class RequestStore {
     this.chats.forkBase(parent.id, action.baseMessageId ?? null);
   }
 
-  // The waiting request that will create the fork or group an action works on, while it doesn't
-  // exist yet.
+  // The request that will create the fork or group an action works on, while it doesn't exist
+  // yet: its item waits, or was approved and waits for the turn that asked to end.
   private waitingPromiser(
     explorationId: string,
     target: { kind: 'fork' | 'group'; id: string } | null,
   ) {
     if (!target || this.exists(explorationId, target)) return null;
-    return (
-      this.db.get<ActionRequestRow>(
-        `SELECT action_requests.* FROM request_promises
-         JOIN action_requests ON action_requests.id = request_promises.request_id
-         WHERE request_promises.id = ? AND request_promises.exploration_id = ?
-           AND (action_requests.status = 'waiting' OR action_requests.deferred = 1)`,
-        target.id,
-        explorationId,
-      ) ?? null
+    const creator = this.creatorOf(explorationId, target.id);
+    if (!creator || (creator.item && creator.item.outcome !== null)) return null;
+    const { row } = creator;
+    return row.status === 'waiting' || row.deferred === 1 ? row : null;
+  }
+
+  // The card and the item that picked an id for the fork or group they create.
+  private creatorOf(explorationId: string, id: string) {
+    const promise = this.db.get<{ request_id: string; item_id: string }>(
+      'SELECT request_id, item_id FROM request_promises WHERE id = ? AND exploration_id = ?',
+      id,
+      explorationId,
     );
+    if (!promise) return null;
+    const row = this.requireRow(promise.request_id);
+    const item = (JSON.parse(row.items) as RequestItem[]).find(
+      (each) => each.id === promise.item_id,
+    );
+    return { row, item };
   }
 
   // A new fork under the asking fork, at the answer of the turn that asked, when the asking fork
@@ -409,41 +422,41 @@ export class RequestStore {
     );
     for (const row of rows) {
       const items = JSON.parse(row.items) as RequestItem[];
+      // The approved items; the card's waiting ones stay as they are.
+      const held = items.filter((item) => item.outcome === null && !isWaitingItem(row, item));
+      const finish = (decided: RequestItem[]) => {
+        const byId = new Map(decided.map((item) => [item.id, item]));
+        const merged = items.map((item) => byId.get(item.id) ?? item);
+        this.db.run(
+          'UPDATE action_requests SET items = ?, status = ?, deferred = 0, updated_at = ? WHERE id = ?',
+          JSON.stringify(merged),
+          cardStatus(merged),
+          this.now(),
+          row.id,
+        );
+      };
       try {
         if (this.turnRunning(row)) continue;
         // The items, their outcomes and the end of the wait commit together, or not at all.
-        this.db.transaction(() => {
-          const decided = this.run(
-            row,
-            items.map((item) => ({
-              item,
-              final: item.final ?? item.original,
-              selected: item.outcome !== 'unticked',
-            })),
-          );
-          this.db.run(
-            'UPDATE action_requests SET items = ?, deferred = 0, updated_at = ? WHERE id = ?',
-            JSON.stringify(decided),
-            this.now(),
-            row.id,
-          );
-        });
+        this.db.transaction(() =>
+          finish(
+            this.run(
+              row,
+              held.map((item) => ({ item, final: item.final ?? item.original })),
+            ),
+          ),
+        );
       } catch (error) {
         // Nothing of the card ran. It says so rather than waiting for ever, and the other cards and
         // the daemon go on.
         console.error(`Request ${row.id} could not run:`, error);
         const reason = error instanceof Error ? error.message : String(error);
-        this.db.run(
-          'UPDATE action_requests SET items = ?, deferred = 0, updated_at = ? WHERE id = ?',
-          JSON.stringify(
-            items.map((item) =>
-              item.outcome === 'unticked'
-                ? item
-                : { ...item, outcome: 'failed', detail: `The card could not run: ${reason}` },
-            ),
-          ),
-          this.now(),
-          row.id,
+        finish(
+          held.map((item) => ({
+            ...item,
+            outcome: 'failed',
+            detail: `The card could not run: ${reason}`,
+          })),
         );
       }
       this.publishUpdate(row.id);
@@ -466,18 +479,30 @@ export class RequestStore {
     return this.autonomousForksSince(fork.explorationId, this.now() - hourMs) < cap;
   }
 
+  // Items of cards decided whole have no decision of their own: they count with the card's.
   private autonomousForksSince(explorationId: string, since: number) {
     return this.db
       .all<ActionRequestRow>(
-        `SELECT * FROM action_requests
-         WHERE exploration_id = ? AND decided_by = 'autonomous' AND decided_at >= ?`,
+        'SELECT * FROM action_requests WHERE exploration_id = ? AND decided_at >= ?',
         explorationId,
         since,
       )
-      .flatMap((row) => JSON.parse(row.items) as RequestItem[])
+      .flatMap((row) =>
+        (JSON.parse(row.items) as RequestItem[])
+          .filter((item) => !isWaitingItem(row, item))
+          .map((item) => ({
+            item,
+            decidedBy: item.decidedAt == null ? row.decided_by : item.decidedBy,
+            decidedAt: item.decidedAt ?? row.decided_at,
+          })),
+      )
       .filter(
-        (item) =>
-          item.original.kind === 'fork' && (item.outcome === 'done' || item.outcome === null),
+        ({ item, decidedBy, decidedAt }) =>
+          decidedBy === 'autonomous' &&
+          decidedAt !== null &&
+          decidedAt >= since &&
+          item.original.kind === 'fork' &&
+          (item.outcome === 'done' || item.outcome === null),
       ).length;
   }
 
@@ -489,8 +514,8 @@ export class RequestStore {
     const item = this.newItem(fork.explorationId, action);
     this.db.run(
       `INSERT INTO action_requests (id, exploration_id, fork_id, after_message_id, requested_by,
-         items, reported_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         items, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       fork.explorationId,
       fork.id,
@@ -499,20 +524,16 @@ export class RequestStore {
       JSON.stringify([item]),
       now,
       now,
-      now,
     );
     this.promise(fork.explorationId, id, item);
     const row = this.requireRow(id);
+    const decision = { decidedAt: now, decidedBy: 'autonomous' as const, reason: null };
     if (this.waitsForTurn(row, [action])) {
-      const now = this.now();
-      this.db.run(
-        `UPDATE action_requests SET items = ?, status = 'approved', decided_by = 'autonomous',
-           decided_at = ?, deferred = 1, reported_at = NULL, updated_at = ? WHERE id = ?`,
-        JSON.stringify([{ ...item, final: action }]),
-        now,
-        now,
-        id,
-      );
+      this.record(row, [{ ...item, final: action, ...decision }], {
+        at: now,
+        by: 'autonomous',
+        deferred: true,
+      });
       const saved = this.get(id);
       this.chats.eventBus.publish(saved.explorationId, { type: 'request.created', request: saved });
       return {
@@ -523,8 +544,8 @@ export class RequestStore {
       };
     }
     this.lastValue = undefined;
-    const [decided] = this.run(row, [{ item, final: action, selected: true }]);
-    this.save(id, [decided!], { status: 'approved', decidedBy: 'autonomous', reason: null, now });
+    const [decided] = this.run(row, [{ item: { ...item, ...decision }, final: action }]);
+    this.record(row, [decided!], { at: now, by: 'autonomous', reported: true });
     const saved = this.get(id);
     this.chats.eventBus.publish(saved.explorationId, { type: 'request.created', request: saved });
     return {
@@ -539,108 +560,68 @@ export class RequestStore {
   }
 
   // Saves the user's edits on a waiting card, whole; the last save wins. Edits are checked as on
-  // Approve, so a draft never holds what Approve would refuse.
+  // Approve, so a draft never holds what Approve would refuse. Entries of items decided since, as
+  // by another device while this edit waited offline, are left out rather than refused.
   saveDraft(requestId: string, draft: Omit<RequestDraft, 'savedAt'>): ActionRequest {
     const row = this.requireRow(requestId);
     if (row.status !== 'waiting') {
       throw new StoreError('already_decided', `Request ${requestId} was already decided.`);
     }
     const items = JSON.parse(row.items) as RequestItem[];
-    for (const entry of draft.items) {
+    const entries = draft.items.filter((entry) => {
       const item = items.find((each) => each.id === entry.id);
       if (!item) throw new StoreError('invalid', `Request ${requestId} has no item ${entry.id}.`);
+      if (!isWaitingItem(row, item)) return false;
       this.checkEdit(row.exploration_id, item.original, entry.action, entry.selected);
-    }
+      return true;
+    });
     const now = this.now();
     this.db.run(
       'UPDATE action_requests SET draft = ?, updated_at = ? WHERE id = ?',
-      JSON.stringify({ ...draft, savedAt: now }),
+      JSON.stringify({ ...draft, items: entries, savedAt: now }),
       now,
       requestId,
     );
     return this.publishUpdate(requestId);
   }
 
-  // The user's decision. Approving runs the ticked items in order, with the user's edits; an item
-  // aimed at a fork or group another item was to create runs only once that one did.
+  // The user's decision on some items of a card: those the page sends ticked, or else those the
+  // saved draft ticks. Approving runs them in order, with the user's edits; the others keep
+  // waiting for a later decision.
   decide(requestId: string, decision: RequestDecision): ActionRequest {
     const row = this.requireRow(requestId);
     if (row.status !== 'waiting') {
       throw new StoreError('already_decided', `Request ${requestId} was already decided.`);
     }
-    const items = JSON.parse(row.items) as RequestItem[];
-    // What the page sends with Approve, or else the saved draft.
     const draft = row.draft === null ? null : (JSON.parse(row.draft) as RequestDraft);
-    const choices = new Map(
-      (decision.items ?? draft?.items ?? []).map((choice) => [choice.id, choice]),
-    );
-    for (const id of choices.keys()) {
-      if (!items.some((item) => item.id === id)) {
-        throw new StoreError('invalid', `Request ${requestId} has no item ${id}.`);
-      }
-    }
-    // An item can join a waiting card later, when it acts on what the card creates. An approval
-    // sent from a page that hadn't shown it yet must not approve it unseen.
-    if (decision.decision === 'approve' && decision.items) {
-      const missing = items.filter((item) => !choices.has(item.id));
-      if (missing.length > 0) {
-        throw new StoreError('invalid', 'The card changed: look at it again before approving.');
-      }
-    }
-    const now = this.now();
+    const chosen = this.chosenItems(row, decision, draft);
     if (decision.decision === 'reject') {
-      const rejected = items.map((item) => ({ ...item, outcome: 'rejected' as const }));
-      this.save(row.id, rejected, {
-        status: 'rejected',
-        decidedBy: 'user',
-        reason: (decision.reason ?? draft?.reason)?.trim() || null,
-        now,
-      });
-      return this.publishUpdate(row.id);
+      this.reject(
+        row,
+        chosen.map(({ item }) => item),
+        (decision.reason ?? draft?.reason)?.trim() || null,
+      );
+      return this.get(row.id);
     }
     // Edits are checked before anything runs, so a bad edit changes nothing.
-    const planned = items.map((item) => {
-      const choice = choices.get(item.id);
-      const final = choice?.action ?? item.original;
-      const selected = choice?.selected ?? true;
-      this.checkEdit(row.exploration_id, item.original, final, selected);
-      return { item, final, selected };
-    });
-    if (!planned.some((entry) => entry.selected)) {
-      throw new StoreError('invalid', 'Tick at least one item to approve, or reject the request.');
+    for (const { item, final } of chosen) {
+      this.checkEdit(row.exploration_id, item.original, final, true);
     }
-    if (planned.some((entry) => entry.selected && this.noAnswerToStartAfter(row, entry.final))) {
+    if (chosen.some(({ final }) => this.noAnswerToStartAfter(row, final))) {
       throw new StoreError(
         'invalid',
         "Claude hasn't answered in this fork yet, so the new fork has no answer to start after. Approve it once the answer is there, or pick a message to start after.",
       );
     }
-    // An item on a fork or group another waiting card creates has to wait for that card.
-    for (const entry of planned) {
-      if (!entry.selected) continue;
-      const target = targetOf(entry.final);
-      if (!target) continue;
-      const promiser = this.waitingPromiser(row.exploration_id, target);
-      if (promiser && promiser.id !== row.id) {
-        throw new StoreError(
-          'invalid',
-          promiser.deferred === 1
-            ? `${describeTarget(target)} starts when the turn that asked for it ends. Approve this card after that.`
-            : `Decide request ${promiser.id} first: it creates ${target.id}, which this card works on.`,
-        );
-      }
-      if (!promiser && this.neverCreated(row.exploration_id, target)) {
-        throw new StoreError(
-          'invalid',
-          `${describeTarget(target)} was never created: the request for it was rejected or didn't run. Untick the item that works on it.`,
-        );
-      }
+    const chosenIds = new Set(chosen.map(({ item }) => item.id));
+    for (const { final } of chosen) {
+      const refusal = this.dependencyRefusal(row, final, chosenIds);
+      if (refusal) throw new StoreError('invalid', refusal);
     }
     // An area may be allowed only for a ticked item the setting can cover: never for coding,
     // hosts, registries, credentials or a model.
-    const allowable = allowableAreas(
-      planned.filter((entry) => entry.selected).map((entry) => entry.final),
-    );
+    const finals = chosen.map(({ final }) => final);
+    const allowable = allowableAreas(finals);
     const allowed = [
       ...new Set(decision.allowAreas ?? (decision.items ? [] : (draft?.allowAreas ?? []))),
     ];
@@ -652,60 +633,238 @@ export class RequestStore {
         );
       }
     }
-    if (
-      this.waitsForTurn(
+    const at = this.decisionTime(row);
+    const approval = { decidedAt: at, decidedBy: 'user' as const, reason: null };
+    const recorded = { at, by: 'user' as const, allowed };
+    // Items approved earlier on this card wait for the turn that asked to end: these run after
+    // them, in the card's order.
+    if (row.deferred === 1 || this.waitsForTurn(row, finals)) {
+      this.record(
         row,
-        planned.filter((entry) => entry.selected).map((entry) => entry.final),
-      )
-    ) {
-      const approved = planned.map(({ item, final, selected }) => ({
-        ...item,
-        final,
-        ...(!selected && { outcome: 'unticked' as const }),
-      }));
-      this.save(row.id, approved, { status: 'approved', decidedBy: 'user', reason: null, now });
-      this.db.run('UPDATE action_requests SET deferred = 1 WHERE id = ?', row.id);
+        chosen.map(({ item, final }) => ({ ...item, final, ...approval })),
+        { ...recorded, deferred: true },
+      );
     } else {
-      const decided = this.run(row, planned);
-      this.save(row.id, decided, { status: 'approved', decidedBy: 'user', reason: null, now });
+      this.record(
+        row,
+        this.run(
+          row,
+          chosen.map(({ item, final }) => ({ item: { ...item, ...approval }, final })),
+        ),
+        recorded,
+      );
     }
     if (allowed.length > 0) {
       const fork = this.chats.fork(row.fork_id);
-      this.chats.setForkAutonomous(fork.id, [...new Set([...fork.autonomous, ...allowed])]);
-      this.db.run(
-        'UPDATE action_requests SET allowed_areas = ? WHERE id = ?',
-        JSON.stringify(allowed),
-        row.id,
-      );
+      this.setForkAutonomous(fork.id, [...new Set([...fork.autonomous, ...allowed])]);
     }
     return this.publishUpdate(row.id);
   }
 
-  // Requests decided since Claude last heard, as one block to put before its next message; null
-  // when there are none. They count as heard from then on.
+  // The items a decision names, in the card's order, each with its edited action. Each has to be
+  // still waiting, or the decision is refused whole: another device decided it meanwhile.
+  private chosenItems(
+    row: ActionRequestRow,
+    decision: RequestDecision,
+    draft: RequestDraft | null,
+  ) {
+    const items = JSON.parse(row.items) as RequestItem[];
+    const choices = new Map<string, RequestAction | undefined>();
+    if (decision.items) {
+      for (const choice of decision.items) {
+        const item = items.find((each) => each.id === choice.id);
+        if (!item) throw new StoreError('invalid', `Request ${row.id} has no item ${choice.id}.`);
+        if (!isWaitingItem(row, item)) {
+          throw new StoreError(
+            'already_decided',
+            `"${describeAction(item.final ?? item.original)}" was already decided. Look at the card again.`,
+          );
+        }
+        if (choice.selected) choices.set(item.id, choice.action);
+      }
+    } else {
+      for (const item of items.filter((each) => isWaitingItem(row, each))) {
+        const entry = draft?.items.find((each) => each.id === item.id);
+        if (entry?.selected !== false) choices.set(item.id, entry?.action);
+      }
+    }
+    if (choices.size === 0) {
+      throw new StoreError('invalid', 'Tick at least one waiting request to approve or reject.');
+    }
+    return items
+      .filter((item) => choices.has(item.id))
+      .map((item) => ({ item, final: choices.get(item.id) ?? item.original }));
+  }
+
+  // Why an item can't run now, or ever, because of the fork or group it works on: the item that
+  // is to create it waits, or was approved and waits for its turn to end, or it never ran. An item
+  // of the same card decided along with it runs before it, as do approved items of its card.
+  private dependencyRefusal(
+    row: ActionRequestRow,
+    action: RequestAction,
+    decidedWith: Set<string>,
+  ) {
+    const target = targetOf(action);
+    if (!target || this.exists(row.exploration_id, target)) return null;
+    const creator = this.creatorOf(row.exploration_id, target.id);
+    if (!creator) return null;
+    const { row: card, item } = creator;
+    const sameCard = card.id === row.id;
+    if (item && isWaitingItem(card, item)) {
+      if (sameCard && decidedWith.has(item.id)) return null;
+      return `Approve "${describeAction(item.final ?? item.original)}"${sameCard ? '' : ` on request ${card.id}`} first: it creates ${target.id}, which this card works on.`;
+    }
+    if (item?.outcome === null && card.deferred === 1) {
+      if (sameCard) return null;
+      return `${describeTarget(target)} starts when the turn that asked for it ends. Approve this card after that.`;
+    }
+    return `${describeTarget(target)} was never created: the request for it was rejected or didn't run. Untick the item that works on it.`;
+  }
+
+  // Rejects items with the user's reason, and the waiting items of any card that work on a fork or
+  // group one of them was to create, saying so.
+  private reject(row: ActionRequestRow, rejected: RequestItem[], reason: string | null) {
+    const creators = new Map(
+      rejected.flatMap((item) => {
+        const made = createdBy(item.original);
+        return made ? [[made.id, item] as const] : [];
+      }),
+    );
+    const changed = new Set([row.id]);
+    this.db.transaction(() => {
+      const at = this.decisionTime(row);
+      this.record(
+        row,
+        rejected.map((item) => ({
+          ...item,
+          outcome: 'rejected',
+          decidedAt: at,
+          decidedBy: 'user',
+          reason,
+        })),
+        { at, by: 'user', rejected: reason },
+      );
+      if (creators.size === 0) return;
+      const cards = this.db.all<ActionRequestRow>(
+        `SELECT * FROM action_requests WHERE exploration_id = ? AND status = 'waiting'
+         ORDER BY created_at, rowid`,
+        row.exploration_id,
+      );
+      for (const card of cards) {
+        const at = this.decisionTime(card);
+        const dependents = (JSON.parse(card.items) as RequestItem[]).flatMap((item) => {
+          const target = targetOf(item.original);
+          const creator = target && creators.get(target.id);
+          if (!creator || !isWaitingItem(card, item)) return [];
+          return [
+            {
+              ...item,
+              outcome: 'rejected' as const,
+              decidedAt: at,
+              decidedBy: 'user' as const,
+              reason: null,
+              detail: `Rejected along with "${describeAction(creator.original)}", which was to create ${target.id}.`,
+            },
+          ];
+        });
+        if (dependents.length === 0) continue;
+        this.record(card, dependents, { at, by: 'user', rejected: null });
+        changed.add(card.id);
+      }
+    });
+    for (const id of changed) this.publishUpdate(id);
+  }
+
+  // Sets the fork's Autonomous areas, as its settings and a card's Approve do. The waiting items
+  // of the fork's cards that an area turned on now covers run at once, in the cards' order, under
+  // the rules of Approve and the hourly cap on new forks; the others keep waiting.
+  setForkAutonomous(forkId: string, areas: AutonomousArea[]): Fork {
+    const before = this.chats.fork(forkId).autonomous;
+    this.chats.setForkAutonomous(forkId, areas);
+    const added = areas.filter((area) => !before.includes(area));
+    if (added.length > 0) this.runNewlyCovered(forkId, added);
+    return this.chats.fork(forkId);
+  }
+
+  private runNewlyCovered(forkId: string, areas: AutonomousArea[]) {
+    const cards = this.db.all<ActionRequestRow>(
+      `SELECT * FROM action_requests WHERE fork_id = ? AND status = 'waiting'
+       ORDER BY created_at, rowid`,
+      forkId,
+    );
+    for (const card of cards) {
+      let ran = false;
+      for (const { id: itemId } of JSON.parse(card.items) as RequestItem[]) {
+        // Each item runs on the card as the one before left it.
+        const row = this.requireRow(card.id);
+        const item = (JSON.parse(row.items) as RequestItem[]).find((each) => each.id === itemId)!;
+        const action = this.coveredAction(row, item, areas);
+        if (!action) continue;
+        const at = this.decisionTime(row);
+        const decision = { decidedAt: at, decidedBy: 'autonomous' as const, reason: null };
+        this.record(row, this.run(row, [{ item: { ...item, ...decision }, final: action }]), {
+          at,
+          by: 'autonomous',
+        });
+        ran = true;
+      }
+      if (ran) this.publishUpdate(card.id);
+    }
+  }
+
+  // A waiting item as the Autonomous setting would run it, with the user's edits, or null while it
+  // needs the user: no area just turned on covers it, the hourly cap is reached, it waits for its
+  // turn or for another item, or Approve would refuse it.
+  private coveredAction(row: ActionRequestRow, item: RequestItem, areas: AutonomousArea[]) {
+    if (!isWaitingItem(row, item) || row.deferred === 1) return null;
+    const draft = row.draft === null ? null : (JSON.parse(row.draft) as RequestDraft);
+    const action = draft?.items.find((entry) => entry.id === item.id)?.action ?? item.original;
+    const area = autonomousAreaOf(action);
+    if (!area || !areas.includes(area)) return null;
+    if (!this.isAutonomous(this.chats.fork(row.fork_id), action)) return null;
+    if (this.noAnswerToStartAfter(row, action) || this.waitsForTurn(row, [action])) return null;
+    if (this.dependencyRefusal(row, action, new Set())) return null;
+    try {
+      this.checkEdit(row.exploration_id, item.original, action, true);
+    } catch (error) {
+      if (error instanceof StoreError) return null;
+      throw error;
+    }
+    return action;
+  }
+
+  // Cards with decisions since the agent that asked last heard of them, as one block to put before
+  // its next message; null when there are none. Each lists the items decided since, and those
+  // still waiting. They count as heard from then on.
   takeOutcomes(forkId: string): string | null {
     const rows = this.db.all<ActionRequestRow>(
       `SELECT * FROM action_requests
-       WHERE fork_id = ? AND status != 'waiting' AND deferred = 0 AND reported_at IS NULL
+       WHERE fork_id = ? AND deferred = 0 AND decided_at IS NOT NULL
+         AND (reported_at IS NULL OR decided_at > reported_at)
        ORDER BY decided_at, rowid`,
       forkId,
     );
     if (rows.length === 0) return null;
     const now = this.now();
     for (const row of rows) {
-      this.db.run('UPDATE action_requests SET reported_at = ? WHERE id = ?', now, row.id);
+      this.db.run(
+        'UPDATE action_requests SET reported_at = MAX(?, decided_at) WHERE id = ?',
+        now,
+        row.id,
+      );
     }
     return [
       'The user decided on your requests:',
-      ...rows.map((row) => outcomeText(toActionRequest(row))),
+      ...rows.map((row) => outcomeText(toActionRequest(row), { since: row.reported_at })),
     ].join('\n');
   }
 
-  // A new session's history has every decided request, so none is left to report.
+  // A new session's history has every decision, so none is left to report.
   markReported(forkId: string) {
     this.db.run(
-      `UPDATE action_requests SET reported_at = ?
-       WHERE fork_id = ? AND status != 'waiting' AND deferred = 0 AND reported_at IS NULL`,
+      `UPDATE action_requests SET reported_at = MAX(?, decided_at)
+       WHERE fork_id = ? AND deferred = 0 AND decided_at IS NOT NULL
+         AND (reported_at IS NULL OR decided_at > reported_at)`,
       this.now(),
       forkId,
     );
@@ -724,14 +883,12 @@ export class RequestStore {
       }));
   }
 
-  private run(
-    row: ActionRequestRow,
-    planned: { item: RequestItem; final: RequestAction; selected: boolean }[],
-  ) {
+  // Runs items in order, each with its outcome; an item on a fork or group an earlier one created
+  // runs after it.
+  private run(row: ActionRequestRow, planned: { item: RequestItem; final: RequestAction }[]) {
     const done = new Set<string>();
-    return planned.map(({ item, final, selected }): RequestItem => {
+    return planned.map(({ item, final }): RequestItem => {
       const decided = { ...item, final };
-      if (!selected) return { ...decided, outcome: 'unticked' };
       const blocked = this.blockedBy(row, final, done);
       if (blocked) return { ...decided, outcome: 'skipped', detail: blocked };
       try {
@@ -1076,26 +1233,70 @@ export class RequestStore {
     if (!found) throw notFound(`Note ${noteId}`);
   }
 
-  private save(
-    requestId: string,
-    items: RequestItem[],
+  // Now, or just after the agent last heard of the card, so a decision always counts as news.
+  private decisionTime(row: ActionRequestRow) {
+    const now = this.now();
+    return row.reported_at !== null && now <= row.reported_at ? row.reported_at + 1 : now;
+  }
+
+  // Saves decided items on their card, and the card's latest decision. The card's areas add up;
+  // its draft keeps only the edits of items still waiting, without the reason once a Reject used
+  // it, or the areas once an Approve did. rejected is the reason of a Reject.
+  private record(
+    row: ActionRequestRow,
+    decided: RequestItem[],
     decision: {
-      status: 'approved' | 'rejected';
-      decidedBy: 'user' | 'autonomous';
-      reason: string | null;
-      now: number;
+      at: number;
+      by: RequestDecider;
+      rejected?: string | null;
+      allowed?: AutonomousArea[];
+      deferred?: boolean;
+      // The agent heard the outcome in its tool's result.
+      reported?: boolean;
     },
   ) {
+    const byId = new Map(decided.map((item) => [item.id, item]));
+    const items = (JSON.parse(row.items) as RequestItem[]).map((item) => byId.get(item.id) ?? item);
+    const status = cardStatus(items);
+    const waiting = new Set(waitingItems({ status, items }).map((item) => item.id));
+    const draft = row.draft === null ? null : (JSON.parse(row.draft) as RequestDraft);
+    const kept =
+      draft && waiting.size > 0
+        ? {
+            ...draft,
+            // The card ticks every waiting item again after a decision.
+            items: draft.items
+              .filter((entry) => waiting.has(entry.id))
+              .map((entry) => ({ ...entry, selected: true })),
+            ...(decision.rejected !== undefined && { reason: '' }),
+            ...(decision.allowed && { allowAreas: [] }),
+          }
+        : null;
+    const allowed = [
+      ...new Set([
+        ...(JSON.parse(row.allowed_areas) as AutonomousArea[]),
+        ...(decision.allowed ?? []),
+      ]),
+    ];
     this.db.run(
-      `UPDATE action_requests SET items = ?, status = ?, decided_by = ?, decided_at = ?, reason = ?,
-         draft = NULL, updated_at = ? WHERE id = ?`,
+      `UPDATE action_requests SET items = ?, status = ?, decided_by = ?, decided_at = ?,
+         reason = CASE WHEN ? THEN ? ELSE reason END, allowed_areas = ?,
+         deferred = MAX(deferred, ?), draft = ?,
+         reported_at = CASE WHEN ? THEN ? ELSE reported_at END, updated_at = ?
+       WHERE id = ?`,
       JSON.stringify(items),
-      decision.status,
-      decision.decidedBy,
-      decision.now,
-      decision.reason,
-      decision.now,
-      requestId,
+      status,
+      decision.by,
+      decision.at,
+      decision.rejected !== undefined ? 1 : 0,
+      decision.rejected ?? null,
+      JSON.stringify(allowed),
+      decision.deferred ? 1 : 0,
+      kept && JSON.stringify(kept),
+      decision.reported ? 1 : 0,
+      decision.at,
+      this.now(),
+      row.id,
     );
   }
 
@@ -1115,6 +1316,15 @@ export class RequestStore {
   }
 }
 
+// A card waits while any item does; then it is approved when any item ran or is held to run, and
+// rejected when none did.
+function cardStatus(items: RequestItem[]): RequestStatus {
+  if (items.some((item) => item.outcome === null && item.decidedAt == null)) return 'waiting';
+  return items.some((item) => item.outcome !== 'rejected' && item.outcome !== 'unticked')
+    ? 'approved'
+    : 'rejected';
+}
+
 const outcomeLabels = {
   done: 'done',
   failed: 'failed',
@@ -1123,30 +1333,54 @@ const outcomeLabels = {
   rejected: 'rejected',
 } as const;
 
-// A short record of a request and how it was decided, for Claude.
-export function outcomeText(request: ActionRequest): string {
+// A short record of a request and how it was decided, for the agent. As a report, only the items
+// decided after the agent last heard of the card, then a line naming those still waiting.
+export function outcomeText(request: ActionRequest, report?: { since: number | null }): string {
+  // Items of a card decided whole have the card's decision.
+  const wholeCard = request.items.every((item) => item.decidedAt == null);
+  const decidedBy = (item: RequestItem) => (wholeCard ? request.decidedBy : item.decidedBy);
+  const decided = request.items.filter((item) => !isWaitingItem(request, item));
+  const listed = report
+    ? decided.filter(
+        (item) =>
+          report.since === null || (item.decidedAt ?? request.decidedAt ?? 0) > report.since,
+      )
+    : request.items;
+  const heard = listed.filter((item) => !isWaitingItem(request, item));
+  const deciders = new Set(heard.map(decidedBy));
+  const rejected = heard.filter((item) => item.outcome === 'rejected').length;
   // The autonomous setting doesn't approve: it runs the item, which may still fail or not run.
-  const decided =
-    request.status === 'waiting'
+  const verdict =
+    heard.length === 0
       ? 'waiting for the user'
       : request.deferred
-        ? `${request.decidedBy === 'autonomous' ? 'allowed by the autonomous setting' : 'approved by the user'}; it runs when this turn ends, so the new fork starts after your answer`
-        : request.decidedBy === 'autonomous'
+        ? `${deciders.has('user') ? 'approved by the user' : 'allowed by the autonomous setting'}; it runs when this turn ends, so the new fork starts after your answer`
+        : !deciders.has('user')
           ? 'run by the autonomous setting'
-          : `${request.status} by the user`;
+          : deciders.has('autonomous')
+            ? 'decided by the user and the autonomous setting'
+            : rejected === heard.length
+              ? 'rejected by the user'
+              : rejected > 0
+                ? 'decided by the user'
+                : 'approved by the user';
+  const cardReason = wholeCard && request.reason ? `. Reason: ${cut(request.reason)}` : '';
   const allowed =
     request.allowedAreas.length > 0
       ? `. The user also allowed ${request.allowedAreas.map((area) => allowAreaNames[area]).join(', ')} without asking in this fork from now on`
       : '';
-  const lines = [
-    `- Request ${request.id}, ${decided}${request.reason ? `. Reason: ${cut(request.reason)}` : ''}${allowed}:`,
-  ];
-  for (const item of request.items) {
+  const lines = [`- Request ${request.id}, ${verdict}${cardReason}${allowed}:`];
+  for (const item of listed) {
     const action = item.final ?? item.original;
-    const outcome = item.outcome ? outcomeLabels[item.outcome] : 'waiting';
+    const outcome = item.outcome
+      ? outcomeLabels[item.outcome]
+      : isWaitingItem(request, item)
+        ? 'waiting'
+        : 'approved, runs when this turn ends';
     const parts = [`  - ${describeAction(action)}: ${outcome}`];
     if (item.resultId && item.outcome === 'done') parts.push(` (${item.resultId})`);
     if (item.detail) parts.push(`. ${item.detail}`);
+    if (item.reason) parts.push(`. Reason: ${cut(item.reason)}`);
     const edited = editedFields(item.original, item.final);
     if (edited.length > 0) {
       const values = edited.map(
@@ -1155,6 +1389,12 @@ export function outcomeText(request: ActionRequest): string {
       parts.push(`. The user edited it; now ${values.join('; ')}`);
     }
     lines.push(parts.join(''));
+  }
+  const waiting = waitingItems(request);
+  if (report && waiting.length > 0) {
+    lines.push(
+      `  Still waiting for the user on this card: ${waiting.map((item) => describeAction(item.original)).join('; ')}. Don't ask for them again: the user decides them later.`,
+    );
   }
   return lines.join('\n');
 }

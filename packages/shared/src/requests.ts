@@ -70,8 +70,8 @@ export type RequestAction =
 export type RequestKind = RequestAction['kind'];
 
 // done: it ran. failed: it was refused when it ran, with the reason. skipped: it targets a fork or
-// group another item was to create, which wasn't. unticked: left out of the approval. rejected:
-// the whole card was rejected.
+// group another item was to create, which wasn't. unticked: left out of an approval of the whole
+// card, on cards decided before each item had its own decision. rejected: the user rejected it.
 export type RequestItemOutcome = 'done' | 'failed' | 'skipped' | 'unticked' | 'rejected';
 
 export interface RequestItem {
@@ -81,7 +81,7 @@ export interface RequestItem {
   // As approved, with the user's edits; null until decided.
   final: RequestAction | null;
   outcome: RequestItemOutcome | null;
-  // Why it failed or was skipped.
+  // Why it failed or was skipped, or why it was rejected along with another item.
   detail: string | null;
   // The fork, note, group or message it made.
   resultId: string | null;
@@ -89,7 +89,21 @@ export interface RequestItem {
   // the agent's input and the user's edits never reach it. Left out of cards made before it existed,
   // and of a column being added.
   before?: BoardBefore | undefined;
+  // The decision on this item: when, by whom, and the user's reason for rejecting it. Left out
+  // while it waits, and of cards decided whole before each item had its own decision: those
+  // took the card's.
+  decidedAt?: number | null | undefined;
+  decidedBy?: RequestDecider | null | undefined;
+  reason?: string | null | undefined;
 }
+
+// An item no one has decided yet. A card waits while it has one; the items of a card that no
+// longer waits are all decided, also those of cards decided whole, which have no decidedAt.
+export const isWaitingItem = (request: Pick<ActionRequest, 'status'>, item: RequestItem) =>
+  request.status === 'waiting' && item.outcome === null && item.decidedAt == null;
+
+export const waitingItems = (request: Pick<ActionRequest, 'status' | 'items'>) =>
+  request.items.filter((item) => isWaitingItem(request, item));
 
 // A board as it was before a board item: the column a fork was in (null: Ungrouped) and its place
 // there, the forks a deleted column held, a column's old name, or a column's place on the board.
@@ -114,18 +128,20 @@ export interface ActionRequest {
   afterMessageId: string | null;
   requestedBy: RequestOrigin;
   items: RequestItem[];
+  // Waiting while any item is; then approved when any item ran, or rejected.
   status: RequestStatus;
+  // Who made the card's latest decision, and when.
   decidedBy: RequestDecider | null;
   decidedAt: number | null;
-  // The user's reason for a rejection, when given.
+  // The user's reason for the card's latest rejection, when given. Each item keeps its own.
   reason: string | null;
-  // Areas of the Autonomous setting the user turned on for the fork with this card's Approve.
+  // Areas of the Autonomous setting the user turned on for the fork with this card's Approves.
   allowedAreas: AutonomousArea[];
-  // Approved, with a new fork under the asking fork whose turn hasn't ended: the items run when
+  // Approved items, with a new fork under the asking fork whose turn hasn't ended: they run when
   // it ends, so the fork starts after that turn's answer.
   deferred: boolean;
-  // The user's edits while the card waits, saved so a reload or another device shows them; null
-  // when there are none, and dropped once the card is decided.
+  // The user's edits of the items still waiting, saved so a reload or another device shows them;
+  // null when there are none, and dropped once the card is decided.
   draft: RequestDraft | null;
   createdAt: number;
   updatedAt: number;
@@ -161,7 +177,7 @@ export const listRequestsFields = {
 };
 
 // What the user changed on a waiting card so far: ticks, edited items, the reason and the areas
-// to allow. Items not named are ticked and as Claude asked.
+// to allow. Items not named are ticked and as Claude asked. Entries of decided items are dropped.
 export interface RequestDraft {
   items: { id: string; selected: boolean; action: RequestAction }[];
   reason: string;
@@ -169,7 +185,8 @@ export interface RequestDraft {
   savedAt: number;
 }
 
-// The user's decision on a card: each item ticked or not, with its edited values.
+// The user's decision on some items of a card: those sent ticked, with their edited values. The
+// others keep waiting. Without items: the items the saved draft ticks, or all waiting ones.
 export interface RequestDecision {
   decision: 'approve' | 'reject';
   items?: { id: string; selected: boolean; action?: RequestAction }[];

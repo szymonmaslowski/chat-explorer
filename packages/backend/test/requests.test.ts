@@ -89,19 +89,98 @@ describe('action requests', () => {
     expect(read.messages.at(-1)).toMatchObject({ role: 'user', text: 'Build the settings page.' });
   });
 
-  it('approves some: unticked items stay undone and say so', () => {
+  it('approves only the ticked items, and the others keep waiting on the open card', () => {
+    const { store, requests, explorationId, mainForkId, clock } = setup();
+    const a = requests.request(mainForkId, 'fork', forkAction({ title: 'A' }));
+    const b = requests.request(mainForkId, 'fork', forkAction({ title: 'B' }));
+    clock.now += 1_000;
+
+    const decided = requests.decide(a.requestId, {
+      decision: 'approve',
+      items: [
+        { id: a.itemId, selected: true },
+        { id: b.itemId, selected: false },
+      ],
+    });
+
+    expect(decided).toMatchObject({
+      status: 'waiting',
+      decidedAt: clock.now,
+      items: [
+        { outcome: 'done', decidedAt: clock.now, decidedBy: 'user' },
+        { outcome: null, final: null },
+      ],
+    });
+    expect(decided.items[1]?.decidedAt).toBeUndefined();
+    expect(store.snapshot(explorationId).forks.map((fork) => fork.id)).not.toContain(b.forkId);
+  });
+
+  it('rejects only the ticked items, each with the reason, which the draft then drops', () => {
+    const { requests, mainForkId } = setup();
+    const a = requests.request(mainForkId, 'fork', forkAction({ title: 'A' }));
+    const b = requests.request(mainForkId, 'fork', forkAction({ title: 'B' }));
+    requests.saveDraft(a.requestId, { items: [], reason: 'Not A', allowAreas: [] });
+
+    const decided = requests.decide(a.requestId, {
+      decision: 'reject',
+      items: [{ id: a.itemId, selected: true }],
+      reason: 'Not A',
+    });
+
+    expect(decided).toMatchObject({
+      status: 'waiting',
+      reason: 'Not A',
+      items: [
+        { id: a.itemId, outcome: 'rejected', reason: 'Not A', decidedBy: 'user' },
+        { id: b.itemId, outcome: null },
+      ],
+      draft: { items: [], reason: '' },
+    });
+  });
+
+  it.each([
+    ['approved, as an item ran', 'approve', 'approved'],
+    ['rejected, as no item ran', 'reject', 'rejected'],
+  ] as const)('closes the card at its last decision: %s', (_name, first, status) => {
+    const { requests, mainForkId, clock } = setup();
+    const a = requests.request(mainForkId, 'fork', forkAction({ title: 'A' }));
+    const b = requests.request(mainForkId, 'fork', forkAction({ title: 'B' }));
+    requests.decide(a.requestId, { decision: first, items: [{ id: a.itemId, selected: true }] });
+    clock.now += 1_000;
+
+    const decided = requests.decide(a.requestId, {
+      decision: 'reject',
+      items: [{ id: b.itemId, selected: true }],
+    });
+
+    expect(decided).toMatchObject({ status, decidedAt: clock.now, draft: null });
+    expect(decided.items.map((item) => item.outcome)).toEqual([
+      first === 'approve' ? 'done' : 'rejected',
+      'rejected',
+    ]);
+  });
+
+  it('refuses a decision naming an item another device decided, and runs nothing of it', () => {
     const { store, requests, explorationId, mainForkId } = setup();
     const a = requests.request(mainForkId, 'fork', forkAction({ title: 'A' }));
     const b = requests.request(mainForkId, 'fork', forkAction({ title: 'B' }));
-    const request = requests.get(a.requestId!);
-    const decided = requests.decide(a.requestId!, {
-      decision: 'approve',
-      items: [
-        { id: request.items[0]!.id, selected: true },
-        { id: request.items[1]!.id, selected: false },
-      ],
-    });
-    expect(decided.items.map((item) => item.outcome)).toEqual(['done', 'unticked']);
+    requests.decide(a.requestId, { decision: 'reject', items: [{ id: a.itemId, selected: true }] });
+
+    expect(() =>
+      requests.decide(a.requestId, {
+        decision: 'approve',
+        items: [
+          { id: a.itemId, selected: true },
+          { id: b.itemId, selected: true },
+        ],
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: 'already_decided',
+        message: expect.stringContaining('"Start a new fork "A"'),
+      }),
+    );
+    expect(requests.get(a.requestId).items.map((item) => item.outcome)).toEqual(['rejected', null]);
     expect(store.snapshot(explorationId).forks.map((fork) => fork.id)).not.toContain(b.forkId);
   });
 
@@ -187,23 +266,55 @@ describe('action requests', () => {
     expect(texts[1]).toContain('And tests.');
   });
 
-  it("marks a message to an unticked fork 'not run'", () => {
+  it('refuses to approve a message to a fork whose item still waits, naming that item', () => {
     const { store, requests, explorationId, mainForkId } = setup();
-    const { requestId, forkId } = requests.request(mainForkId, 'fork', forkAction());
-    requests.request(mainForkId, 'fork', { kind: 'message', forkId: forkId!, text: 'And tests.' });
-    const request = requests.get(requestId!);
-    const decided = requests.decide(requestId!, {
-      decision: 'approve',
-      items: [
-        { id: request.items[0]!.id, selected: false },
-        { id: request.items[1]!.id, selected: true },
-      ],
+    const fork = requests.request(mainForkId, 'fork', forkAction());
+    const message = requests.request(mainForkId, 'fork', {
+      kind: 'message',
+      forkId: fork.forkId!,
+      text: 'And tests.',
     });
-    expect(decided.items[1]).toMatchObject({
-      outcome: 'skipped',
-      detail: "Not run: its fork wasn't created.",
-    });
+
+    expect(() =>
+      requests.decide(fork.requestId, {
+        decision: 'approve',
+        items: [{ id: message.itemId, selected: true }],
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: 'invalid',
+        message: expect.stringContaining('Approve "Start a new fork "Settings page"'),
+      }),
+    );
+    expect(requests.get(fork.requestId).items.map((item) => item.outcome)).toEqual([null, null]);
     expect(store.snapshot(explorationId).forks).toHaveLength(1);
+  });
+
+  it('rejects the waiting items that work on a fork when its item is rejected, saying so', () => {
+    const { requests, mainForkId } = setup();
+    const fork = requests.request(mainForkId, 'fork', forkAction());
+    const message = requests.request(mainForkId, 'fork', {
+      kind: 'message',
+      forkId: fork.forkId!,
+      text: 'And tests.',
+    });
+    const other = requests.request(mainForkId, 'fork', forkAction({ title: 'Other' }));
+
+    const decided = requests.decide(fork.requestId, {
+      decision: 'reject',
+      items: [{ id: fork.itemId, selected: true }],
+      reason: 'No fork',
+    });
+
+    expect(decided.items).toMatchObject([
+      { id: fork.itemId, outcome: 'rejected', reason: 'No fork' },
+      {
+        id: message.itemId,
+        outcome: 'rejected',
+        detail: expect.stringContaining(fork.forkId!),
+      },
+      { id: other.itemId, outcome: null },
+    ]);
   });
 
   it('puts a later request on a fork a waiting card will create on that card', () => {
@@ -274,6 +385,55 @@ describe('action requests', () => {
     expect(text).toContain('done');
     expect(text).toContain('The user edited it; now brief: "Smaller."');
     expect(requests.takeOutcomes(mainForkId)).toBeNull();
+  });
+});
+
+describe('what the agent hears of a partly decided card', () => {
+  const twoForks = () => {
+    const context = setup();
+    const a = context.requests.request(context.mainForkId, 'fork', forkAction({ title: 'A' }));
+    const b = context.requests.request(context.mainForkId, 'fork', forkAction({ title: 'B' }));
+    return { ...context, a, b };
+  };
+  const itemLines = (text: string | null) =>
+    (text ?? '').split('\n').filter((line) => line.startsWith('  - '));
+
+  it('lists the items decided since it last heard, once, then names those still waiting', () => {
+    const { requests, mainForkId, a, b } = twoForks();
+    requests.decide(a.requestId, {
+      decision: 'approve',
+      items: [{ id: a.itemId, selected: true }],
+    });
+
+    const first = requests.takeOutcomes(mainForkId);
+
+    expect(itemLines(first)).toEqual([
+      expect.stringMatching(/^ {2}- Start a new fork "A".*: done/),
+    ]);
+    expect(first?.split('\n').at(-1)).toMatch(/^ {2}[^-].*Start a new fork "B"/);
+    expect(requests.takeOutcomes(mainForkId)).toBeNull();
+    // Decided at the same moment it last heard, the second decision is news all the same.
+    requests.decide(a.requestId, { decision: 'reject', items: [{ id: b.itemId, selected: true }] });
+    const second = requests.takeOutcomes(mainForkId);
+    expect(second?.split('\n').slice(1)).toEqual([
+      expect.stringContaining(`Request ${a.requestId}`),
+      expect.stringMatching(/^ {2}- Start a new fork "B".*: rejected/),
+    ]);
+  });
+
+  it('shows every item in the history, with its outcome or waiting', () => {
+    const { requests, mainForkId, a } = twoForks();
+    requests.decide(a.requestId, {
+      decision: 'approve',
+      items: [{ id: a.itemId, selected: true }],
+    });
+
+    const [record] = requests.historyRecords(mainForkId);
+
+    expect(itemLines(record!.text)).toEqual([
+      expect.stringMatching(/"A".*: done/),
+      expect.stringMatching(/"B".*: waiting$/),
+    ]);
   });
 });
 
@@ -394,6 +554,93 @@ describe('the autonomous setting', () => {
     expect(store.setForkCoordination(mainForkId, true).coordination).toBe(true);
     expect(() => store.setForkCoordination(child.id, true)).toThrow(/main fork/);
     expect(() => store.setForkAutonomous(child.id, ['nope' as never])).toThrow(/no autonomous/);
+  });
+});
+
+describe('turning an Autonomous area on', () => {
+  const note = (groupId: string, topic: string): RequestAction => ({
+    kind: 'notes',
+    groupId,
+    notes: [{ topic }],
+    sourceMessageId: null,
+  });
+
+  it('runs the waiting items it covers, in card order, and leaves the rest waiting', () => {
+    const { store, requests, explorationId, mainForkId } = setup();
+    const group = store.createNoteGroup(explorationId, { name: 'G' });
+    const first = requests.request(mainForkId, 'fork', note(group.id, 'First'));
+    const fork = requests.request(mainForkId, 'fork', forkAction());
+    requests.request(mainForkId, 'fork', note(group.id, 'Second'));
+
+    requests.setForkAutonomous(mainForkId, ['notes']);
+
+    expect(requests.get(first.requestId)).toMatchObject({
+      status: 'waiting',
+      decidedBy: 'autonomous',
+      items: [
+        { outcome: 'done', decidedBy: 'autonomous' },
+        { id: fork.itemId, outcome: null },
+        { outcome: 'done', decidedBy: 'autonomous' },
+      ],
+    });
+    expect(store.snapshot(explorationId).notes.map((each) => each.topic)).toEqual([
+      'First',
+      'Second',
+    ]);
+    expect(requests.takeOutcomes(mainForkId)).toContain('run by the autonomous setting');
+  });
+
+  it('runs new forks up to the hourly cap, and the ones over it keep waiting', () => {
+    const { requests, mainForkId } = setup();
+    const asked = Array.from({ length: defaultAutonomousForksPerHour + 1 }, (_, index) =>
+      requests.request(mainForkId, 'fork', forkAction({ title: `Fork ${index}` })),
+    );
+
+    requests.setForkAutonomous(mainForkId, ['forks']);
+
+    expect(requests.get(asked[0]!.requestId).items.map((item) => item.outcome)).toEqual([
+      ...Array<string>(defaultAutonomousForksPerHour).fill('done'),
+      null,
+    ]);
+  });
+
+  it("runs the card's other covered items when its Approve allows the area", () => {
+    const { store, requests, explorationId, mainForkId } = setup();
+    const group = store.createNoteGroup(explorationId, { name: 'G' });
+    const first = requests.request(mainForkId, 'fork', note(group.id, 'First'));
+    requests.request(mainForkId, 'fork', note(group.id, 'Second'));
+
+    const decided = requests.decide(first.requestId, {
+      decision: 'approve',
+      items: [{ id: first.itemId, selected: true }],
+      allowAreas: ['notes'],
+    });
+
+    expect(decided).toMatchObject({
+      status: 'approved',
+      allowedAreas: ['notes'],
+      items: [
+        { outcome: 'done', decidedBy: 'user' },
+        { outcome: 'done', decidedBy: 'autonomous' },
+      ],
+    });
+  });
+
+  it('leaves an item waiting while the item that creates its fork waits', () => {
+    const { requests, mainForkId } = setup();
+    const child = requests.request(mainForkId, 'fork', forkAction());
+    const message = requests.request(mainForkId, 'fork', {
+      kind: 'message',
+      forkId: child.forkId!,
+      text: 'Hello',
+    });
+
+    requests.setForkAutonomous(mainForkId, ['messages']);
+
+    expect(requests.get(child.requestId).items).toMatchObject([
+      { outcome: null },
+      { id: message.itemId, outcome: null },
+    ]);
   });
 });
 
@@ -751,13 +998,61 @@ describe('saved card edits', () => {
       allowAreas: ['forks'],
     });
     expect(shown.items[0].original).toEqual(original);
-    // Approve without items takes the saved draft; the draft goes once decided.
+    // Approve without items takes the saved draft's ticked items; the unticked one waits.
     const decided = requests.decide(requestId, { decision: 'approve' });
     expect(decided.items[0]?.final).toMatchObject({ brief: 'Smaller.' });
-    expect(decided.items.map((item) => item.outcome)).toEqual(['done', 'unticked']);
+    expect(decided.items.map((item) => item.outcome)).toEqual(['done', null]);
     expect(decided.allowedAreas).toEqual(['forks']);
-    expect(decided.draft).toBeNull();
+    requests.decide(requestId, {
+      decision: 'reject',
+      items: [{ id: messageItem!.id, selected: true }],
+    });
+    expect(requests.get(requestId).draft).toBeNull();
     expect((await save({ items: [] })).status).toBe(409);
+  });
+
+  it('keep the edits of the items still waiting after a decision, ticked again', () => {
+    const { requests, mainForkId } = setup();
+    const a = requests.request(mainForkId, 'fork', forkAction({ title: 'A' }));
+    const b = requests.request(mainForkId, 'fork', forkAction({ title: 'B' }));
+    const [first, second] = requests.get(a.requestId).items;
+    const edit = (item: RequestItem, brief: string, selected: boolean) => ({
+      id: item.id,
+      selected,
+      action: { ...item.original, brief } as RequestAction,
+    });
+    requests.saveDraft(a.requestId, {
+      items: [edit(first!, 'Edited A.', true), edit(second!, 'Edited B.', false)],
+      reason: 'Later',
+      allowAreas: [],
+    });
+
+    const decided = requests.decide(a.requestId, {
+      decision: 'approve',
+      items: [{ id: a.itemId, selected: true, action: edit(first!, 'Edited A.', true).action }],
+    });
+
+    expect(decided.draft).toMatchObject({
+      items: [{ id: b.itemId, selected: true, action: { brief: 'Edited B.' } }],
+      reason: 'Later',
+    });
+    expect(decided.draft?.items).toHaveLength(1);
+  });
+
+  it('leave out, rather than refuse, the entries of items decided since the edit', () => {
+    const { requests, mainForkId } = setup();
+    const a = requests.request(mainForkId, 'fork', forkAction({ title: 'A' }));
+    const b = requests.request(mainForkId, 'fork', forkAction({ title: 'B' }));
+    requests.decide(a.requestId, { decision: 'reject', items: [{ id: a.itemId, selected: true }] });
+    const items = requests.get(a.requestId).items;
+
+    const saved = requests.saveDraft(a.requestId, {
+      items: items.map((item) => ({ id: item.id, selected: true, action: item.original })),
+      reason: '',
+      allowAreas: [],
+    });
+
+    expect(saved.draft?.items.map((entry) => entry.id)).toEqual([b.itemId]);
   });
 
   it('refuses a draft that changes what an item is', () => {
@@ -828,20 +1123,6 @@ describe('requests on a fork or group a waiting card will create', () => {
     expect(decided.items.map((item) => item.outcome)).toEqual(['rejected', 'rejected']);
     expect(store.snapshot(explorationId).forks).toHaveLength(1);
     expect(outcomeText(decided)).not.toContain('approved');
-  });
-
-  it('are marked not run when the fork is unticked', () => {
-    const { store, requests, explorationId, mainForkId, fork } = pendingFork();
-    store.addBoardColumn(explorationId, 'Garden');
-    const move = requests.request(mainForkId, 'terminal', moveInto(fork.forkId!));
-    const decided = requests.decide(fork.requestId, {
-      decision: 'approve',
-      items: [
-        { id: fork.itemId, selected: false },
-        { id: move.itemId, selected: true },
-      ],
-    });
-    expect(decided.items.find((item) => item.id === move.itemId)?.outcome).toBe('skipped');
   });
 
   it('join the card of a note group, for notes added under the Autonomous setting', () => {
@@ -923,7 +1204,7 @@ describe('requests on a fork or group a waiting card will create', () => {
     });
     expect(move.requestId).not.toBe(fork.requestId);
     expect(() => requests.decide(move.requestId, { decision: 'approve' })).toThrow(
-      new RegExp(`Decide request ${fork.requestId} first`),
+      new RegExp(`on request ${fork.requestId} first`),
     );
     requests.decide(fork.requestId, { decision: 'approve' });
     expect(requests.decide(move.requestId, { decision: 'approve' }).items[0]?.outcome).toBe('done');
@@ -1151,29 +1432,10 @@ describe('review fixes', () => {
         { id: second.itemId, selected: true },
       ],
     });
-    expect(decided.items.map((item) => item.outcome)).toEqual(['unticked', 'done']);
+    expect(decided.items.map((item) => item.outcome)).toEqual([null, 'done']);
   });
 
-  it('refuses an approval that leaves out an item the card gained since the page showed it', () => {
-    const { requests, mainForkId, store } = setup();
-    const fork = requests.request(mainForkId, 'fork', forkAction());
-    store.addRunnerAnswer(mainForkId, 'Asked.');
-    const joined = requests.request(mainForkId, 'fork', {
-      kind: 'fork_settings',
-      forkId: fork.forkId!,
-      changes: { title: 'Renamed' },
-    });
-    expect(joined.requestId).toBe(fork.requestId);
-    expect(() =>
-      requests.decide(fork.requestId, {
-        decision: 'approve',
-        items: [{ id: fork.itemId, selected: true }],
-      }),
-    ).toThrow(/The card changed/);
-    expect(requests.get(fork.requestId).status).toBe('waiting');
-  });
-
-  it("refuses to approve another fork's card on a fork whose card was rejected", () => {
+  it("rejects another fork's waiting item on a fork whose item was rejected", () => {
     const { store, requests, mainForkId, answer } = setup();
     const fork = requests.request(mainForkId, 'terminal', forkAction());
     const child = store.forkAtAnswer(answer.id);
@@ -1182,7 +1444,36 @@ describe('review fixes', () => {
       kind: 'board',
       input: { action: 'move_fork', forkId: fork.forkId!, column: null },
     });
+
     requests.decide(fork.requestId, { decision: 'reject' });
+
+    expect(requests.get(move.requestId)).toMatchObject({
+      status: 'rejected',
+      items: [{ outcome: 'rejected', detail: expect.stringContaining(fork.forkId!) }],
+    });
+  });
+
+  it('refuses to approve an item on a fork whose item ran and failed', () => {
+    const { store, requests, mainForkId, answer } = setup(capabilities);
+    const fork = requests.request(mainForkId, 'terminal', forkAction());
+    const child = store.forkAtAnswer(answer.id);
+    store.addRunnerAnswer(child.id, 'Child answer.');
+    const move = requests.request(child.id, 'fork', {
+      kind: 'board',
+      input: { action: 'move_fork', forkId: fork.forkId!, column: null },
+    });
+    const original = requests.get(fork.requestId).items[0]!.original;
+    requests.decide(fork.requestId, {
+      decision: 'approve',
+      items: [
+        {
+          id: fork.itemId,
+          selected: true,
+          action: { ...original, hosts: ['evil.org:443'] } as RequestAction,
+        },
+      ],
+    });
+
     expect(() => requests.decide(move.requestId, { decision: 'approve' })).toThrow(
       /was never created/,
     );
