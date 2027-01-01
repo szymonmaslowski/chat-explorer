@@ -1,0 +1,5 @@
+// Where the terminal session posts work no user message asked for. It is told in the add_message
+// tool and in its skill; the runner's forks don't post with add_message, so their prompt leaves it
+// out.
+export const updateRule =
+  "Post work done without a user message to answer, such as a timer or a finished background task, and work about another fork, with add_message kind 'update' into the fork the work was about, so that fork gets its own message.";

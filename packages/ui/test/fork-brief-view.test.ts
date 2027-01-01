@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
+import type { ForkBrief } from '@shared/brief';
 import type { Fork, MessageHead } from '@shared/types';
 import ForkBriefView from '../src/components/ForkBriefView.vue';
 
@@ -18,8 +19,18 @@ const fork = {
   briefInstructions: '',
 } as Fork;
 
-// A fork that has answered and has no Brief yet, so the view offers to ask for one.
-async function mountView() {
+const reply = { id: 'm1', forkId: 'fork_one', role: 'assistant', createdAt: 1 } as MessageHead;
+const update = {
+  id: 'm2',
+  forkId: 'fork_one',
+  parentId: 'm1',
+  role: 'assistant',
+  kind: 'update',
+  createdAt: 2,
+} as MessageHead;
+
+// By default a fork that has answered and has no Brief yet, so the view offers to ask for one.
+async function mountView(changes: { brief?: ForkBrief | null; path?: MessageHead[] } = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', component: {} }],
@@ -28,12 +39,38 @@ async function mountView() {
   const props = {
     fork,
     brief: null,
-    path: [{ id: 'm1', forkId: 'fork_one', role: 'assistant', createdAt: 1 } as MessageHead],
+    path: [reply],
     working: false,
     tooLongBrief: null as { text: string; length: number } | null,
+    ...changes,
   };
   return mount(ForkBriefView, { props, global: { plugins: [router] } });
 }
+
+describe('a Brief with updates after it', () => {
+  it('stays current when it covers the reply the updates came after', async () => {
+    const brief = {
+      forkId: 'fork_one',
+      text: 'Watches a timer.',
+      updatedAt: 1,
+      coversMessageId: 'm1',
+      writtenAt: 1,
+      writtenMessageId: 'm1',
+    };
+
+    const view = await mountView({ brief, path: [reply, update] });
+
+    expect(view.find('.out-of-date').exists()).toBe(false);
+    expect(view.text()).toContain('Watches a timer.');
+  });
+
+  it('is not asked for on a fork that has posted only updates', async () => {
+    const view = await mountView({ path: [update] });
+
+    expect(view.find('.out-of-date').exists()).toBe(false);
+    expect(view.text()).toContain('No brief yet.');
+  });
+});
 
 it('offers to ask again once a reply to the ask was too long, though no turn was seen', async () => {
   const view = await mountView();
