@@ -9,6 +9,7 @@ import NewExploration from '../components/NewExploration.vue';
 import ThemeSwitch from '../components/ThemeSwitch.vue';
 import { relativeTime } from '@shared/time';
 import { chatHomePath } from '../lib/conversation';
+import { rememberChats, rememberStoredChats } from '../lib/known-chats';
 import { openEventStream } from '../lib/event-stream';
 import { readList, writeList } from '../lib/local-store';
 import { syncChats } from '../stores/offline-sync';
@@ -33,10 +34,12 @@ async function load() {
   const key = listKey();
   if (explorations.value === null) {
     const stored = await readList(key);
+    if (stored) rememberStoredChats(stored);
     if (stored && explorations.value === null && key === listKey()) explorations.value = stored;
   }
   try {
     const fresh = await api.listExplorations(props.archived);
+    rememberChats(fresh);
     if (key !== listKey()) return;
     explorations.value = fresh;
     failed.value = false;
