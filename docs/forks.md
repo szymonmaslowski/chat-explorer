@@ -71,4 +71,4 @@ A's next turn never waits for either.
 
 - Links to moved messages still name A.
 - B's session copy waits while A's engine holds a lease, so B's first turn can wait for A's idle container to close, as after the Brief ask.
-- The writer's queue and the Brief ask are kept in memory: after a daemon restart, A writes its own Brief with its next reply.
+- The writer's queue and the Brief ask are kept in memory: after a daemon restart, A writes its own Brief with its next reply. A write a runner took and never sent back, as when it died, is handed out again after two minutes; one for a fork that is gone is dropped.

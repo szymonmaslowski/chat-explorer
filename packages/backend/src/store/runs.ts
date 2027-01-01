@@ -20,6 +20,7 @@ import type { EventBus } from './event-bus.js';
 import { newId } from './ids.js';
 import type { ChatStore, SplitSession } from './store.js';
 import { briefToWrite, writtenBriefText } from './brief-writer.js';
+import { briefWriteWaitMs } from './starting-brief.js';
 import {
   type BriefWrite,
   type Lease,
@@ -101,11 +102,11 @@ export class RunStore {
   // By fork: when its engine last made a request, and how long the provider keeps that request's
   // cache. Lost with a daemon restart, after which every session counts as cold.
   private readonly lastRequests = new Map<string, { at: number; cacheLifetimeMs: number | null }>();
-  // By fork: a Brief for the writer to write, and whether a runner took it. Lost with a daemon
+  // By fork: a Brief for the writer to write, and when a runner took it. Lost with a daemon
   // restart, after which the fork writes its own Brief with its next reply.
   private readonly briefWrites = new Map<
     string,
-    { pointId: string; briefSince: number | null; taken: boolean }
+    { pointId: string; briefSince: number | null; takenAt: number | null }
   >();
   private readonly runnerReports: {
     [Kind in keyof RunnerReports]?: { value: RunnerReports[Kind]; at: number };
@@ -871,22 +872,33 @@ export class RunStore {
   // only while the fork's Brief is as it was: `briefSince`, its `updatedAt`, or null for none. A
   // later call for the fork replaces an earlier one.
   queueBriefWrite(forkId: string, pointId: string, briefSince: number | null) {
-    this.briefWrites.set(forkId, { pointId, briefSince, taken: false });
+    this.briefWrites.set(forkId, { pointId, briefSince, takenAt: null });
     this.publishRun(forkId);
   }
 
-  // The Briefs to write that no runner took yet, taken by the caller. One whose point left the
-  // fork's path since is dropped.
+  // The Briefs to write that no runner took yet, taken by the caller. One a runner took and never
+  // sent back, as when it died, is handed out again once a write would have ended. One whose fork
+  // is gone, or whose point left the fork's path since, is dropped.
   takeBriefWrites(): BriefWrite[] {
     return [...this.briefWrites].flatMap(([forkId, write]) => {
-      if (write.taken) return [];
-      if (!this.chats.readFork(forkId).messages.some((message) => message.id === write.pointId)) {
+      if (write.takenAt !== null && this.now() - write.takenAt < briefWriteWaitMs) return [];
+      if (!this.onPath(forkId, write.pointId)) {
         this.briefWrites.delete(forkId);
         return [];
       }
-      write.taken = true;
+      write.takenAt = this.now();
       return [{ forkId, ...briefToWrite(this.chats, forkId, write.pointId) }];
     });
+  }
+
+  // False too for a fork that is gone, as with its chat purged.
+  private onPath(forkId: string, messageId: string) {
+    try {
+      return this.chats.readFork(forkId).messages.some((message) => message.id === messageId);
+    } catch (error) {
+      if (error instanceof StoreError) return false;
+      throw error;
+    }
   }
 
   // The writer's reply for the fork, or null when it failed.
