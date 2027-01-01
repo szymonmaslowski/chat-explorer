@@ -26,6 +26,7 @@ const phase: FactoryPhase = {
   resumedAfter: 'the computer slept during the phase',
   afterScan: null,
   transcriptTruncated: false,
+  stepCount: 0,
   backfilled: false,
   report: { summary: 'Built it', checks: 'ok', answers: [] },
 };

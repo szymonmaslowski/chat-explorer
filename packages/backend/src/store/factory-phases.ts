@@ -36,6 +36,12 @@ export interface FactoryPhaseRow {
   backfilled: number;
 }
 
+// A phase as a page reads it: with how many steps its transcript shows, every entry but a tool
+// call's result, which shows under its call.
+export type ShownFactoryPhaseRow = FactoryPhaseRow & { step_count: number };
+export const shownPhaseColumns = `factory_phases.*, (SELECT COUNT(*) FROM factory_transcript_entries
+  WHERE factory_transcript_entries.phase_id = factory_phases.id AND kind != 'tool-result') AS step_count`;
+
 export interface TranscriptEntryRow {
   id: number;
   phase_id: string;
@@ -58,7 +64,7 @@ const exitOf = (json: string | null): ContainerExit | null => {
     : null;
 };
 
-export function toFactoryPhase(row: FactoryPhaseRow): FactoryPhase {
+export function toFactoryPhase(row: ShownFactoryPhaseRow): FactoryPhase {
   const fields = {
     id: row.id,
     runId: row.run_id,
@@ -77,6 +83,7 @@ export function toFactoryPhase(row: FactoryPhaseRow): FactoryPhase {
     resumedAfter: row.resumed_after,
     afterScan: parsed<PhaseScan>(row.after_scan),
     transcriptTruncated: row.transcript_truncated === 1,
+    stepCount: row.step_count,
     backfilled: row.backfilled === 1,
   };
   return row.role === 'builder'

@@ -40,6 +40,8 @@ export function useFactoryTranscript(
     })();
     return reading;
   }
+  // A running phase's steps are read at once: one whose record counts none yet may have some by now.
+  if (options.running.value) void readOn();
   watch(options.connected, (connected) => {
     if (connected && loaded.value) void readOn().then(options.onGrew);
   });

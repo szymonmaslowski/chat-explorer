@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FactoryPhase, TranscriptEntry } from '@shared/factory';
 import FactoryPhaseDetails from '../src/components/FactoryPhaseDetails.vue';
 import { emitFactoryEvent } from '../src/stores/factory-events';
@@ -47,6 +47,7 @@ const running = {
   resumedAfter: null,
   afterScan: null,
   transcriptTruncated: false,
+  stepCount: 0,
   backfilled: false,
   report: null,
 } as FactoryPhase;
@@ -61,7 +62,7 @@ const mountTranscript = async () => {
 };
 
 const stepTexts = (view: Awaited<ReturnType<typeof mountTranscript>>) =>
-  view.findAll('.steps li').map((step) => step.text());
+  view.findAll('.steps li .step-text').map((step) => step.text());
 
 beforeEach(() => {
   daemon.splice(0, daemon.length, step(1, 'Reading toolbar.ts'));
@@ -97,7 +98,7 @@ describe("a running phase's transcript", () => {
     await view.setProps({ phase: { ...running, endedAt: 10, outcome: 'answered' } });
     await flushPromises();
 
-    expect(view.get('.step-transcript > .summary').text()).toContain('Transcript · 2 steps');
+    expect(view.get('.step-transcript > .summary').text()).toMatch(/^▸ Worked · 2 steps$/);
   });
 
   it('shows the line where the phase went on after its container stopped', async () => {
@@ -111,6 +112,35 @@ describe("a running phase's transcript", () => {
 
     const view = await mountTranscript();
 
-    expect(view.get('li.resumed').text()).toBe('Resumed after: exited with code 0');
+    expect(view.get('li.resumed .step-text').text()).toBe('Resumed after: exited with code 0');
+  });
+});
+
+describe("a phase's transcript, read as a conversation turn's steps", () => {
+  const now = Date.parse('2027-01-01T12:00:00Z');
+  beforeEach(() => vi.useFakeTimers({ now, toFake: ['Date'] }));
+  afterEach(() => vi.useRealTimers());
+
+  it('says Working with the newest step timed while the phase runs, and Worked for its length after', async () => {
+    daemon.splice(0, daemon.length, { ...step(1, 'Reading toolbar.ts'), createdAt: now - 5_000 });
+    const view = mount(FactoryPhaseDetails, {
+      props: {
+        phase: { ...running, startedAt: now - 20_000 },
+        resolvedIn: new Map(),
+        connected: true,
+      },
+    });
+    await flushPromises();
+    const summary = () => view.get('.step-transcript > .summary').text();
+
+    expect(summary()).toMatch(/^▾ Working · 1 step$/);
+    expect(view.get('.steps li .current-time').text()).toBe('· started 5s ago');
+
+    await view.setProps({
+      phase: { ...running, startedAt: now - 20_000, endedAt: now + 2_000, outcome: 'answered' },
+    });
+    await flushPromises();
+
+    expect(summary()).toMatch(/^▸ Worked for 22s · 1 step$/);
   });
 });

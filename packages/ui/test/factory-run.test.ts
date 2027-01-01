@@ -43,6 +43,7 @@ const phase = (
     resumedAfter: null,
     afterScan: null,
     transcriptTruncated: false,
+    stepCount: 0,
     backfilled: false,
     report,
   }) as FactoryPhase;

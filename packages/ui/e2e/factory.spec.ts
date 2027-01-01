@@ -155,8 +155,8 @@ test("opens a phase's message, its findings and its transcript, down to a step's
 
   await building.getByText('Message it received').click();
   await firstReview.getByText('f1').first().click();
-  await building.getByRole('button', { name: 'Transcript', exact: true }).click();
-  await expect(building.getByRole('button', { name: 'Transcript · 1 step' })).toBeVisible();
+  // Its transcript reads as a conversation turn's steps: how long it worked and how many.
+  await building.getByRole('button', { name: /^Worked( for \S+)? · 2 steps$/ }).click();
   await building.getByRole('button', { name: 'Running pnpm test' }).click();
 
   await expect(building.locator('.message-text strong')).toHaveText('save');

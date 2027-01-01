@@ -231,6 +231,28 @@ describe('a phase transcript', () => {
     );
   });
 
+  it('counts its steps on the phase, each call with its result as one', () => {
+    const { factory, claimedRun, startBuilder } = setup();
+    const { run, leaseId } = claimedRun();
+    const phase = startBuilder(run.id, leaseId);
+    const entry = (kind: 'text' | 'tool' | 'tool-result', stepId: string | null = null) => ({
+      kind,
+      toolName: kind === 'tool' ? 'Bash' : null,
+      stepId,
+      text: 'some text',
+      truncated: false,
+    });
+
+    factory.addTranscript(run.id, leaseId, phase.id, [
+      entry('text'),
+      entry('tool', 'toolu_1'),
+      entry('tool-result', 'toolu_1'),
+      entry('tool', 'toolu_2'),
+    ]);
+
+    expect(factory.runDetail(run.id).phases[0]).toMatchObject({ stepCount: 3 });
+  });
+
   it('drops entries past the phase cap and marks the phase truncated', () => {
     const { factory, claimedRun, startBuilder } = setup();
     const { run, leaseId } = claimedRun();
