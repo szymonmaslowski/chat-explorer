@@ -39,6 +39,22 @@ describe("a coding fork's disk guard", () => {
     expect(await pastLimit.refusal(spec)).toMatch(/past 1\.5 times/);
   });
 
+  it('refuses to copy a workspace that would leave the Mac too little free space', async () => {
+    const roomy = guard({ workspaceLimitGb: 10, minFreeGb: megabytes(1) });
+    const full = guard({ workspaceLimitGb: 10, minFreeGb: 1_000_000 });
+
+    const verdicts = [await roomy.copyRefusal(workspace), await full.copyRefusal(workspace)];
+
+    expect(verdicts[0]).toBeNull();
+    expect(verdicts[1]).toMatch(/^Copying the workspace, .* GB, would leave your Mac less than/);
+  });
+
+  it('measures the workspace it guards', async () => {
+    expect(await guard({ workspaceLimitGb: 10 }).size(spec)).toBeGreaterThanOrEqual(
+      2 * 1024 * 1024,
+    );
+  });
+
   it("stops coding runs when the Mac or Docker's disk is low on space", async () => {
     const lowMac = guard({ workspaceLimitGb: 10, minFreeGb: 1_000_000 });
     expect(await lowMac.refusal(spec)).toMatch(/^Your Mac has .* free, below the 1000000 GB/);

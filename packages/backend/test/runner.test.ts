@@ -983,6 +983,8 @@ describe('the runner', () => {
     const guard: DiskGuard = {
       refusal: async () => 'Your Mac has 2.0 GB free.',
       check: async () => ({}),
+      size: async () => 0,
+      copyRefusal: async () => null,
     };
     const { runner, engineRuns, store, explorationId, mainForkId } = setup({}, true, {
       diskGuard: guard,
@@ -1000,7 +1002,12 @@ describe('the runner', () => {
 
   it('warns once when a coding workspace grows past its limit, and stops it past the hard one', async () => {
     let verdict: { warning?: string; stop?: string } = {};
-    const guard: DiskGuard = { refusal: async () => null, check: async () => verdict };
+    const guard: DiskGuard = {
+      refusal: async () => null,
+      check: async () => verdict,
+      size: async () => 0,
+      copyRefusal: async () => null,
+    };
     const { runner, engineRuns, store, explorationId, mainForkId } = setup(
       { diskCheckMs: 10 },
       true,
