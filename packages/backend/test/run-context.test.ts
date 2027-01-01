@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { briefForm } from '@chat-explorer/shared/brief.js';
-import { updateRule } from '@chat-explorer/shared/updates.js';
+import { furtherPartRule, updateRule } from '@chat-explorer/shared/updates.js';
 import type { ForkNetwork } from '@chat-explorer/shared/network.js';
 import { buildRunContext, factoryPrompt, historyBudget } from '../src/store/run-context.js';
 import { createTestStore } from './helpers.js';
@@ -60,7 +60,7 @@ describe('the context of a new engine session', () => {
     expect(skill).toContain(`\`<brief>\`, ${briefForm}, then \`</brief>\``);
   });
 
-  it("tells the terminal's skill where to post an update, and not a runner fork", () => {
+  it("tells the terminal's skill where to post an update and how to send more parts, and a runner fork neither", () => {
     const { store } = createTestStore();
     const { mainFork } = store.createExploration({ messages: [{ role: 'user', content: 'Hi' }] });
     const skill = readFileSync(
@@ -74,6 +74,7 @@ describe('the context of a new engine session', () => {
     });
 
     expect(skill).toContain(updateRule);
+    expect(skill).toContain(furtherPartRule);
     expect(systemPrompt).not.toContain('add_message');
   });
 
