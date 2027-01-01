@@ -98,6 +98,7 @@ import { idAlphabet, idLength, withPrefix } from '@chat-explorer/shared/ids.js';
 import type { EventBus } from './event-bus.js';
 import { newId, newPrefixedId } from './ids.js';
 import { repairMarkdown } from './repair-markdown.js';
+import { appendsToOpenAnswer, type OpenAnswer } from './answer-parts.js';
 import {
   type ForkMapEntry,
   type ForkRead,
@@ -278,6 +279,10 @@ const fileLink = (file: FileRow) =>
   `${file.kind === 'image' ? '!' : ''}[${file.name.replace(/[[\]]/g, '')}](/api/files/${file.id})`;
 
 export class ChatStore {
+  // By fork: the user message the terminal session answered, and the answer its further parts go
+  // into while it stays open (answer-parts.ts). Kept in memory, as the runner's open answers are.
+  private readonly terminalAnswers = new Map<string, { userMessageId: string; open: OpenAnswer }>();
+
   // Set by the run store, which keeps them: a run the page gets carries its fork's tasks.
   backgroundTasksOf: BackgroundTasksOf = () => [];
   private readonly forkRunOf = (row: ForkRunRow): ForkRun => ({
@@ -1299,16 +1304,66 @@ export class ChatStore {
     return toMessage(message);
   }
 
-  // What the terminal writes into a fork: an answer to its newest message, or, in reply to its own
-  // newest answer, the reply to the Brief ask, which posts nothing. Null for that.
+  // What the terminal writes into a fork: an answer to its newest message; a further part of that
+  // answer, such as a final report after a progress one, in reply to the same message; or, in reply
+  // to its own newest answer, the reply to the Brief ask, which posts nothing. Null for that.
   addTerminalReply(input: { shimId: string; forkId: string; inReplyTo: string; content: string }) {
     const fork = this.requireForkRow(input.forkId);
     this.requireAttachedShim(fork.exploration_id, input.shimId);
     const tip =
       this.replyTipId(fork.id) === input.inReplyTo ? this.requireMessageRow(input.inReplyTo) : null;
-    if (!tip || tip.role === 'user') return this.addAssistantMessage(input);
-    this.keepTerminalBrief(fork, tip, input.content);
-    return null;
+    if (tip?.role === 'assistant') {
+      this.keepTerminalBrief(fork, tip, input.content);
+      return null;
+    }
+    if (!tip && this.answersTerminalReply(fork.id, input)) return this.addTerminalPart(input);
+    const message = this.addAssistantMessage(input);
+    this.terminalAnswers.set(fork.id, {
+      userMessageId: input.inReplyTo,
+      open: { messageId: message.id, leaseId: input.shimId, lastPartAt: this.now() },
+    });
+    return message;
+  }
+
+  // A further part of the terminal's answer goes where a runner's part would: at the end of the
+  // open answer while it stays open, or else as a new answer. The session stands in for the lease.
+  private addTerminalPart(input: { shimId: string; forkId: string; content: string }) {
+    const answered = this.terminalAnswers.get(input.forkId)!;
+    const at = this.now();
+    const { open } = answered;
+    const { message } = this.addAnswerPart(input.forkId, {
+      content: input.content,
+      appendTo: (tipMessageId, readAtOf) =>
+        appendsToOpenAnswer(open, {
+          leaseId: input.shimId,
+          tipMessageId,
+          openReadAt: tipMessageId === open.messageId ? readAtOf(open.messageId) : null,
+          at,
+        })
+          ? open.messageId
+          : null,
+    });
+    answered.open = { messageId: message.id, leaseId: input.shimId, lastPartAt: at };
+    return message;
+  }
+
+  // Whether the terminal writes again to the user message it answered: still the fork's newest one,
+  // from the same session. A new user message, or another session, forgets that answer.
+  private answersTerminalReply(forkId: string, input: { shimId: string; inReplyTo: string }) {
+    const answered = this.terminalAnswers.get(forkId);
+    if (!answered) return false;
+    const newestUserMessage = this.db.get<{ id: string }>(
+      "SELECT id FROM messages WHERE fork_id = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1",
+      forkId,
+    );
+    if (
+      newestUserMessage?.id !== answered.userMessageId ||
+      answered.open.leaseId !== input.shimId
+    ) {
+      this.terminalAnswers.delete(forkId);
+      return false;
+    }
+    return answered.userMessageId === input.inReplyTo;
   }
 
   // What the terminal writes into a fork without a user message to answer, such as the result of a

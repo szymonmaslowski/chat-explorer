@@ -1,12 +1,14 @@
-// A runner fork answers in parts. A part goes at the end of the fork's open answer, so the reader
-// sees one answer grow, until something cuts it: then the part starts a new answer.
+// A runner fork, or the terminal session, answers in parts. A part goes at the end of the fork's open
+// answer, so the reader sees one answer grow, until something cuts it: then the part starts a new
+// answer.
 
 // How long an answer stays open after its last part.
 export const partCutAfterMs = 30_000;
 // Whether the reader's reading an answer cuts it, even while the turn that writes it runs.
 export const readCutsAnswer = true;
 
-// The answer a fork's parts go into, as remembered while a lease runs.
+// The answer a fork's parts go into, as remembered while a lease runs, or a terminal session
+// answers: `leaseId` is then the session's shim id.
 export interface OpenAnswer {
   messageId: string;
   leaseId: string;

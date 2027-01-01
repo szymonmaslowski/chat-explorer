@@ -10,7 +10,7 @@ import type { ArrangeBoardInput, ExplorationListItem } from '@chat-explorer/shar
 import { briefInstructionsMaxLength } from '@chat-explorer/shared/brief.js';
 import { claudeModels } from '@chat-explorer/shared/models.js';
 import { registryNames } from '@chat-explorer/shared/network.js';
-import { updateRule } from '@chat-explorer/shared/updates.js';
+import { furtherPartRule, updateRule } from '@chat-explorer/shared/updates.js';
 import {
   noteRequestNote,
   requestToolDescriptions,
@@ -357,7 +357,7 @@ export function createShim(options: ShimOptions) {
   server.registerTool(
     'add_message',
     {
-      description: `Write a message into a fork. A reply (kind 'reply', the default) answers the fork's last user message: inReplyTo is required and must be that message (the inReplyTo value from await_feedback). To answer a Brief ask from await_feedback, use its inReplyTo, your own last answer, with only the <brief> block or <brief-unchanged/>: nothing is posted, and the Brief is kept. An update (kind 'update') is a message nobody asked for, such as the result of a timer or a finished background task: it takes no inReplyTo, goes after whatever the fork ends with, and needs no reply. ${updateRule}`,
+      description: `Write a message into a fork. A reply (kind 'reply', the default) answers the fork's last user message: inReplyTo is required and must be that message (the inReplyTo value from await_feedback). ${furtherPartRule} To answer a Brief ask from await_feedback, use its inReplyTo, your own last answer, with only the <brief> block or <brief-unchanged/>: nothing is posted, and the Brief is kept. An update (kind 'update') is a message nobody asked for, such as the result of a timer or a finished background task: it takes no inReplyTo, goes after whatever the fork ends with, and needs no reply. ${updateRule}`,
       inputSchema: {
         forkId: z.string(),
         kind: z
