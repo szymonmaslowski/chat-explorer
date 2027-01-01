@@ -30,6 +30,16 @@ describe("a tool call's result as text", () => {
       'From a server',
     ],
     ['any other object, as JSON', { filePath: 'a.ts' }, '{\n  "filePath": "a.ts"\n}'],
+    [
+      'nothing for blocks with no text, as an image',
+      [{ type: 'image', source: { type: 'base64', data: 'iVBORw0KGgo' } }],
+      '',
+    ],
+    [
+      "nothing for a read image's data",
+      { type: 'image', file: { base64: 'iVBORw0KGgo', type: 'image/png' } },
+      '',
+    ],
   ])('is %s', (_, response, text) => {
     expect(toolResultText(response)).toBe(text);
   });

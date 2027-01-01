@@ -1,25 +1,28 @@
 import { cappedText } from './factory.js';
 
 // What a tool call returned, as text: as it came when it is text, the text of its blocks when it
-// is blocks, as the engine's stream gives a result. The terminal's hook gets the tool's own
-// response instead, an object for most tools: a command's output, a file's content, or the object
-// itself as JSON when it holds neither.
+// is blocks, as the engine's stream gives a result, with nothing for blocks such as an image. The
+// terminal's hook gets the tool's own response instead, an object for most tools: a command's
+// output, a file's content, nothing for an image, or the object itself as JSON otherwise.
 export function toolResultText(response: unknown): string {
   if (typeof response === 'string') return response;
   if (Array.isArray(response)) {
     const texts = response.flatMap((part: { type?: string; text?: string } | null) =>
       part?.type === 'text' && part.text ? [part.text] : [],
     );
-    return texts.length > 0 || response.length === 0 ? texts.join('\n') : JSON.stringify(response);
+    return texts.join('\n');
   }
   if (response === null || response === undefined) return '';
   if (typeof response !== 'object') return String(response);
   const fields = response as {
     stdout?: unknown;
     stderr?: unknown;
+    type?: unknown;
     content?: unknown;
-    file?: { content?: unknown };
+    file?: { content?: unknown; base64?: unknown };
   };
+  // An image's data would only show as noise, and could be megabytes to serialise.
+  if (fields.type === 'image' || fields.file?.base64 !== undefined) return '';
   if (typeof fields.stdout === 'string' || typeof fields.stderr === 'string') {
     return [fields.stdout, fields.stderr]
       .filter((text): text is string => typeof text === 'string' && text !== '')
