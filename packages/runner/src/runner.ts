@@ -14,7 +14,8 @@ import { copyWorkspace } from './workspace-copy.js';
 import type { MemoryGate } from './memory-gate.js';
 import type { RunnerConfig } from './runner-config.js';
 import { checkedAccess, checkedCopySource, checkedRunSpec, RunRefusedError } from './run-spec.js';
-import { cappedText, type FactoryLease, type FactoryRun } from '@chat-explorer/shared/factory.js';
+import type { FactoryLease, FactoryRun } from '@chat-explorer/shared/factory.js';
+import { keptToolResult } from '@chat-explorer/shared/tool-result.js';
 import {
   defaultFactoryTimings,
   FactoryWorker,
@@ -802,8 +803,8 @@ class ForkWorker {
         const stepId = event.toolUseId && this.stepsAwaitingResult.get(event.toolUseId);
         if (!stepId) return;
         this.stepsAwaitingResult.delete(event.toolUseId!);
-        // Cut here, as a factory transcript's entries are, so a long output isn't sent whole.
-        await client.activityResult(this.lease, stepId, cappedText(event.text).text);
+        // Masked and cut here, as the daemon keeps it, so a long output isn't sent whole.
+        await client.activityResult(this.lease, stepId, keptToolResult(event.text));
         return;
       }
       case 'text':
