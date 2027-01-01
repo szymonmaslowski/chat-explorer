@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Snapshot } from '@shared/types';
+import { answerAndEndTurn, fakeRunner, newChat } from './coordinator-helpers';
 import { attachFakeSession, deliverAndAnswer, detachFakeSession, test } from './helpers';
 
 test('moves a message and the ones after it into a new fork', async ({ page, request }) => {
@@ -40,4 +41,48 @@ test('moves a message and the ones after it into a new fork', async ({ page, req
   await page.goto(`/e/${explorationId}`);
   await expect(messages).toHaveCount(2);
   await expect(page.getByText('They run in Docker.')).toHaveCount(0);
+});
+
+test("says a coding fork's workspace is copied, and about how much, before it splits", async ({
+  page,
+  request,
+}) => {
+  const { explorationId, mainForkId } = await newChat(request, 'Build a cache');
+  const runner = fakeRunner(request);
+  // Each turn is claimed, answered and let go; the second reports the workspace's size.
+  const turn = async (content: string, workspaceBytes?: number) => {
+    const { lease } = await runner.call('claim', {
+      runnerId: 'e2e-runner',
+      explorationId,
+      waitMs: 5_000,
+    });
+    const leaseId: string = lease.leaseId;
+    await runner.call(`forks/${mainForkId}/input`, { leaseId });
+    await answerAndEndTurn(request, runner, {
+      explorationId,
+      forkId: mainForkId,
+      leaseId,
+      content,
+    });
+    if (workspaceBytes !== undefined) {
+      await runner.call(`forks/${mainForkId}/workspace-size`, { leaseId, bytes: workspaceBytes });
+    }
+    await runner.call(`forks/${mainForkId}/release`, { leaseId });
+  };
+  await turn('Sketched.');
+  await request.post(`/api/explorations/${explorationId}/submit`, {
+    data: { forkId: mainForkId, globalMessage: 'And the tests?' },
+  });
+  await turn('Tested.', 5 * 1024 ** 2);
+  await request.patch(`/api/forks/${mainForkId}/coding`, { data: { coding: true } });
+  await page.goto(`/e/${explorationId}`);
+
+  const second = page.locator('.message.user').last();
+  await second.getByRole('button', { name: 'Move from here into a new fork' }).click();
+
+  await expect(
+    second.getByRole('button', {
+      name: /^Confirm: its workspace is copied, about 5 MB, as of .+/,
+    }),
+  ).toBeVisible();
 });

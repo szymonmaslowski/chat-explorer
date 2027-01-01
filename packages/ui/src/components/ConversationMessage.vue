@@ -36,6 +36,8 @@ const props = defineProps<{
   answeredPart: AnsweredPartLookup;
   forkable: boolean;
   splittable: boolean;
+  // What confirming the split says, as for a coding fork whose workspace is copied.
+  splitConfirm?: string;
   // Counted back from the fork's newest answer, which is 0; null for the user's messages.
   answerIndex: number | null;
   // The next answer on the fork's path, or null when this is the newest answer.
@@ -284,6 +286,7 @@ onMounted(findBlocks);
         <ConfirmButton
           v-if="splittable"
           label="Move from here into a new fork"
+          :armed-label="splitConfirm"
           class="icon-button header-button"
           title="Move this message and the ones after it into a new fork"
           @confirm="emit('split')"
