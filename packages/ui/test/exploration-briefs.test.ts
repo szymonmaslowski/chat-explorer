@@ -1,5 +1,5 @@
 import type { ForkBrief } from '@shared/brief';
-import type { ChangeSet } from '@shared/types';
+import type { ChangeSet, Fork } from '@shared/types';
 import { expect, it, vi } from 'vitest';
 
 vi.mock('../src/api', async (importOriginal) => {
@@ -83,4 +83,25 @@ it("keeps Briefs in the device's copy of the chat, and reads a copy made before 
   const fromOlder = emptyState('e');
   applyStoredChat(fromOlder, older, { withPending: false });
   expect(fromOlder.briefs.size).toBe(0);
+});
+
+it("takes a split's Briefs: the new fork's, and none for the fork whose Brief moved to it", () => {
+  const state = emptyState('e');
+  applyEvent(state, { type: 'brief.updated', brief: brief() });
+  const newFork = { id: 'f2', parentForkId: 'f1' } as Fork;
+
+  applyEvent(state, {
+    type: 'fork.split',
+    fork: newFork,
+    forks: [newFork],
+    messages: [],
+    comments: [],
+    bookmarks: [],
+    activities: [],
+    notes: [],
+    forkRuns: [],
+    briefs: [brief({ forkId: 'f2' })],
+  });
+
+  expect([...state.briefs.values()]).toEqual([brief({ forkId: 'f2' })]);
 });
