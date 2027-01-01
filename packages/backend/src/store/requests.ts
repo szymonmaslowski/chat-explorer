@@ -742,7 +742,7 @@ export class RequestStore {
           decidedBy: 'user',
           reason,
         })),
-        { at, by: 'user', rejected: reason },
+        { at, by: 'user', rejectionReason: reason },
       );
       if (creators.size === 0) return;
       const cards = this.db.all<ActionRequestRow>(
@@ -768,7 +768,8 @@ export class RequestStore {
           ];
         });
         if (dependents.length === 0) continue;
-        this.record(card, dependents, { at, by: 'user', rejected: null });
+        // The user's reason, and the card's reason box, stay as they were: this Reject wasn't theirs.
+        this.record(card, dependents, { at, by: 'user' });
         changed.add(card.id);
       }
     });
@@ -1241,14 +1242,15 @@ export class RequestStore {
 
   // Saves decided items on their card, and the card's latest decision. The card's areas add up;
   // its draft keeps only the edits of items still waiting, without the reason once a Reject used
-  // it, or the areas once an Approve did. rejected is the reason of a Reject.
+  // it, or the areas once an Approve did.
   private record(
     row: ActionRequestRow,
     decided: RequestItem[],
     decision: {
       at: number;
       by: RequestDecider;
-      rejected?: string | null;
+      // A Reject's reason, null without one; left out for any other decision.
+      rejectionReason?: string | null;
       allowed?: AutonomousArea[];
       deferred?: boolean;
       // The agent heard the outcome in its tool's result.
@@ -1268,7 +1270,7 @@ export class RequestStore {
             items: draft.items
               .filter((entry) => waiting.has(entry.id))
               .map((entry) => ({ ...entry, selected: true })),
-            ...(decision.rejected !== undefined && { reason: '' }),
+            ...(decision.rejectionReason !== undefined && { reason: '' }),
             ...(decision.allowed && { allowAreas: [] }),
           }
         : null;
@@ -1288,8 +1290,8 @@ export class RequestStore {
       status,
       decision.by,
       decision.at,
-      decision.rejected !== undefined ? 1 : 0,
-      decision.rejected ?? null,
+      decision.rejectionReason !== undefined ? 1 : 0,
+      decision.rejectionReason ?? null,
       JSON.stringify(allowed),
       decision.deferred ? 1 : 0,
       kept && JSON.stringify(kept),

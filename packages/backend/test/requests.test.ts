@@ -1453,6 +1453,28 @@ describe('review fixes', () => {
     });
   });
 
+  it("keeps the reason saved on another fork's card when a Reject here rejects an item of it", () => {
+    const { store, requests, mainForkId, answer } = setup();
+    const fork = requests.request(mainForkId, 'terminal', forkAction());
+    const child = store.forkAtAnswer(answer.id);
+    store.addRunnerAnswer(child.id, 'Child answer.');
+    const move = requests.request(child.id, 'fork', {
+      kind: 'board',
+      input: { action: 'move_fork', forkId: fork.forkId!, column: null },
+    });
+    requests.request(child.id, 'fork', forkAction({ title: 'Other' }));
+    requests.saveDraft(move.requestId, { items: [], reason: 'Typed on B', allowAreas: [] });
+
+    requests.decide(fork.requestId, { decision: 'reject', reason: 'Not A' });
+
+    expect(requests.get(move.requestId)).toMatchObject({
+      status: 'waiting',
+      reason: null,
+      items: [{ outcome: 'rejected', reason: null }, { outcome: null }],
+      draft: { reason: 'Typed on B' },
+    });
+  });
+
   it('refuses to approve an item on a fork whose item ran and failed', () => {
     const { store, requests, mainForkId, answer } = setup(capabilities);
     const fork = requests.request(mainForkId, 'terminal', forkAction());
