@@ -85,8 +85,8 @@ export interface RequestItem {
   detail: string | null;
   // The fork, note, group or message it made.
   resultId: string | null;
-  // Where things stood on the board when Claude asked, for a board item. The daemon records it;
-  // Claude's input and the user's edits never reach it. Left out of cards made before it existed,
+  // Where things stood on the board when the agent asked, for a board item. The daemon records it;
+  // the agent's input and the user's edits never reach it. Left out of cards made before it existed,
   // and of a column being added.
   before?: BoardBefore | undefined;
 }
@@ -302,7 +302,7 @@ export function describeAction(action: RequestAction): string {
   }
 }
 
-// Columns stay as Claude named them, by id or by name, and forks by id: the card shows the names
+// Columns stay as the agent named them, by id or by name, and forks by id: the card shows the names
 // and titles it knows.
 function describeBoardInput(input: ArrangeBoardInput): string {
   const column = input.column ?? '';
