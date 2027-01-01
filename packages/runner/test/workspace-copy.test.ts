@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   lstatSync,
   mkdirSync,
@@ -63,7 +64,7 @@ describe("copying a coding fork's workspace", () => {
     mkdirSync(to);
     writeFileSync(join(to, 'kept.txt'), 'already here');
 
-    await expect(copyWorkspace(from, to)).rejects.toThrow("The new fork's workspace isn't empty.");
+    await expect(copyWorkspace(from, to)).rejects.toThrow("The new fork's workspace isn't empty");
 
     expect(readdirSync(to)).toEqual(['kept.txt']);
   });
@@ -75,6 +76,26 @@ describe("copying a coding fork's workspace", () => {
     await expect(copyWorkspace(from, to, guard)).rejects.toThrow('Too little free space.');
 
     expect(() => readdirSync(to)).toThrow();
+  });
+
+  it('leaves the new fork no files when the copy fails partway', async () => {
+    const { from, to } = setup();
+    writeFileSync(join(from, 'a-file.txt'), 'copied first');
+    // A named pipe is a file the copy refuses.
+    execFileSync('mkfifo', [join(from, 'src', 'pipe')]);
+
+    await expect(copyWorkspace(from, to)).rejects.toThrow();
+
+    expect(readdirSync(join(to, '..')).sort()).toEqual(['fork_a', 'outside']);
+  });
+
+  it("copies into the new fork's folder when it is there already, empty", async () => {
+    const { from, to } = setup();
+    mkdirSync(to);
+
+    await copyWorkspace(from, to);
+
+    expect(readFileSync(join(to, 'src', 'main.ts'), 'utf8')).toBe('export {};');
   });
 
   it('makes an empty workspace when the fork never had one', async () => {

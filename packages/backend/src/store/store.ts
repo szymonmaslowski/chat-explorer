@@ -163,7 +163,7 @@ function splitNoticeForNewFork(fork: ForkRow, newForkId: string, lastKeptId: str
 export function workspaceCopyNotice(forkId: string, fromForkId: string, error: string | null) {
   return error === null
     ? `This fork's workspace is a copy of fork ${fromForkId}'s, with its branch checked out: create a branch of your own, fork/${forkId}/<topic>, before you commit.`
-    : `This fork's workspace starts empty: the copy of fork ${fromForkId}'s failed (${error.slice(0, 500)}). Its files are still in fork ${fromForkId}'s workspace.`;
+    : `This fork's workspace wasn't copied from fork ${fromForkId}'s: ${error.slice(0, 500)} Its files are still in fork ${fromForkId}'s workspace.`;
 }
 
 // What the fork a split took messages from is told in front of its next message.
