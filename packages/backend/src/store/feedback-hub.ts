@@ -222,14 +222,14 @@ export class FeedbackHub {
     queueMicrotask(() => this.wakeWithFeedback(explorationId));
   }
 
-  // Asks still worth making: the session wrote that answer, the fork still ends with it, isn't
-  // archived, and its Brief still doesn't cover it.
+  // Asks still worth making: the session wrote that answer, the fork still ends with it (updates
+  // after it aside), isn't archived, and its Brief still doesn't cover it.
   private briefAsks(explorationId: string, shimId: string) {
     const owed = [...(this.briefAsksOwed.get(explorationId) ?? [])];
     return owed.flatMap(([forkId, { shimId: answeredBy, answerId }]) => {
       if (answeredBy !== shimId) return [];
       const fork = this.store.fork(forkId);
-      if (fork.tipMessageId !== answerId || fork.archivedAt !== null) return [];
+      if (this.store.replyTipId(forkId) !== answerId || fork.archivedAt !== null) return [];
       const text = this.store.briefAskAfterTurn(forkId, answerId);
       return text ? [{ forkId, inReplyTo: answerId, text }] : [];
     });

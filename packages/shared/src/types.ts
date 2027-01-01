@@ -6,6 +6,9 @@ import type { ActionRequest, AutonomousArea } from './requests.js';
 
 export type Role = 'user' | 'assistant';
 export type MessageSource = 'import' | 'live';
+// An update is an answer of the agent's that no user message asked for, such as the result of a timer
+// or a finished background task; every other message is a reply.
+export type MessageKind = 'reply' | 'update';
 // Who sent a user-role message: the owner, the factory's end message, or the main fork, which
 // coordinates the chat.
 export type MessageSender = 'user' | 'factory' | 'coordinator';
@@ -119,6 +122,7 @@ export interface Message {
   role: Role;
   content: string;
   source: MessageSource;
+  kind: MessageKind;
   // Null on an answer of Claude's.
   sender: MessageSender | null;
   createdAt: number;

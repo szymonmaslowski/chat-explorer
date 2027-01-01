@@ -50,6 +50,7 @@ const head = (id: string, parentId: string | null): MessageHead => ({
   role: 'user',
   sender: 'user',
   source: 'live',
+  kind: 'reply',
   createdAt: 0,
   readAt: null,
   answers: [],

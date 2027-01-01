@@ -14,14 +14,18 @@ export const strongestAttention = (attentions: (Attention | null | undefined)[])
 export const isUnread = (message: Pick<MessageHead, 'role' | 'readAt'>) =>
   message.role === 'assistant' && message.readAt === null;
 
-// A stopped turn handled the fork's last message without answering it.
+// A stopped turn handled the fork's last message without answering it. Updates of the fork after
+// that message answer nothing, so it still waits behind them.
 export function awaitsAnswer(
   fork: Fork,
   messages: Map<string, MessageHead>,
   run: ForkRun | undefined,
 ) {
   const lastId = fork.tipMessageId ?? fork.baseMessageId;
-  const last = lastId ? messages.get(lastId) : undefined;
+  let last = lastId ? messages.get(lastId) : undefined;
+  while (last?.kind === 'update' && last.forkId === fork.id) {
+    last = last.parentId ? messages.get(last.parentId) : undefined;
+  }
   return last?.role === 'user' && last.id !== run?.handledUpTo;
 }
 
