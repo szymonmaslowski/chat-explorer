@@ -9,7 +9,7 @@ import {
 } from './helpers';
 
 // A chat whose answer names its own fork three ways, a note, a made-up fork and a fork of another
-// chat.
+// chat. The note's chip is for note-chips.spec.ts: these tests look at the fork chips.
 async function chatWithReferences(request: APIRequestContext) {
   const { explorationId } = await (
     await request.post('/api/explorations', { data: { message: 'Link things for me' } })
@@ -34,17 +34,17 @@ async function chatWithReferences(request: APIRequestContext) {
   await attachFakeSession(request, explorationId);
   await deliverAndAnswer(request, explorationId, answer);
   await detachFakeSession(request);
-  return { explorationId: explorationId as string, forkId, noteId: note.id as string };
+  return { explorationId: explorationId as string, forkId };
 }
 
 test('fork ids, pasted addresses and paths in an answer become chips with no domain', async ({
   page,
   request,
 }) => {
-  const { explorationId, forkId, noteId } = await chatWithReferences(request);
+  const { explorationId, forkId } = await chatWithReferences(request);
   await page.goto(`/e/${explorationId}`);
   const answer = page.locator('.message.assistant .content');
-  const chips = answer.locator('a.ref-chip');
+  const chips = answer.locator('a.ref-chip[data-ref-kind="fork"]');
   await expect(chips).toHaveCount(4);
 
   // The id first, then the title.
@@ -54,9 +54,8 @@ test('fork ids, pasted addresses and paths in an answer become chips with no dom
     expect(href).toBe(`/e/${explorationId}`);
   }
 
-  // Code, an id nothing has, another chat's fork and a note stay as written.
+  // Code, an id nothing has and another chat's fork stay as written.
   await expect(answer.locator('code')).toHaveText(forkId);
-  await expect(answer).toContainText(noteId);
   await expect(answer).toContainText('fork_zzzzzzzzzz');
   await expect(answer).toContainText('/e/chat_aaaaaaaaaa/f/fork_bbbbbbbbbb');
 
@@ -88,7 +87,7 @@ test('a comment on text after a chip keeps its place, and the comment shows chip
   const { explorationId, forkId } = await chatWithReferences(request);
   await page.goto(`/e/${explorationId}`);
   const answer = page.locator('.message.assistant .content');
-  await expect(answer.locator('a.ref-chip')).toHaveCount(4);
+  await expect(answer.locator('a.ref-chip[data-ref-kind="fork"]')).toHaveCount(4);
 
   await page.evaluate(() => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -120,7 +119,7 @@ test('a comment on text after a chip keeps its place, and the comment shows chip
   // After a reload the comment is still found in the text that follows the chips: a tap on its
   // text opens its card again.
   await page.reload();
-  await expect(answer.locator('a.ref-chip')).toHaveCount(4);
+  await expect(answer.locator('a.ref-chip[data-ref-kind="fork"]')).toHaveCount(4);
   await clickQuotedText(page, 'A sentence after');
   await expect(page.locator('.comment-card', { hasText: 'Compare with' })).toBeVisible();
 });
@@ -129,14 +128,16 @@ test('the same chip works from another address of the app', async ({ page, reque
   const { explorationId } = await chatWithReferences(request);
   const other = baseURL!.replace('127.0.0.1', 'localhost');
   await page.goto(`${other}/e/${explorationId}`);
-  await page.locator('.message.assistant .content a.ref-chip').nth(1).click();
+  await page.locator('.message.assistant .content a.ref-chip[data-ref-kind="fork"]').nth(1).click();
   await expect(page).toHaveURL(`${other}/e/${explorationId}`);
 });
 
 test('a comment on text that holds a chip quotes the id as written', async ({ page, request }) => {
   const { explorationId, forkId } = await chatWithReferences(request);
   await page.goto(`/e/${explorationId}`);
-  await expect(page.locator('.message.assistant .content a.ref-chip')).toHaveCount(4);
+  await expect(
+    page.locator('.message.assistant .content a.ref-chip[data-ref-kind="fork"]'),
+  ).toHaveCount(4);
 
   // From "The fork" through the chip to "is", as a reader dragging over it would.
   await page.evaluate(() => {
