@@ -9,6 +9,7 @@ import type {
 import { resumeNote } from '@chat-explorer/runner/factory/factory-worker.js';
 import { Runner } from '@chat-explorer/runner/runner.js';
 import { defaultCodingLimits } from '@chat-explorer/runner/runner-config.js';
+import type { ContainerExit } from '@chat-explorer/shared/factory.js';
 import { factoryMessagePrefix } from '../src/store/store.js';
 import { createTestApp, seedConversation, testMachineToken } from './helpers.js';
 
@@ -27,7 +28,9 @@ type Reply =
   | string
   | 'hang'
   | { reply: string; then: () => void }
-  | { exit: { code: number | null; error?: string }; sleptMs?: number };
+  // `exit.exit`: what the container runtime said of the container, as the engine reads it;
+  // `sleptMs`: how long the host slept while the phase ran.
+  | { exit: { code: number | null; error?: string; exit?: ContainerExit }; sleptMs?: number };
 
 // Phases that answer each message with the next scripted reply, or with none when the script says
 // to hang, as a phase still working does. The workspace's one repository moves to a new head with
@@ -69,7 +72,11 @@ function fakeFactoryEngine(replies: Reply[]) {
     },
     startPhase(spec) {
       const listeners: ((event: EngineEvent) => void)[] = [];
-      const exitListeners: ((result: { code: number | null; error?: string }) => void)[] = [];
+      const exitListeners: ((result: {
+        code: number | null;
+        error?: string;
+        exit?: ContainerExit;
+      }) => void)[] = [];
       const phase: FakePhase = { spec, sent: [], stopped: false, killed: false };
       phases.push(phase);
       const exit = () =>
@@ -340,6 +347,26 @@ describe('a factory run driven by the runner', () => {
     expect(factory.runDetail(run().id).phases[0]).toMatchObject({ outcome: null, endedAt: null });
   });
 
+  it('records out of memory from the container runtime, worded with the limit', async () => {
+    const exit: ContainerExit = {
+      code: 137,
+      stderrTail: '',
+      outOfMemory: true,
+      signal: 'SIGKILL',
+      memoryLimit: '2g',
+    };
+    const { makeRunner, factory, mainForkId, run } = setup([{ exit: { code: 137, exit } }]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    const failure =
+      "The Builder's container stopped before it answered: out of memory (2 GB limit).";
+    expect(factory.runDetail(run().id).phases).toMatchObject([{ failure, exit }]);
+    expect(run().progress.stopDetail).toBe(failure);
+  });
+
   it('records why a phase failed whose container stopped without answering, in words and as facts', async () => {
     const { makeRunner, factory, mainForkId, run } = setup([
       { exit: { code: 1, error: 'npm warn old lockfile\nError: cannot find module' } },
@@ -547,6 +574,63 @@ describe('a phase whose container stops before it answers', () => {
           "The Builder's container stopped before it answered, twice: first exited with code 0; then stopped with no exit code.",
       },
     });
+  });
+
+  // What the container runtime said of a container a signal stopped, killed for memory or not.
+  const killed = (code: number | null, outOfMemory: boolean): ContainerExit => ({
+    code,
+    stderrTail: '',
+    outOfMemory,
+    signal: 'SIGKILL',
+    memoryLimit: '2g',
+  });
+
+  it('fails at once, with no resume, when the kernel killed it for memory, even after a sleep', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup([
+      { exit: { code: 137, exit: killed(137, true) }, sleptMs: 10 * 60_000 },
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    expect(phases).toHaveLength(1);
+    expect(run().progress.stopDetail).toBe(
+      "The Builder's container stopped before it answered: out of memory (2 GB limit). The computer slept during the phase.",
+    );
+  });
+
+  it('fails at once, with no resume, when a signal stopped it with no exit code and no sleep', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup([
+      { exit: { code: null, exit: killed(null, false) } },
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'stopped');
+
+    expect(phases).toHaveLength(1);
+    expect(run().progress.stopDetail).toBe(
+      "The Builder's container stopped before it answered: killed by SIGKILL.",
+    );
+  });
+
+  it('goes on once after a signal stopped it while the host slept', async () => {
+    const { makeRunner, factory, mainForkId, run, phases } = setup([
+      { exit: { code: 137, exit: killed(137, false) }, sleptMs: 10 * 60_000 },
+      builderReply(),
+      approve,
+    ]);
+    factory.start(mainForkId, 'Add a save button');
+
+    makeRunner().start();
+    await until(() => run().state === 'done');
+
+    expect(phases.map((phase) => [phase.spec.role, phase.spec.resume])).toEqual([
+      ['builder', false],
+      ['builder', true],
+      ['reviewer', false],
+    ]);
   });
 
   it('fails at once, with no resume, when the container exits with an error code and stderr', async () => {

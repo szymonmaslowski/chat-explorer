@@ -1,7 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { capabilitiesReport } from './capabilities.js';
-import { claudeCodeEngine, containerName, factoryFolders, forkFolders } from './claude-engine.js';
+import {
+  claudeCodeEngine,
+  containerName,
+  factoryFolders,
+  forkFolders,
+  phaseContainerName,
+} from './claude-engine.js';
+import { removeLeftoverPhaseContainers } from './factory/phase-exit.js';
 import { reviewAppHost, reviewGate, unconfiguredGate } from './factory/review-gate.js';
 import { diskGuard } from './disk-guard.js';
 import { runnerEnginePaths } from './engine-paths.js';
@@ -149,6 +156,8 @@ export async function startRunner(options: StartRunnerOptions) {
     enginePaths.forksPath,
     (forkId) => factoryFolders(enginePaths, forkId).credentials,
   );
+  // Before this runner claims a run: no phase of its own runs yet, so any phase container is left.
+  await removeLeftoverPhaseContainers(runtime, phaseContainerName(''));
   const workspaceOf = (fork: { forkId: string; explorationId: string }) =>
     forkFolders(enginePaths, { ...fork, coding: true }).work;
   // The first tokens are fetched before any fork runs; a failure is logged, and a fork that uses
