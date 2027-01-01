@@ -40,6 +40,7 @@ import type {
   ExplorationView,
   FileKind,
   ForkAwareness,
+  ForkRun,
   ForkSplit,
   MessageKind,
   MessageSender,
@@ -56,6 +57,7 @@ import type {
   Role,
   Snapshot,
   ActivitySummary,
+  BackgroundTask,
   ChangeKind,
   ChangeSet,
   LightSnapshot,
@@ -117,6 +119,9 @@ const clearAttachment =
 
 // What the feedback hub adds to a snapshot or a change set: the terminal session's state.
 type SessionFields = 'sessionStatus' | 'runnerOffline' | 'terminalAttached' | 'notListeningSince';
+
+// The background tasks the runner reported for a fork's run, which the run store keeps in memory.
+export type BackgroundTasksOf = (row: ForkRunRow) => BackgroundTask[];
 
 export interface NewMessage {
   role: Role;
@@ -273,6 +278,13 @@ const fileLink = (file: FileRow) =>
   `${file.kind === 'image' ? '!' : ''}[${file.name.replace(/[[\]]/g, '')}](/api/files/${file.id})`;
 
 export class ChatStore {
+  // Set by the run store, which keeps them: a run the page gets carries its fork's tasks.
+  backgroundTasksOf: BackgroundTasksOf = () => [];
+  private readonly forkRunOf = (row: ForkRunRow): ForkRun => ({
+    ...toForkRun(row),
+    backgroundTasks: this.backgroundTasksOf(row),
+  });
+
   constructor(
     private readonly db: Database,
     private readonly bus: EventBus,
@@ -334,7 +346,9 @@ export class ChatStore {
     };
   }
 
-  listExplorations(view: ExplorationView = 'active'): Omit<ExplorationListItem, 'sessionStatus'>[] {
+  listExplorations(
+    view: ExplorationView = 'active',
+  ): Omit<ExplorationListItem, 'sessionStatus' | 'backgroundTasks'>[] {
     const filters: Record<ExplorationView, string> = {
       active: 'deleted_at IS NULL AND archived_at IS NULL ORDER BY updated_at DESC',
       archived: 'deleted_at IS NULL AND archived_at IS NOT NULL ORDER BY archived_at DESC',
@@ -428,7 +442,7 @@ export class ChatStore {
         .map(toBookmark),
       forkRuns: this.db
         .all<ForkRunRow>('SELECT * FROM fork_runs WHERE exploration_id = ?', explorationId)
-        .map(toForkRun),
+        .map(this.forkRunOf),
       briefs: this.db
         .all<ForkBriefRow>(
           `SELECT fork_briefs.* FROM fork_briefs JOIN forks ON forks.id = fork_briefs.fork_id
@@ -597,7 +611,7 @@ export class ChatStore {
       case 'bookmark':
         return push(set.bookmarks, row<BookmarkRow>('bookmarks'), toBookmark);
       case 'fork_run':
-        return push(set.forkRuns, row<ForkRunRow>('fork_runs', 'fork_id'), toForkRun);
+        return push(set.forkRuns, row<ForkRunRow>('fork_runs', 'fork_id'), this.forkRunOf);
       case 'fork_brief': {
         const found = this.db.get<ForkBriefRow>(
           `SELECT fork_briefs.* FROM fork_briefs JOIN forks ON forks.id = fork_briefs.fork_id
@@ -950,7 +964,7 @@ export class ChatStore {
     const runs = new Map(
       this.db
         .all<ForkRunRow>('SELECT * FROM fork_runs WHERE exploration_id = ?', explorationId)
-        .map((row) => [row.fork_id, toForkRun(row)]),
+        .map((row) => [row.fork_id, this.forkRunOf(row)]),
     );
     return this.db
       .all<ForkRow & { message_count: number; awaiting_answer: number }>(
@@ -2339,7 +2353,7 @@ export class ChatStore {
         .map(toNote),
       forkRuns: this.db
         .all<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId)
-        .map(toForkRun),
+        .map(this.forkRunOf),
       briefs: this.db
         .all<ForkBriefRow>(
           `SELECT * FROM fork_briefs

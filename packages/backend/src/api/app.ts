@@ -513,6 +513,7 @@ export function createApp(options: AppOptions) {
     const explorations: ExplorationListItem[] = store.listExplorations(view).map((exploration) => ({
       ...exploration,
       sessionStatus: view === 'deleted' ? 'detached' : hub.status(exploration.id),
+      backgroundTasks: options.runs.backgroundTasksIn(exploration.id),
     }));
     return context.json(explorations);
   });

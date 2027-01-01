@@ -1973,3 +1973,80 @@ describe('the runner', () => {
     });
   });
 });
+
+describe("a runner fork's background tasks", () => {
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const finished = (answer: string) =>
+    ({ type: 'turn-finished', answer, failed: false, contextWindow: null }) as const;
+
+  it('keep an idle engine from being let go until the last one ends', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId } = setup({ idleCloseMs: 50 });
+    runner.start();
+    store.submit(explorationId, mainForkId, 'Watch the tests');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    engineRuns[0]!.emit({ type: 'task-started', taskId: 'b1', command: 'pnpm test --watch' });
+    engineRuns[0]!.emit(finished('Watching them.'));
+
+    await sleep(200);
+    const keptWhileRunning = !engineRuns[0]!.stopped;
+    engineRuns[0]!.emit({ type: 'task-ended', taskId: 'b1' });
+
+    expect(keptWhileRunning).toBe(true);
+    await until(() => engineRuns[0]!.stopped);
+    await runner.stop();
+  });
+
+  it('keep a silent turn from being failed as stuck until the last one ends', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId } = setup({ stuckMs: 100 });
+    runner.start();
+    store.submit(explorationId, mainForkId, 'Wait for the build');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    engineRuns[0]!.emit({ type: 'task-started', taskId: 'b1', command: 'pnpm build' });
+
+    await sleep(300);
+    const statusWhileRunning = store.snapshot(explorationId).forkRuns[0]?.status;
+    engineRuns[0]!.emit({ type: 'task-ended', taskId: 'b1' });
+
+    expect([statusWhileRunning, engineRuns[0]!.stopped]).toEqual(['working', false]);
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'failed');
+    await runner.stop();
+  });
+
+  it('go to the daemon as they change, and show on the fork’s run', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId } = setup();
+    runner.start();
+    store.submit(explorationId, mainForkId, 'Watch the tests');
+    await until(() => engineRuns[0]?.sent.length === 1);
+
+    engineRuns[0]!.emit({ type: 'task-started', taskId: 'b1', command: 'pnpm test --watch' });
+    await until(() => store.snapshot(explorationId).forkRuns[0]!.backgroundTasks.length === 1);
+    const running = store.snapshot(explorationId).forkRuns[0]!.backgroundTasks;
+    engineRuns[0]!.emit({ type: 'tasks-changed', tasks: [] });
+    await until(() => store.snapshot(explorationId).forkRuns[0]!.backgroundTasks.length === 0);
+
+    expect(running).toEqual([
+      { id: 'b1', command: 'pnpm test --watch', startedAt: expect.any(Number) },
+    ]);
+    await runner.stop();
+  });
+
+  it('end in a turn the engine starts by itself, which posts what it says', async () => {
+    const { runner, engineRuns, store, explorationId, mainForkId, messages } = setup();
+    runner.start();
+    store.submit(explorationId, mainForkId, 'Run the tests in the background');
+    await until(() => engineRuns[0]?.sent.length === 1);
+    engineRuns[0]!.emit({ type: 'task-started', taskId: 'b1', command: 'pnpm test' });
+    engineRuns[0]!.emit(finished('Started them.'));
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+
+    engineRuns[0]!.emit({ type: 'task-ended', taskId: 'b1' });
+    engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'working');
+    engineRuns[0]!.emit(finished('The tests passed.'));
+
+    await until(() => messages().at(-1)?.text === 'The tests passed.');
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+    expect(messages().at(-2)?.text).toBe('Started them.');
+    await runner.stop();
+  });
+});

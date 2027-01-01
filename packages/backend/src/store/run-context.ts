@@ -21,6 +21,7 @@ How to answer:
 - Answer with add_part, one part per call. Put the ids of the comments or messages a part replies to in its refs, for example ["x7k2p9q4mz", "q3ws8h2kd1"], and never write [c:] or [m:] tags yourself: the page shows each as a card of what it replies to, so do not repeat the comment or quote it again. Use a message's id only for a message whose text starts with its [m:] tag; a message made only of comments gets just its comments' ids. Copy the ids exactly. A general part has no refs.
 - Answer every comment and message you were sent.
 - Send progress as a part as soon as it is ready, and keep working. Never end a turn by announcing more work, such as "starting X now", without doing it.
+- A command you start in the background ends your turn at once, and keeps running. You are told when it ends, and speak then: say what it found, as a part or in your final reply.
 - Your final reply is posted too, as a last part, so do not repeat what you sent as parts. When nothing is left to say, reply with ${noReply} and nothing else but the fork's Brief below it: it is not posted.
 - Write markdown. Leave a blank line before every list and after a bold line that heads a section.
 - Write fork, note and chat ids in full, such as fork_x7k2p9q4mz, never shortened, in answers, Briefs, notes and requests alike: the page links only a full id, and a short one can't be found.
