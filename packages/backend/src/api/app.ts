@@ -30,6 +30,7 @@ import {
   type LightSnapshot,
   type Snapshot,
 } from '@chat-explorer/shared/types.js';
+import { maxNamedForks } from '@chat-explorer/shared/updates.js';
 import { StoreError } from '../store/errors.js';
 import { newId } from '../store/ids.js';
 import type { EventBus } from '../store/event-bus.js';
@@ -250,7 +251,15 @@ const addMessageBody = z.discriminatedUnion('kind', [
   }),
 ]);
 const forkSummaryBody = shimBody.extend({ summary: z.string() });
-const sessionUpdateBody = z.object({ content: z.string().min(1) });
+const sessionUpdateBody = z.object({
+  content: z.string().min(1),
+  forkIds: z
+    .array(z.string())
+    .default([])
+    .transform((ids) => ids.slice(0, maxNamedForks)),
+});
+// How the turn's update starts in a fork it named, other than the main fork.
+export const namedForkUpdateLead = 'Work this session did about this fork:';
 const requestToolBody = shimBody.extend({
   tool: z.string(),
   args: z.record(z.string(), z.unknown()),
@@ -1115,17 +1124,31 @@ export function createApp(options: AppOptions) {
     });
   });
 
-  // Work a turn did without posting to the chat, as an update in its main fork.
+  // Work a turn did without posting to the chat, as an update in its main fork, and in each fork of
+  // the chat the turn named. The main fork's comes first, so a fork that can't take one, such as an
+  // archived one, loses no other; ids of no fork of the chat are passed over.
   internal.post('/sessions/:sessionId/update', async (context) => {
-    const { content } = sessionUpdateBody.parse(await context.req.json());
+    const { content, forkIds } = sessionUpdateBody.parse(await context.req.json());
     const session = endedTurnSession(context.req.param('sessionId'));
     if (!session) return context.json({ messageId: null });
-    const update = store.addTerminalUpdate({
-      shimId: session.shimId,
-      forkId: store.mainFork(session.explorationId).id,
-      content,
-    });
-    return context.json({ messageId: update.id }, 201);
+    const mainForkId = store.mainFork(session.explorationId).id;
+    const update = store.addTerminalUpdate({ shimId: session.shimId, forkId: mainForkId, content });
+    const forkMessageIds: string[] = [];
+    for (const forkId of new Set(forkIds)) {
+      if (forkId === mainForkId) continue;
+      // A fork of another chat is refused as not the session's, as is an id of no fork.
+      try {
+        const posted = store.addTerminalUpdate({
+          shimId: session.shimId,
+          forkId,
+          content: `${namedForkUpdateLead}\n\n${content}`,
+        });
+        forkMessageIds.push(posted.id);
+      } catch (error) {
+        if (!(error instanceof StoreError)) throw error;
+      }
+    }
+    return context.json({ messageId: update.id, forkMessageIds }, 201);
   });
 
   // The session ended its turn without waiting for feedback, and stays so: the page shows it paused.
