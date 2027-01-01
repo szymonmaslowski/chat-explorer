@@ -16,8 +16,6 @@ const props = defineProps<{
   answered?: boolean;
   // When this device got the newest step as the daemon sent it, if it did.
   newestArrivedAt?: number;
-  // What the one line says, when the page names the steps itself, as a factory phase does.
-  label?: string;
   // The steps are numbered, as the conversation shows a turn's.
   numbered?: boolean;
 }>();
@@ -101,7 +99,6 @@ const currentStep = computed(() => {
 const timedStep = computed(() => (open.value ? (currentStep.value?.loaded ?? null) : null));
 
 const shownLabel = computed(() => {
-  if (props.label !== undefined) return props.label;
   if (props.working) return `Working · ${stepCount.value}`;
   if (interrupted.value) return `Interrupted, retried · ${stepCount.value}`;
   return `Worked${duration.value} · ${stepCount.value}`;
