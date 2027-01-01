@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { keptToolResult, toolResultText } from '@chat-explorer/shared/tool-result.js';
 import { toolSummary } from '@chat-explorer/shared/tool-summary.js';
 import { type PendingFork } from '@chat-explorer/shared/protocol.js';
 
@@ -17,8 +18,18 @@ const maxTextLength = 500;
 // The session's own chat-explorer tools are how it answers; they are no steps of the answer.
 export const isChatExplorerTool = (toolName: string) => /^mcp__.*chat-explorer__/.test(toolName);
 
-export function postToolUseStep(toolName: string, toolInput: Record<string, unknown>) {
-  return isChatExplorerTool(toolName) ? null : toolSummary(toolName, toolInput);
+// The step a tool call makes, with what it returned: masked and cut as the daemon keeps it, so a
+// long output isn't sent whole within the hook's few seconds.
+export function postToolUseStep(
+  toolName: string,
+  toolInput: Record<string, unknown>,
+  toolResponse?: unknown,
+) {
+  if (isChatExplorerTool(toolName)) return { tool: null, result: null };
+  return {
+    tool: toolSummary(toolName, toolInput),
+    result: toolResponse === undefined ? null : keptToolResult(toolResultText(toolResponse)),
+  };
 }
 
 interface TranscriptLine {

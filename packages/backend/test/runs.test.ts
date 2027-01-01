@@ -266,6 +266,11 @@ describe("a tool step's result", () => {
       long,
       `${'a'.repeat(1_024)}\n\n[… 1976 characters left out …]\n\n${'z'.repeat(3_072)}`,
     ],
+    [
+      'with its secrets masked',
+      'git remote -v: https://x-access-token:ghs_abcdef123456@host/repo',
+      'git remote -v: https://x-access-token:ghs_[redacted]@host/repo',
+    ],
   ])('is kept on its step %s, and the page is told', (_, text, kept) => {
     const { add, record, store, events, explorationId } = toolStep();
     const step = add('tool');

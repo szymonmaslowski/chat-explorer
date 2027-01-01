@@ -38,7 +38,7 @@ import {
   tooLongBrief,
   tooLongBriefShownLength,
 } from '@chat-explorer/shared/brief.js';
-import { cappedText } from '@chat-explorer/shared/factory.js';
+import { keptToolResult } from '@chat-explorer/shared/tool-result.js';
 
 export const leaseMs = 60_000;
 
@@ -765,8 +765,9 @@ export class RunStore {
     return activity;
   }
 
-  // What a tool step's call returned, cut to its start and end. A split may have moved the step
-  // to another fork of the chat since, so it is found in the lease's chat.
+  // What a tool step's call returned, from the runner or the terminal's hook: its secrets masked,
+  // cut to its start and end. A split may have moved the step to another fork of the chat since, so
+  // it is found in the lease's chat.
   recordActivityResult(forkId: string, leaseId: string, activityId: string, text: string) {
     const lease = this.requireLease(forkId, leaseId);
     const row = this.db.get<ActivityRow>(
@@ -777,7 +778,7 @@ export class RunStore {
     if (!row) throw new StoreError('not_found', `Step ${activityId} not found.`);
     if (row.kind !== 'tool') throw new StoreError('invalid', 'Only a tool call has a result.');
     if (row.result !== null) throw new StoreError('invalid', 'The step has its result already.');
-    this.db.run('UPDATE activities SET result = ? WHERE id = ?', cappedText(text).text, activityId);
+    this.db.run('UPDATE activities SET result = ? WHERE id = ?', keptToolResult(text), activityId);
     const activity = toActivity(
       this.db.get<ActivityRow>('SELECT * FROM activities WHERE id = ?', activityId)!,
     );
@@ -1240,7 +1241,7 @@ export class RunStore {
   addShimActivity(
     forkId: string,
     shimId: string,
-    input: { afterMessageId?: string; kind: ActivityKind; text: string },
+    input: { afterMessageId?: string; kind: ActivityKind; text: string; result?: string | null },
   ) {
     const row = this.db.get<ForkRunRow>(
       'SELECT * FROM fork_runs WHERE fork_id = ? AND runner_id = ? AND lease_id IS NOT NULL',
@@ -1252,7 +1253,11 @@ export class RunStore {
     const afterMessageId = input.afterMessageId ?? followUp?.answerId;
     if (!afterMessageId) return null;
     if (followUp && input.afterMessageId === undefined) followUp.lastStepAt = this.now();
-    return this.addActivity(forkId, row.lease_id!, { ...input, afterMessageId });
+    const { result, ...step } = input;
+    const activity = this.addActivity(forkId, row.lease_id!, { ...step, afterMessageId });
+    // The hook reports a tool call once it returned, so its result comes with its step.
+    if (typeof result !== 'string' || step.kind !== 'tool') return activity;
+    return this.recordActivityResult(forkId, row.lease_id!, activity.id, result);
   }
 
   // The forks a session answered and still works on, without new messages from the user.

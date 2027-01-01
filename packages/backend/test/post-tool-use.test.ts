@@ -21,8 +21,21 @@ const assistantLine = (text: string, isSidechain = false) =>
 
 describe('the post-tool-use hook', () => {
   it("describes a tool call, but not the session's own chat-explorer tools", () => {
-    expect(postToolUseStep('Bash', { command: 'pnpm test' })).toBe('Running pnpm test');
-    expect(postToolUseStep('mcp__plugin_chat-explorer_chat-explorer__add_message', {})).toBeNull();
+    expect(postToolUseStep('Bash', { command: 'pnpm test' }).tool).toBe('Running pnpm test');
+    expect(
+      postToolUseStep('mcp__plugin_chat-explorer_chat-explorer__add_message', {}, 'Posted.'),
+    ).toEqual({ tool: null, result: null });
+  });
+
+  it('sends what the tool call returned with its step, masked and cut as the daemon keeps it', () => {
+    const stdout = `TOKEN=ghp_${'a'.repeat(36)}\n${'b'.repeat(2_000)}${'z'.repeat(3_072)}`;
+
+    const step = postToolUseStep('Bash', { command: 'env' }, { stdout, stderr: '' });
+
+    expect(step).toEqual({
+      tool: 'Running env',
+      result: `TOKEN=ghp_[redacted]\n${'b'.repeat(1_003)}\n\n[… 997 characters left out …]\n\n${'z'.repeat(3_072)}`,
+    });
   });
 
   it('keeps the text Claude wrote in the main conversation', () => {
@@ -107,6 +120,25 @@ describe('steps of an attached terminal session', () => {
     expect(store.snapshot(explorationId).activities.map((activity) => activity.text)).toEqual([
       'Found the cause.',
       'Running pnpm test',
+    ]);
+  });
+
+  it("keep what a tool call returned with its step, masked and cut as a runner step's result", async () => {
+    const { store, hub, step, explorationId, mainForkId } = setup();
+    store.submit(explorationId, mainForkId, 'Fix the build');
+    await hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 10 });
+    const result = `Authorization: Bearer abc123\n${'b'.repeat(2_000)}${'z'.repeat(3_072)}`;
+
+    await step({ texts: ['Found the cause.'], tool: 'Running env', result });
+
+    expect(
+      store.snapshot(explorationId).activities.map(({ text, result }) => ({ text, result })),
+    ).toEqual([
+      { text: 'Found the cause.', result: null },
+      {
+        text: 'Running env',
+        result: `Authorization: Bearer [redacted]\n${'b'.repeat(991)}\n\n[… 1009 characters left out …]\n\n${'z'.repeat(3_072)}`,
+      },
     ]);
   });
 
