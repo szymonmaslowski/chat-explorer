@@ -243,6 +243,7 @@ describe('fork briefs', () => {
       withBrief('Done.', 'Finished.'),
       handed,
     );
-    expect(final).toMatchObject({ content: 'Done.' });
+    // The final reply is the turn's last part, at the end of the answer still open.
+    expect(final).toMatchObject({ id: quick.id, content: 'The quick part.\n\nDone.' });
   });
 });

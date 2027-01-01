@@ -427,6 +427,7 @@ export class ChatStore {
       messages: messages.map(({ content, ...head }): MessageHead => ({
         ...head,
         answers: head.role === 'assistant' ? taggedIds(content) : [],
+        contentLength: content.length,
       })),
       activities: this.db
         .all<ActivityRow>(
@@ -1408,8 +1409,8 @@ export class ChatStore {
       );
   }
 
-  // An answer from a runner's turn. It goes after the fork's newest message, which may be one the
-  // reader sent while the agent was working; its tags say which messages it answers.
+  // A whole answer posted at once, after the fork's newest message, without the rule a runner's
+  // parts follow (`addAnswerPart`): tests use it to set up a chat.
   addRunnerAnswer(forkId: string, content: string) {
     const fork = this.requireWritableFork(forkId);
     const {
@@ -1419,6 +1420,108 @@ export class ChatStore {
     } = this.db.transaction(() => this.appendReply(fork, content));
     this.publishReply(fork.exploration_id, message, updatedFork, brief);
     return toMessage(message);
+  }
+
+  // A part of a runner's answer: at the end of the answer `appendTo` names, or as a new answer after
+  // the fork's newest message when it names none. `appendTo` decides inside the same transaction as
+  // the write, from the fork's newest message and the read marks as they are then, so a read that
+  // lands meanwhile can't be lost. A Brief given apart, or as a block ending the text, is kept with
+  // the answer the part lands in, replacing one kept with it before.
+  addAnswerPart(
+    forkId: string,
+    input: {
+      content: string;
+      brief?: string | undefined;
+      appendTo: (
+        tipMessageId: string | null,
+        readAtOf: (messageId: string) => number | null,
+      ) => string | null;
+    },
+  ) {
+    const fork = this.requireWritableFork(forkId);
+    const { content, update } = takeBrief(input.content);
+    if (content.trim() === '') {
+      throw new StoreError('invalid', 'A part needs some text besides its Brief.');
+    }
+    const briefUpdate =
+      input.brief === undefined
+        ? update
+        : { kind: 'new' as const, text: this.partBrief(input.brief) };
+    const text = repairMarkdown(content);
+    const written = this.db.transaction(() => {
+      const current = this.requireForkRow(forkId);
+      const openId = input.appendTo(
+        current.tip_message_id,
+        (messageId) => this.requireMessageRow(messageId).read_at,
+      );
+      let message: MessageRow;
+      if (openId) {
+        const open = this.requireMessageRow(openId);
+        this.db.run(
+          'UPDATE messages SET content = ? WHERE id = ?',
+          `${open.content}\n\n${text}`,
+          openId,
+        );
+        message = this.requireMessageRow(openId);
+      } else {
+        message = this.appendMessage(current, 'assistant', text, 'live').message;
+      }
+      this.keepFilesShownIn(message);
+      const brief = briefUpdate === null ? null : this.keepBrief(forkId, message.id, briefUpdate);
+      return { message, fork: this.requireForkRow(forkId), brief, created: !openId };
+    });
+    const { message, brief, created } = written;
+    if (created) {
+      this.publishReply(fork.exploration_id, message, written.fork, brief);
+    } else {
+      this.publish([
+        [fork.exploration_id, { type: 'message.updated', message: toMessage(message) }],
+      ]);
+      if (brief) this.publish([[fork.exploration_id, { type: 'brief.updated', brief }]]);
+    }
+    return { message: toMessage(message), created };
+  }
+
+  // A part that brings only the fork's Brief: kept with an answer the turn wrote, whose text it
+  // leaves as it is, replacing a Brief kept with that answer before.
+  keepPartBrief(forkId: string, messageId: string, text: string) {
+    const fork = this.requireWritableFork(forkId);
+    const brief = this.keepBrief(fork.id, messageId, { kind: 'new', text: this.partBrief(text) });
+    if (brief) this.publish([[fork.exploration_id, { type: 'brief.updated', brief }]]);
+    return brief;
+  }
+
+  private partBrief(text: string) {
+    const trimmed = text.trim();
+    if (trimmed === '') throw new StoreError('invalid', 'The Brief is empty.');
+    if (trimmed.length > briefMaxLength) {
+      throw new StoreError('invalid', briefTooLongNote(trimmed.length));
+    }
+    return trimmed;
+  }
+
+  // The tag line a part starts with: each id it replies to, as a comment's or else a message's tag,
+  // looked up in the chat. An id found in neither is refused, so the agent can fix it at once.
+  answerPartTags(explorationId: string, refs: string[]) {
+    const tags = refs.map((id) => {
+      const isComment = this.db.get<{ id: string }>(
+        'SELECT id FROM comments WHERE id = ? AND exploration_id = ?',
+        id,
+        explorationId,
+      );
+      if (isComment) return commentTag(id);
+      const isMessage = this.db.get<{ id: string }>(
+        'SELECT id FROM messages WHERE id = ? AND exploration_id = ?',
+        id,
+        explorationId,
+      );
+      if (isMessage) return messageTag(id);
+      throw new StoreError(
+        'invalid',
+        `No comment or message ${id} in this chat: put in refs only the ids of comments and messages you were sent.`,
+      );
+    });
+    return tags.join(' ');
   }
 
   // A message from the session answering the main fork, which supervises the chat's other forks.

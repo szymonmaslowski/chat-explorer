@@ -92,6 +92,7 @@ export interface ExplorationState {
 
 const eventTypes: ExplorationEvent['type'][] = [
   'message.added',
+  'message.updated',
   'messages.read',
   'fork.created',
   'fork.updated',
@@ -175,7 +176,12 @@ export const attemptKey = (attempt: Pick<Activity, 'forkId' | 'afterMessageId' |
 const headOf = ({ content, ...message }: Message): MessageHead => ({
   ...message,
   answers: message.role === 'assistant' ? taggedIds(content) : [],
+  contentLength: content.length,
 });
+
+// A text kept from before a part grew its answer, which the head knows by its length.
+const outOfDate = (head: MessageHead | undefined, content: string) =>
+  head?.contentLength !== undefined && head.contentLength !== content.length;
 
 function putMessage(state: ExplorationState, message: Message) {
   put(state.messages, message.id, headOf(message));
@@ -214,6 +220,10 @@ export function applyEvent(state: ExplorationState, event: ExplorationEvent) {
     case 'message.added':
       putMessage(state, event.message);
       put(state.forks, event.fork.id, event.fork);
+      break;
+    // A part grew an answer: the page shows its whole text as it is now.
+    case 'message.updated':
+      putMessage(state, event.message);
       break;
     case 'messages.read':
       applyReadChange(state, event.messageIds, event.readAt);
@@ -822,6 +832,10 @@ export function applySnapshot(
     for (const activity of snapshot.activities) countActivity(state, activity);
   } else {
     syncItems(state.messages, snapshot.messages, byId);
+    // The light load brings no texts: one kept from before its answer grew is loaded again.
+    for (const [id, content] of state.bodies) {
+      if (outOfDate(state.messages.get(id), content)) state.bodies.delete(id);
+    }
     syncItems(state.activitySummaries, snapshot.activitySummaries, attemptKey);
     state.seq = snapshot.seq;
   }
@@ -1149,19 +1163,30 @@ export function saveBodies(explorationId: string) {
 
 async function fetchBodies(state: ExplorationState, messageIds: string[]) {
   const stored = await readBodies(messageIds);
-  for (const [id, content] of stored) state.bodies.set(id, content);
-  const missing = messageIds.filter((id) => !stored.has(id));
-  for (let start = 0; start < missing.length; start += maxBodiesPerRequest) {
-    const bodies = await api.messageBodies(
-      state.explorationId,
-      missing.slice(start, start + maxBodiesPerRequest),
-    );
-    for (const body of bodies) {
-      state.bodies.set(body.id, body.content);
-      keepBody(state.explorationId, body.id, body.content);
-    }
+  const older = new Map<string, string>();
+  for (const [id, content] of stored) {
+    if (outOfDate(state.messages.get(id), content)) older.set(id, content);
+    else state.bodies.set(id, content);
   }
-  saveBodies(state.explorationId);
+  const missing = messageIds.filter((id) => !stored.has(id) || older.has(id));
+  try {
+    for (let start = 0; start < missing.length; start += maxBodiesPerRequest) {
+      const bodies = await api.messageBodies(
+        state.explorationId,
+        missing.slice(start, start + maxBodiesPerRequest),
+      );
+      for (const body of bodies) {
+        state.bodies.set(body.id, body.content);
+        keepBody(state.explorationId, body.id, body.content);
+      }
+    }
+  } catch (error) {
+    // Out of reach, an answer's text from before it grew beats none.
+    for (const [id, content] of older) if (!state.bodies.has(id)) state.bodies.set(id, content);
+    throw error;
+  } finally {
+    saveBodies(state.explorationId);
+  }
 }
 
 // Loads the texts of these messages that are not loaded yet: from the device, or else from the

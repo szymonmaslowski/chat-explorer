@@ -156,3 +156,29 @@ it("takes a tool call's result for a step the page has, and not for one it hasn'
     { ...step('activity_1'), result: 'Tests 12 passed' },
   ]);
 });
+
+it('swaps in the whole text of an answer a part grew, and what it answers', () => {
+  const state = emptyState('e');
+  const answer = {
+    id: 'a000000001',
+    explorationId: 'e',
+    forkId: 'f',
+    parentId: null,
+    role: 'assistant' as const,
+    content: 'First part.',
+    source: 'live' as const,
+    kind: 'reply' as const,
+    sender: null,
+    createdAt: 1,
+    readAt: null,
+  };
+  applyServerEvent(state, { type: 'message.updated', message: answer });
+
+  applyServerEvent(state, {
+    type: 'message.updated',
+    message: { ...answer, content: 'First part.\n\n[c:c000000002]\n\nSecond part.' },
+  });
+
+  expect(state.bodies.get('a000000001')).toBe('First part.\n\n[c:c000000002]\n\nSecond part.');
+  expect(state.messages.get('a000000001')).toMatchObject({ answers: ['c000000002'] });
+});

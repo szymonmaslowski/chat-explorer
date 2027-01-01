@@ -195,7 +195,8 @@ describe('runner API', () => {
       seenUpTo,
     });
     expect(final.status).toBe(201);
-    expect(final.body.content).toBe('Done.');
+    // The final reply is the turn's last part, at the end of the answer still open.
+    expect(final.body).toMatchObject({ id: quick.body.id, content: 'The quick part.\n\nDone.' });
     expect(store.forkBrief(mainForkId)).toMatchObject({
       text: 'Finished.',
       coversMessageId: final.body.id,

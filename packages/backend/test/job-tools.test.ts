@@ -70,22 +70,34 @@ describe('job tools', () => {
     );
   });
 
-  it('refuses the answer tool while the fork is asked for its Brief', async () => {
+  it('refuses a part while the fork is asked for its Brief', async () => {
     const { connect, call, lease, runs, store, mainForkId, question } = await setup();
     const client = await connect(lease.toolsToken);
-    await call(client, 'answer', { text: 'An answer with no Brief.' });
+    await call(client, 'add_part', { text: 'An answer with no Brief.' });
     const { briefAsk } = runs.finishTurn(mainForkId, lease.leaseId, question.id);
     expect(briefAsk).not.toBeNull();
     const count = store.readFork(mainForkId).messages.length;
 
-    const during = await call(client, 'answer', { text: "Here's the Brief, posted." });
+    const during = await call(client, 'add_part', { text: "Here's the Brief, posted." });
     expect(during).toMatchObject({ isError: true });
     expect(during.value).toMatch(/being asked for its Brief/);
     expect(store.readFork(mainForkId).messages).toHaveLength(count);
 
     // The ask's own turn ends, and the tool posts again.
     runs.finishTurn(mainForkId, lease.leaseId, question.id, { askedBrief: true });
-    expect((await call(client, 'answer', { text: 'Posted again.' })).isError).toBe(false);
+    expect((await call(client, 'add_part', { text: 'Posted again.' })).isError).toBe(false);
+  });
+
+  it('refuses a part that replies to an unknown id as a tool error naming it', async () => {
+    const { connect, call, lease } = await setup();
+    const client = await connect(lease.toolsToken);
+
+    const refused = await call(client, 'add_part', { refs: ['zzzzzzzzzz'], text: 'Here.' });
+
+    expect(refused).toMatchObject({
+      isError: true,
+      value: expect.stringContaining('No comment or message zzzzzzzzzz in this chat'),
+    });
   });
 
   it('offers no set_brief tool: the Brief comes in a reply', async () => {
@@ -101,7 +113,7 @@ describe('job tools', () => {
     const tools = (await client.listTools()).tools.map((tool) => tool.name);
     expect(tools).toEqual(
       expect.arrayContaining([
-        'answer',
+        'add_part',
         'set_fork_summary',
         'list_forks',
         'read_fork',
@@ -112,7 +124,7 @@ describe('job tools', () => {
       ]),
     );
 
-    await call(client, 'answer', { text: 'Noted, more soon.' });
+    await call(client, 'add_part', { text: 'Noted, more soon.' });
     await call(client, 'set_fork_summary', { summary: 'Caching notes' });
     // Notes wait for the user's approval, in one card; the group's id is known at once.
     const group = await call(client, 'add_note_group', { name: 'Facts' });
@@ -284,8 +296,9 @@ describe('job tools', () => {
     expect(without.value.brief).toBeNull();
 
     clock.now = 6_000_000;
-    const { value: posted } = await call(client, 'answer', {
-      text: 'Noted.\n\n<brief>\nWhere it stands.\n</brief>',
+    const { value: posted } = await call(client, 'add_part', {
+      text: 'Noted.',
+      brief: 'Where it stands.',
     });
     const first = await call(client, 'read_fork', { forkId: mainForkId, limit: 1 });
     expect(first.value.brief).toEqual({
@@ -309,10 +322,12 @@ describe('job tools', () => {
   });
 
   it('reads longer messages on request, in pages that stay within a tool result', async () => {
-    const { connect, call, lease, mainForkId } = await setup();
+    const { connect, call, lease, mainForkId, clock } = await setup();
     const client = await connect(lease.toolsToken);
-    await call(client, 'answer', { text: 'a'.repeat(30_000) });
-    await call(client, 'answer', { text: 'b'.repeat(30_000) });
+    await call(client, 'add_part', { text: 'a'.repeat(30_000) });
+    // Long enough after the first part that the second starts an answer of its own.
+    clock.now += 30_000;
+    await call(client, 'add_part', { text: 'b'.repeat(30_000) });
     const sizes = (page: { messages: { text: string; truncated: boolean }[] }) =>
       page.messages.map((message) => [message.text.length, message.truncated]);
 

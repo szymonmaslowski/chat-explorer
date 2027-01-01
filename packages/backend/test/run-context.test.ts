@@ -38,17 +38,6 @@ describe('the context of a new engine session', () => {
     );
   });
 
-  it('tells the agent where reply tags go and when to tag a message', () => {
-    const { store } = createTestStore();
-    const { mainFork } = store.createExploration({ messages: [{ role: 'user', content: 'Hi' }] });
-    const { systemPrompt } = buildRunContext(store, mainFork.id, {
-      resume: true,
-      pendingIds: new Set(),
-    });
-    expect(systemPrompt).toContain('on a line of their own followed by a blank line');
-    expect(systemPrompt).toContain('only for a message whose text starts with that tag');
-  });
-
   it('tells every fork to write its Brief, next to the summary line', () => {
     const { store } = createTestStore();
     const { mainFork } = store.createExploration({ messages: [{ role: 'user', content: 'Hi' }] });
@@ -60,12 +49,7 @@ describe('the context of a new engine session', () => {
     const brief = lines.findIndex((line) => line.startsWith("- The fork's Brief:"));
     expect(brief).toBeGreaterThan(-1);
     expect(lines[brief - 1]).toMatch(/^- set_fork_summary:/);
-    expect(lines[brief]).toMatch(
-      /end every final reply with one of these.*<brief>.*<brief-unchanged\/>/,
-    );
-    expect(systemPrompt).not.toContain('set_brief');
-    expect(lines[brief]).toContain(`<brief>, ${briefForm}, then </brief>`);
-    expect(systemPrompt).toContain("[no reply] and nothing else but the fork's Brief below it");
+    expect(lines[brief]).toContain(briefForm);
   });
 
   it("gives the terminal's skill the same Brief form as the agent", () => {

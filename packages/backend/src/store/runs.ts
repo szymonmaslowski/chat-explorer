@@ -14,6 +14,7 @@ import type {
   CodingCapacity,
   RunnerCapabilities,
 } from '@chat-explorer/shared/types.js';
+import { appendsToOpenAnswer, type OpenAnswer } from './answer-parts.js';
 import { StoreError } from './errors.js';
 import { FactoryStore } from './factory.js';
 import type { EventBus } from './event-bus.js';
@@ -86,8 +87,8 @@ export class RunStore {
   private expectedRunnerId: string | null = null;
   // Forks whose container should be replaced, by lease: a new lease is a new container already.
   private readonly restarts = new Set<string>();
-  // Leases whose engine is being asked for the fork's Brief: its reply is the Brief alone, so the
-  // answer tool posts nothing meanwhile.
+  // Leases whose engine is being asked for the fork's Brief: its reply is the Brief alone, so
+  // add_part posts nothing meanwhile.
   private readonly askingBrief = new Set<string>();
   // By lease: the Brief rules the engine's standing instructions hold, the chat's and the fork's,
   // which it got when it started. A change reaches a running engine once, in front of its next message.
@@ -132,6 +133,9 @@ export class RunStore {
     string,
     { leaseId: string; from?: string; base: string; target: string; seenAt: number }
   >();
+
+  // Per runner fork, the answer its parts go into while it stays open (answer-parts.ts).
+  private readonly openAnswers = new Map<string, OpenAnswer>();
 
   // The forks' factory runs, which restart a fork's container when a run starts and ends.
   readonly factory: FactoryStore;
@@ -533,6 +537,8 @@ export class RunStore {
       this.keepSessionEntry(this.turnAnswers.get(leaseId) ?? upToMessageId, options.sessionEntry);
     }
     this.turnAnswers.delete(leaseId);
+    // The next turn starts an answer of its own.
+    if (this.openAnswers.get(forkId)?.leaseId === leaseId) this.openAnswers.delete(forkId);
     // A turn's end looks after the Brief itself, so an ask the reader made meanwhile is done.
     if (!options.more) {
       this.briefAsks.delete(forkId);
@@ -560,15 +566,58 @@ export class RunStore {
     return { briefAsk };
   }
 
-  answer(forkId: string, leaseId: string, content: string) {
-    this.requireLease(forkId, leaseId);
-    if (this.askingBrief.has(leaseId)) {
-      throw new StoreError(
-        'invalid',
-        'This fork is being asked for its Brief: reply with only the <brief> block, and post nothing.',
-      );
+  // A part of the turn's answer, from the add_part tool: its text, starting with the tags of the
+  // comments and messages it replies to, and the fork's Brief, either or both. A part with only a
+  // Brief keeps it with the turn's newest answer, and is refused when the turn has written none.
+  addPart(
+    forkId: string,
+    leaseId: string,
+    part: { refs?: string[] | undefined; text?: string | undefined; brief?: string | undefined },
+  ) {
+    const row = this.requireLease(forkId, leaseId);
+    this.refuseWhileAskingBrief(leaseId);
+    const text = part.text?.trim() ? part.text : undefined;
+    const refs = part.refs ?? [];
+    if (text === undefined) {
+      if (refs.length > 0) throw new StoreError('invalid', 'refs go with a part that has text.');
+      if (part.brief === undefined)
+        throw new StoreError('invalid', 'A part needs text or a Brief.');
+      const answerId = this.turnAnswers.get(leaseId);
+      if (!answerId) {
+        throw new StoreError(
+          'invalid',
+          'This turn has written no answer yet, so the Brief was lost: send it again with text.',
+        );
+      }
+      this.chats.keepPartBrief(forkId, answerId, part.brief);
+      return { messageId: answerId };
     }
-    const message = this.chats.addRunnerAnswer(forkId, content);
+    const tags = refs.length > 0 ? this.chats.answerPartTags(row.exploration_id, refs) : null;
+    const message = this.answer(forkId, leaseId, tags ? `${tags}\n\n${text}` : text, part.brief);
+    return { messageId: message.id };
+  }
+
+  // A part of the turn's answer, or the reply that ends the turn, whose tags aren't checked: at the
+  // end of the fork's open answer while it stays open, or else as a new answer.
+  answer(forkId: string, leaseId: string, content: string, brief?: string) {
+    this.requireLease(forkId, leaseId);
+    this.refuseWhileAskingBrief(leaseId);
+    const at = this.now();
+    const open = this.openAnswers.get(forkId);
+    const { message } = this.chats.addAnswerPart(forkId, {
+      content,
+      brief,
+      appendTo: (tipMessageId, readAtOf) => {
+        const appends = appendsToOpenAnswer(open, {
+          leaseId,
+          tipMessageId,
+          openReadAt: open && tipMessageId === open.messageId ? readAtOf(open.messageId) : null,
+          at,
+        });
+        return appends ? open!.messageId : null;
+      },
+    });
+    this.openAnswers.set(forkId, { messageId: message.id, leaseId, lastPartAt: at });
     this.turnAnswers.set(leaseId, message.id);
     const anchor = this.stepAnchors.get(forkId);
     this.stepAnchors.set(forkId, {
@@ -581,8 +630,17 @@ export class RunStore {
     return message;
   }
 
-  // The reply that ends a turn. One with no text, or "[no reply]", posts nothing, though a Brief it
-  // carries is kept.
+  private refuseWhileAskingBrief(leaseId: string) {
+    if (this.askingBrief.has(leaseId)) {
+      throw new StoreError(
+        'invalid',
+        'This fork is being asked for its Brief: reply with only the <brief> block, and post nothing.',
+      );
+    }
+  }
+
+  // The reply that ends a turn, as the turn's last part. One with no text, or "[no reply]", posts
+  // nothing, though a Brief it carries is kept.
   finalAnswer(
     forkId: string,
     leaseId: string,
