@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createTestStore, seedConversation } from './helpers.js';
+import { createTestApp, createTestStore, seedConversation } from './helpers.js';
 
 function setup() {
   const context = createTestStore();
@@ -107,5 +107,83 @@ describe('feedback hub', () => {
     store.detach('shim-a');
     expect(hub.status(explorationId)).toBe('detached');
     hub.stop();
+  });
+});
+
+describe('since when the terminal session has not listened', () => {
+  it('is none while a wait is open or the next round is due, then when the last wait ended', async () => {
+    const { hub, clock, events, explorationId } = setup();
+    clock.now += 30_000;
+    const waiting = hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 10 });
+    const whileOpen = hub.notListeningSince(explorationId);
+    await waiting;
+    const endedAt = clock.now;
+    const betweenRounds = hub.notListeningSince(explorationId);
+
+    clock.now += 6_000;
+    hub.refreshStatus(explorationId);
+
+    expect([whileOpen, betweenRounds, hub.notListeningSince(explorationId)]).toEqual([
+      null,
+      null,
+      endedAt,
+    ]);
+    expect(events.filter((event) => event.type === 'session.status').at(-1)).toMatchObject({
+      notListeningSince: endedAt,
+    });
+    hub.stop();
+  });
+
+  it('is none again, in the status the page gets, once a wait opens', async () => {
+    const { hub, clock, events, explorationId } = setup();
+    await hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 10 });
+    clock.now += 6_000;
+    hub.refreshStatus(explorationId);
+
+    void hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 60_000 });
+
+    expect(events.filter((event) => event.type === 'session.status').at(-1)).toMatchObject({
+      status: 'listening',
+      notListeningSince: null,
+    });
+    hub.stop();
+  });
+
+  it('counts at once from when the session attached, before its first wait, in the chat the page loads', async () => {
+    const { request, store, clock } = createTestApp();
+    const { explorationId } = seedConversation(store);
+    const attachedAt = clock.now;
+    store.attach({ explorationId, shimId: 'shim-a', sessionId: 'session-a', takeover: false });
+    clock.now += 1_000;
+
+    const snapshot = await (await request(`/api/explorations/${explorationId}`)).json();
+
+    expect(snapshot).toMatchObject({ sessionStatus: 'paused', notListeningSince: attachedAt });
+  });
+
+  it('counts again from when a session took over, in the status the page gets', () => {
+    const { store, hub, clock, events, explorationId } = setup();
+    clock.now += 600_000;
+    store.heartbeat('shim-a');
+    hub.refreshStatus(explorationId);
+
+    store.attach({ explorationId, shimId: 'shim-b', sessionId: 'session-b', takeover: true });
+
+    expect(events.filter((event) => event.type === 'session.status').at(-1)).toMatchObject({
+      status: 'paused',
+      notListeningSince: clock.now,
+    });
+    hub.stop();
+  });
+
+  it('is none with no live session attached', async () => {
+    const { request, store } = createTestApp();
+    const { explorationId } = seedConversation(store);
+
+    const changes = await (
+      await request(`/api/explorations/${explorationId}/changes?after=0`)
+    ).json();
+
+    expect(changes).toMatchObject({ sessionStatus: 'detached', notListeningSince: null });
   });
 });

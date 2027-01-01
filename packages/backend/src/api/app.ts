@@ -564,17 +564,13 @@ export function createApp(options: AppOptions) {
     if (context.req.query('light') !== undefined) {
       const light: LightSnapshot = {
         ...store.lightSnapshot(explorationId),
-        sessionStatus: hub.status(explorationId),
-        runnerOffline: hub.runnerOffline(),
-        terminalAttached: hub.terminalAttached(explorationId),
+        ...hub.sessionState(explorationId),
       };
       return context.json(light);
     }
     const snapshot: Snapshot = {
       ...store.snapshot(explorationId),
-      sessionStatus: hub.status(explorationId),
-      runnerOffline: hub.runnerOffline(),
-      terminalAttached: hub.terminalAttached(explorationId),
+      ...hub.sessionState(explorationId),
     };
     return context.json(snapshot);
   });
@@ -584,9 +580,7 @@ export function createApp(options: AppOptions) {
     const { after } = changesQuery.parse(context.req.query());
     const changes: ChangeSet = {
       ...store.changesSince(explorationId, after),
-      sessionStatus: hub.status(explorationId),
-      runnerOffline: hub.runnerOffline(),
-      terminalAttached: hub.terminalAttached(explorationId),
+      ...hub.sessionState(explorationId),
     };
     return context.json(changes);
   });

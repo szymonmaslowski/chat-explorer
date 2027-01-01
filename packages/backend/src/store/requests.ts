@@ -9,6 +9,7 @@ import {
   editedFields,
   targetOf,
   type ActionRequest,
+  type BoardBefore,
   type RequestAction,
   type RequestDecision,
   type RequestDraft,
@@ -166,14 +167,7 @@ export class RequestStore {
     ) {
       return this.runAutonomously(fork, requestedBy, action);
     }
-    const item: RequestItem = {
-      id: newId(),
-      original: action,
-      final: null,
-      outcome: null,
-      detail: null,
-      resultId: null,
-    };
+    const item = this.newItem(fork.explorationId, action);
     const now = this.now();
     const request = this.db.transaction(() => {
       const open =
@@ -232,6 +226,71 @@ export class RequestStore {
         detail: `It waits for request ${promiser.id}, which creates ${targetOf(action)!.id}.`,
       }),
     };
+  }
+
+  // A new item, with where things stood on the board before a board action.
+  private newItem(explorationId: string, action: RequestAction): RequestItem {
+    const before = action.kind === 'board' ? this.boardBefore(explorationId, action) : null;
+    return {
+      id: newId(),
+      original: action,
+      final: null,
+      outcome: null,
+      detail: null,
+      resultId: null,
+      ...(before && { before }),
+    };
+  }
+
+  // Null for a new column, or when the fork or column named isn't on the board: the action then
+  // fails when it runs. A fork's place counts the forks the board shows, not the archived ones.
+  private boardBefore(
+    explorationId: string,
+    action: Extract<RequestAction, { kind: 'board' }>,
+  ): BoardBefore | null {
+    const { input } = action;
+    const board = this.chats.boardOverview(explorationId);
+    const columnNamed = (reference: string | null | undefined) =>
+      board.columns.find((column) => column.id === reference) ??
+      board.columns.find((column) => column.name === reference);
+    const named = columnNamed(input.column);
+    const column = named && { id: named.id, name: named.name };
+    switch (input.action) {
+      case 'add_column':
+        return null;
+      case 'rename_column':
+        return column ? { action: 'rename_column', column } : null;
+      case 'delete_column':
+        return column
+          ? { action: 'delete_column', column, forkIds: named.forks.map((fork) => fork.id) }
+          : null;
+      case 'move_column':
+        return column
+          ? { action: 'move_column', column, place: board.columns.indexOf(named) + 1 }
+          : null;
+      case 'move_fork': {
+        const lanes = [
+          ...board.columns.map((each) => ({
+            column: { id: each.id, name: each.name },
+            forks: each.forks,
+          })),
+          { column: null, forks: board.ungrouped },
+        ];
+        for (const lane of lanes) {
+          const shown = lane.forks.filter((fork) => !fork.archived || fork.id === input.forkId);
+          const at = shown.findIndex((fork) => fork.id === input.forkId);
+          if (at !== -1) {
+            return {
+              action: 'move_fork',
+              forkId: shown[at]!.id,
+              column: lane.column,
+              place: at + 1,
+            };
+          }
+        }
+        return null;
+      }
+    }
   }
 
   // A new fork branches from the fork that asked unless Claude names another. The branch point in
@@ -427,14 +486,7 @@ export class RequestStore {
   private runAutonomously(fork: Fork, requestedBy: RequestOrigin, action: RequestAction) {
     const now = this.now();
     const id = `${requestIdPrefix}${newId()}`;
-    const item: RequestItem = {
-      id: newId(),
-      original: action,
-      final: null,
-      outcome: null,
-      detail: null,
-      resultId: null,
-    };
+    const item = this.newItem(fork.explorationId, action);
     this.db.run(
       `INSERT INTO action_requests (id, exploration_id, fork_id, after_message_id, requested_by,
          items, reported_at, created_at, updated_at)
