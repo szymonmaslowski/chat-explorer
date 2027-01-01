@@ -166,5 +166,8 @@ export function useMessageWindow(input: {
   });
   onBeforeUnmount(() => observer?.disconnect());
 
-  return { start, ready, messages, reveal, hasOlder: computed(() => start.value > 0) };
+  // The space above shows only with the messages: seen on the empty page as it opens, it would
+  // report being near, and that notice, delivered once they are in, would load a batch early.
+  const hasOlder = computed(() => ready.value && start.value > 0);
+  return { start, ready, messages, reveal, hasOlder };
 }
