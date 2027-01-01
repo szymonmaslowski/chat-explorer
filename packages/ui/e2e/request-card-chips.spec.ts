@@ -112,7 +112,7 @@ test('what Claude asked for, shown beside an edit, names the forks it mentions w
   );
   const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();
   const [item, settings] = snapshot.requests[0].items;
-  // An approval lists every item of the card, or the daemon refuses it as made on an old copy.
+  // The settings item keeps waiting, so the card stays open with the decided item on it.
   const approved = await request.post(`/api/requests/${requestId}/decide`, {
     data: {
       decision: 'approve',
@@ -124,7 +124,6 @@ test('what Claude asked for, shown beside an edit, names the forks it mentions w
   });
   expect(approved.ok()).toBe(true);
   await page.goto(`/e/${explorationId}/f/${mainForkId}`);
-  await page.locator('.request-group .row').click();
-  const asked = page.locator('.request-card:not(.waiting) .edits q');
+  const asked = page.locator('.request-card .edits q');
   await expect(asked.locator('a.ref-chip .ref-id')).toHaveText(mainForkId);
 });
