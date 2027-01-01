@@ -1646,23 +1646,41 @@ describe('where a board request found the board', () => {
     expect(context.store.fork(context.two.id).boardColumnId).toBeNull();
   });
 
-  it('keeps what the daemon recorded, whatever the agent sends or the user edits', async () => {
-    const { store, request: http } = createTestApp();
-    const { mainForkId, explorationId, answer } = seedConversation(store);
-    store.addBoardColumn(explorationId, 'System');
-    const child = store.forkAtAnswer(answer.id);
-    const requests = new RequestStore(store);
+  // A fork with no column, the column System, and an arrange_board call that tries to say where
+  // the fork was.
+  function forgedAsk() {
+    const context = createTestApp();
+    const { mainForkId, explorationId, answer } = seedConversation(context.store);
+    context.store.addBoardColumn(explorationId, 'System');
+    const child = context.store.forkAtAnswer(answer.id);
+    const requests = new RequestStore(context.store);
     const forged = { action: 'move_fork', forkId: child.id, column: null, place: 9 };
-    const { requestId } = requests.request(
-      mainForkId,
-      'fork',
-      actionFromTool('arrange_board', {
-        action: 'move_fork',
-        forkId: child.id,
-        column: 'System',
-        before: forged,
-      }),
-    );
+    const recorded = { action: 'move_fork', forkId: child.id, column: null, place: 1 };
+    const ask = () =>
+      requests.request(
+        mainForkId,
+        'fork',
+        actionFromTool('arrange_board', {
+          action: 'move_fork',
+          forkId: child.id,
+          column: 'System',
+          before: forged,
+        }),
+      );
+    return { ...context, requests, forged, recorded, ask };
+  }
+
+  it("records the board itself, whatever the agent's input says about it", () => {
+    const { requests, recorded, ask } = forgedAsk();
+
+    const { requestId } = ask();
+
+    expect(requests.get(requestId).items[0]!.before).toEqual(recorded);
+  });
+
+  it('keeps what the daemon recorded through an edit on the card and its approval', async () => {
+    const { requests, request: http, forged, recorded, ask } = forgedAsk();
+    const { requestId } = ask();
     const [item] = requests.get(requestId).items;
     const original = item!.original as Extract<RequestAction, { kind: 'board' }>;
     const edit = {
@@ -1671,21 +1689,18 @@ describe('where a board request found the board', () => {
       before: forged,
       action: { ...original, before: forged, input: { ...original.input, before: forged } },
     };
-    const recordedBefore = { action: 'move_fork', forkId: child.id, column: null, place: 1 };
 
-    const saved = await http(`/api/requests/${requestId}/draft`, {
-      method: 'PUT',
-      json: { items: [edit] },
-    });
-    const decided = await http(`/api/requests/${requestId}/decide`, {
+    await http(`/api/requests/${requestId}/draft`, { method: 'PUT', json: { items: [edit] } });
+    const drafted = requests.get(requestId);
+    await http(`/api/requests/${requestId}/decide`, {
       method: 'POST',
       json: { decision: 'approve', items: [edit] },
     });
 
-    expect(saved.status).toBe(200);
-    expect(item!.before).toEqual(recordedBefore);
-    expect(await decided.json()).toMatchObject({
-      items: [{ outcome: 'done', before: recordedBefore }],
+    expect(drafted).toMatchObject({
+      items: [{ before: recorded }],
+      draft: { items: [{ id: item!.id }] },
     });
+    expect(requests.get(requestId).items).toMatchObject([{ outcome: 'done', before: recorded }]);
   });
 });
