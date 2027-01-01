@@ -25,6 +25,7 @@ const {
   dropRange,
   noteSections,
   notesInGroup,
+  noteTitle,
   readCategoriesHidden,
   readCollapsedCategories,
   storeCategoriesHidden,
@@ -79,6 +80,20 @@ const topicsIn = (state: ExplorationState, groupId: string) =>
   notesInGroup(state.notes, groupId).map((each) => each.topic);
 
 beforeEach(() => localStorage.clear());
+
+describe('the title a note chip shows', () => {
+  it.each([
+    ['the topic', { topic: 'Cache rules', description: 'Keep it warm' }, 'Cache rules'],
+    [
+      'the first six words of the description when there is no topic',
+      { topic: null, description: '  One two\nthree four  five six seven eight' },
+      'One two three four five six',
+    ],
+    ['nothing for a note with neither', { topic: null, description: '' }, ''],
+  ])('is %s', (_case, fields, title) => {
+    expect(noteTitle({ ...note('note_aaaaaaaaaa', 'g', 1), ...fields })).toBe(title);
+  });
+});
 
 describe('notes shown before the daemon has them', () => {
   it('names a new group and puts a new note last', () => {
