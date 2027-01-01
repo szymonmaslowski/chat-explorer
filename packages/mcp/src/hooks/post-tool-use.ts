@@ -60,6 +60,15 @@ export function assistantTexts(lines: string[]) {
   return texts;
 }
 
+// The texts that become steps after a tool call. Those read after await_feedback were written
+// before it, as the status line that ends a turn ("Answered main."): they belong to the turn before,
+// not to the one the call may have just handed the session, so they are dropped.
+export function postToolUseTexts(toolName: string, lines: string[]) {
+  return isChatExplorerTool(toolName) && toolName.endsWith('__await_feedback')
+    ? []
+    : assistantTexts(lines);
+}
+
 // Reads the transcript from where the previous call stopped. The first call of a session only
 // marks the end, so older text never shows up as steps.
 export function readNewTranscriptLines(

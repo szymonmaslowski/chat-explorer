@@ -6,6 +6,7 @@ import {
   assistantTexts,
   postToolUseOutput,
   postToolUseStep,
+  postToolUseTexts,
   progressReminder,
   readNewTranscriptLines,
 } from '@chat-explorer/mcp/hooks/post-tool-use.js';
@@ -120,6 +121,28 @@ describe('steps of an attached terminal session', () => {
     expect(store.snapshot(explorationId).activities.map((activity) => activity.text)).toEqual([
       'Found the cause.',
       'Running pnpm test',
+    ]);
+  });
+
+  it('leave out the status line that ended the turn before, read as await_feedback hands a fork', async () => {
+    const { store, hub, step, explorationId, mainForkId } = setup();
+    // What the hook sends after a tool call, with the transcript lines read since the one before.
+    const hookCall = (toolName: string, lines: string[], toolInput = {}) =>
+      step({
+        texts: postToolUseTexts(toolName, lines),
+        ...postToolUseStep(toolName, toolInput),
+      });
+    store.submit(explorationId, mainForkId, 'Fix the build');
+
+    await hub.waitForFeedback({ explorationId, shimId: 'shim-a', waitMs: 10 });
+    await hookCall('mcp__plugin_chat-explorer_chat-explorer__await_feedback', [
+      assistantLine('Answered main.'),
+    ]);
+    await hookCall('Bash', [assistantLine('Looking at the build.')], { command: 'pnpm build' });
+
+    expect(store.snapshot(explorationId).activities.map((activity) => activity.text)).toEqual([
+      'Looking at the build.',
+      'Running pnpm build',
     ]);
   });
 
