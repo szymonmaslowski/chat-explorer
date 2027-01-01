@@ -18,6 +18,8 @@ const props = defineProps<{
   newestArrivedAt?: number;
   // What the one line says, when the page names the steps itself, as a factory phase does.
   label?: string;
+  // The steps are numbered, as the conversation shows a turn's.
+  numbered?: boolean;
 }>();
 const emit = defineEmits<{ load: [] }>();
 defineSlots<{
@@ -138,7 +140,7 @@ const resultParts = (text: string) => {
     </p>
     <template v-if="open">
       <slot name="status" />
-      <ol v-if="steps.length > 0" class="steps">
+      <ol v-if="steps.length > 0" class="steps" :class="{ numbered }">
         <li
           v-for="step in steps"
           :key="step.id"
@@ -250,13 +252,24 @@ p.current-step .current-text {
   overflow-wrap: anywhere;
 }
 
-/* A step with nothing to open lines up with the ones that open, behind a dot for their marker. */
-.steps li > .step-text {
+/* Numbered, a step's number goes before its text, or before the marker of one that opens. */
+.steps.numbered {
+  padding-left: 1.6rem;
+  list-style: decimal;
+}
+
+.steps.numbered .step-toggle {
+  padding-left: 0;
+}
+
+/* Unnumbered, a step with nothing to open lines up with the ones that open, behind a dot for their
+   marker. */
+.steps:not(.numbered) li > .step-text {
   padding-left: 0.5rem;
 }
 
-.steps li.tool > .step-text::before,
-.steps li.progress > .step-text::before {
+.steps:not(.numbered) li.tool > .step-text::before,
+.steps:not(.numbered) li.progress > .step-text::before {
   content: '·';
   margin-right: 0.35rem;
 }

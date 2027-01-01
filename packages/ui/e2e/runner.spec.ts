@@ -101,6 +101,8 @@ test('shows what the runner does in a fork, its usage, and stops it on request',
     'Searching the web for "caching"',
     'Reading report.pdf',
   ]);
+  // The conversation numbers a turn's steps.
+  await expect(activity.locator('ol')).toHaveCSS('list-style-type', 'decimal');
 
   // The map is about the whole chat, where one fork's state would mislead.
   await page.goto(`/e/${explorationId}/map`);

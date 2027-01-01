@@ -712,6 +712,7 @@ watch(
               :working="isWorking(group)"
               :answered="isWorking(group) && answeredAfter(group)"
               :newest-arrived-at="newestArrivedAt(group)"
+              numbered
               @load="loadSteps(group)"
             />
             <RequestList
@@ -748,6 +749,7 @@ watch(
                 :working="isWorking(group)"
                 :answered="isWorking(group) && answeredAfter(group)"
                 :newest-arrived-at="newestArrivedAt(group)"
+                numbered
                 @load="loadSteps(group)"
               />
             </template>
