@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { newChat } from './coordinator-helpers';
 import { attachFakeSession, awaitFeedback, detachFakeSession, shimId, test } from './helpers';
 
-test('says the terminal is not listening under a message that waits for it, until it listens again', async ({
+test('says the terminal is not listening under a queued message, and never once it received the message', async ({
   page,
   request,
 }) => {
@@ -19,13 +19,12 @@ test('says the terminal is not listening under a message that waits for it, unti
   await page.clock.runFor(10_000);
 
   await expect(line).toHaveCount(0);
-  // Taken up but still unanswered after a minute, the message waits again; its answer ends that.
-  await page.clock.runFor(60_000);
-  await expect(line).toBeVisible();
+  // The terminal received the message, so a long turn on it never counts as not listening.
+  await page.clock.runFor(120_000);
+  await expect(line).toHaveCount(0);
   const [fork] = feedback.forks;
   await request.post(`/api/internal/forks/${fork.forkId}/messages`, {
     data: { shimId, inReplyTo: fork.inReplyTo, content: 'Started it.' },
   });
-  await expect(line).toHaveCount(0);
   await detachFakeSession(request);
 });

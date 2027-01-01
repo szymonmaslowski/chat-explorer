@@ -60,7 +60,7 @@ import {
 import { keepSameList, keepSameMap, noItems } from '../lib/stable';
 import { awaitsAnswer, isUnread, waitsForOfflineRunner } from '../lib/read-state';
 import { collapsedUpdateGroups } from '../lib/updates';
-import { terminalNotListening } from '../lib/terminal-listening';
+import { oldestQueuedAt, terminalNotListening } from '../lib/terminal-listening';
 import {
   applyEvent,
   attemptKey,
@@ -478,31 +478,19 @@ const queuedSubmissions = computed(() =>
 );
 const forksAt = (messageId: string) =>
   lookups.value.childForksByBaseMessage.value.get(messageId) ?? [];
-// A message of the user's that waits for the terminal session which has stopped listening: the
-// oldest of those the fork hasn't had answered, and of those still queued for it. The clock only
-// moves the line on, so a coarse one is enough.
+// The fork's oldest message the terminal session hasn't received, still queued, while it has stopped
+// listening. A message it received is its to work on, however long that takes, and never warns. The
+// clock only moves the line on, so a coarse one is enough.
 const clock = ref(Date.now());
 const clockTimer = setInterval(() => (clock.value = Date.now()), 10_000);
 onBeforeUnmount(() => clearInterval(clockTimer));
-const oldestWaitingAt = computed(() => {
-  const unanswered: number[] = [];
-  if (awaitingAnswer.value) {
-    for (const message of path.value.toReversed()) {
-      if (message.kind === 'update') continue;
-      if (message.role !== 'user' || message.forkId !== fork.value?.id) break;
-      unanswered.push(message.createdAt);
-    }
-  }
-  const times = [...unanswered, ...queuedSubmissions.value.map(({ createdAt }) => createdAt)];
-  return times.length > 0 ? Math.min(...times) : null;
-});
 const notListeningLine = computed(() => {
   const run = forkRun.value;
   return terminalNotListening({
     answeredByTerminal: (!run || run.heldByTerminal) && !waitsForRunner.value,
     sessionStatus: state.value.connected ? state.value.sessionStatus : 'detached',
     notListeningSince: state.value.notListeningSince ?? null,
-    waitingSince: oldestWaitingAt.value,
+    waitingSince: oldestQueuedAt(queuedSubmissions.value),
     now: clock.value,
   });
 });

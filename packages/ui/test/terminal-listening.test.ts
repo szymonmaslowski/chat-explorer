@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { notListeningAfterMs, terminalNotListening } from '../src/lib/terminal-listening';
+import {
+  notListeningAfterMs,
+  oldestQueuedAt,
+  terminalNotListening,
+} from '../src/lib/terminal-listening';
 
 const now = 10_000_000;
 // A message waiting 2 min for a terminal session that stopped listening 3 min ago.
@@ -15,12 +19,6 @@ describe('the terminal-not-listening line', () => {
   it('says how long the message has waited once the session stopped listening over a minute ago', () => {
     expect(terminalNotListening(waiting)).toBe(
       'Terminal not listening: your message has waited 2 min',
-    );
-  });
-
-  it('says a message sent just now has waited less than a minute', () => {
-    expect(terminalNotListening({ ...waiting, waitingSince: now - 5_000 })).toBe(
-      'Terminal not listening: your message has waited less than a minute',
     );
   });
 
@@ -40,5 +38,30 @@ describe('the terminal-not-listening line', () => {
     ],
   ])('shows nothing when %s', (_case, changes) => {
     expect(terminalNotListening({ ...waiting, ...changes })).toBeNull();
+  });
+});
+
+describe('whether a message waits for a terminal that stopped listening', () => {
+  // The session has had no wait for feedback open for 2 min, busy or gone.
+  const line = (queued: { createdAt: number }[]) =>
+    terminalNotListening({
+      answeredByTerminal: true,
+      sessionStatus: 'working',
+      notListeningSince: now - 2 * 60_000,
+      waitingSince: oldestQueuedAt(queued),
+      now,
+    });
+
+  it('warns of a message queued for 2 min, the oldest of those queued', () => {
+    expect(line([{ createdAt: now - 30_000 }, { createdAt: now - 2 * 60_000 }])).toBe(
+      'Terminal not listening: your message has waited 2 min',
+    );
+  });
+
+  it.each([
+    ['the terminal received the message and works on it, so none is queued', []],
+    ['a message was queued under a minute ago', [{ createdAt: now - 50_000 }]],
+  ])('says nothing when %s', (_case, queued) => {
+    expect(line(queued)).toBeNull();
   });
 });
