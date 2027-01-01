@@ -473,6 +473,25 @@ export class RunStore {
     return !this.answerable(forkId, row.exploration_id);
   }
 
+  // An idle engine another fork waits on to copy its session, as the new half of a split with
+  // something to answer does: it lets its container go, so the copy needn't wait for it to close
+  // on its own.
+  owedToSessionCopy(forkId: string, leaseId: string) {
+    const row = this.requireLease(forkId, leaseId);
+    if (isShimRunnerId(row.runner_id) || !this.isIdle(forkId)) return false;
+    return this.db
+      .all<{ fork_id: string }>('SELECT fork_id FROM fork_runs WHERE session_copy_from = ?', forkId)
+      .some((copy) => this.hasWork(copy.fork_id));
+  }
+
+  private hasWork(forkId: string) {
+    const queued = this.db.get<{ found: number }>(
+      "SELECT 1 AS found FROM submissions WHERE fork_id = ? AND status = 'queued'",
+      forkId,
+    );
+    return queued !== undefined || this.hasUnanswered(forkId) || this.briefAsks.has(forkId);
+  }
+
   // The runner stopped the turn: the messages it had count as handled, without an answer, and
   // the fork is free again.
   stopped(forkId: string, leaseId: string, upToMessageId: string | null) {

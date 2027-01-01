@@ -47,7 +47,7 @@ The split is `ForkSplits.split` (`packages/backend/src/store/fork-split.ts`), ar
 - **Board.** B goes in A's column, right after A. When A has no column, being the main fork or ungrouped, B goes where a new child goes.
 - **The Brief.** When the message A's Brief covers is still on A's path after the split (message 6 or earlier), the Brief is still true of both forks: A keeps it, and B gets a copy. Otherwise it describes B alone: it moves to B, and A has none until one is written (below).
 - **Sessions.** When A has a session and the runner reported that its engine can copy and cut sessions (`sessionOperations` in its capabilities):
-  - B gets a copy of A's session under the same id (`copySessionFrom`), so B's engine remembers messages 7 to 10;
+  - B gets a copy of A's session under the same id (`copySessionFrom`), so B's engine remembers messages 7 to 10. The copy waits while A's engine holds a lease, so once B has something to answer, an idle A, such as one that just answered the Brief ask, lets its container go (`owedToSessionCopy`) rather than keep it for minutes;
   - A's session is cut where the turn that ended at message 6 ended (`cutSessionAt`), so A's engine forgets them.
 
   When the cut is refused (no turn of the session ended at message 6, or it ended in an earlier session), or the engine can't copy or cut, A's session is cleared (`clearSession`), and A's next turn starts a new session from its Brief. When A has no session, B gets none either.
@@ -70,5 +70,4 @@ A's next turn never waits for either.
 ### Limits
 
 - Links to moved messages still name A.
-- B's session copy waits while A's engine holds a lease, so B's first turn can wait for A's idle container to close, as after the Brief ask.
 - The writer's queue and the Brief ask are kept in memory: after a daemon restart, A writes its own Brief with its next reply. A write a runner took and never sent back, as when it died, is handed out again after two minutes; one for a fork that is gone is dropped.

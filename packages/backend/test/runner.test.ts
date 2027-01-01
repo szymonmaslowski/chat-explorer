@@ -1658,6 +1658,30 @@ describe('the runner', () => {
       expect(runs.claimable().map((fork) => fork.forkId)).toContain(child.id);
     });
 
+    it("closes the other fork's idle engine once this fork waits to copy its session", async () => {
+      const { runner, runs, engineRuns, store, explorationId, answer, mainForkId } = setup();
+      runner.start();
+      store.submit(explorationId, mainForkId, 'Busy here');
+      await until(() => engineRuns[0]?.sent.length === 1);
+      engineRuns[0]!.emit({ type: 'session', sessionId, model: 'claude-haiku-5-5' });
+      engineRuns[0]!.emit({
+        type: 'turn-finished',
+        answer: 'Done here.',
+        failed: false,
+        contextWindow: 1e6,
+      });
+      await until(() => store.snapshot(explorationId).forkRuns[0]?.status === 'idle');
+      const child = store.forkAtAnswer(answer.id);
+      runs.copySessionFrom(child.id, mainForkId, sessionId);
+
+      store.submit(explorationId, child.id, 'Carry on here');
+
+      await until(() => engineRuns[1]?.sent.length === 1);
+      expect(engineRuns[0]!.stopped).toBe(true);
+      expect(engineRuns[1]!.spec).toMatchObject({ forkId: child.id, resume: true, sessionId });
+      await runner.stop();
+    });
+
     it('starts a new session when the session cannot be copied', async () => {
       const {
         runner,

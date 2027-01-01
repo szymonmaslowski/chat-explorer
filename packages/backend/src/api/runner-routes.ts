@@ -215,7 +215,11 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
       bus,
       () => {
         if (runs.stopRequested(forkId, leaseId)) return { messages: [], stop: true };
-        if (runs.restartRequested(leaseId) || runs.owedToTerminal(forkId, leaseId)) {
+        if (
+          runs.restartRequested(leaseId) ||
+          runs.owedToTerminal(forkId, leaseId) ||
+          runs.owedToSessionCopy(forkId, leaseId)
+        ) {
           return { messages: [], stop: false };
         }
         const pending = runs.pendingInput(forkId, leaseId, after);
@@ -231,8 +235,12 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     const factoryRun = runs.factory.activeRun(forkId);
     const workspaceReadOnly = factoryRun !== null;
     // A fork the terminal answers now goes back to it the way a restart lets a container go:
-    // between turns, without the messages that wait.
-    const restart = runs.takeRestart(forkId, leaseId) || runs.owedToTerminal(forkId, leaseId);
+    // between turns, without the messages that wait. So does an idle one whose session another
+    // fork waits to copy.
+    const restart =
+      runs.takeRestart(forkId, leaseId) ||
+      runs.owedToTerminal(forkId, leaseId) ||
+      runs.owedToSessionCopy(forkId, leaseId);
     if (!input) {
       return context.json<RunInput>({
         messages: [],
