@@ -43,6 +43,30 @@ test('bookmarks a selection, lists it in the header and removes it', async ({ pa
   await expect(headerButton).toHaveCount(0);
 });
 
+test('keeps the bookmarks list open while the fork changes on another device', async ({
+  page,
+  request,
+}) => {
+  const explorationId = await answeredChat(request);
+  await page.goto(`/e/${explorationId}`);
+  await selectAnswer(page);
+  await page.getByRole('button', { name: 'Bookmark', exact: true }).click();
+  const headerButton = page.getByRole('button', { name: 'Bookmarks (1)' });
+  await headerButton.click();
+  const list = page.getByRole('list', { name: 'Bookmarks' });
+  await expect(list.getByRole('link')).toHaveText(['Caching']);
+  const { forks } = await (await request.get(`/api/explorations/${explorationId}`)).json();
+
+  await request.patch(`/api/forks/${forks[0].id}/coordination`, { data: { coordination: true } });
+  // The page gets updates in order, so once it shows the session, it has the fork's change too.
+  await attachFakeSession(request, explorationId);
+  await expect(page.locator('.status .label')).toHaveText('paused');
+
+  await expect(headerButton).toHaveAttribute('aria-expanded', 'true');
+  await expect(list).toBeVisible();
+  await detachFakeSession(request);
+});
+
 test('counts the bookmarks of each fork on the map', async ({ page, request }) => {
   const explorationId = await answeredChat(request);
   const snapshot = await (await request.get(`/api/explorations/${explorationId}`)).json();

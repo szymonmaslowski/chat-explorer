@@ -430,8 +430,10 @@ watch(draftsOnly, (only) => {
     .sort((left, right) => (pathIndex.value.get(left) ?? 0) - (pathIndex.value.get(right) ?? 0))[0];
   if (first) void reveal(first);
 });
+// Two sources, compared one by one: a getter returning a new array would close the list on every
+// update to the fork.
 watch(
-  () => [fork.value?.id, viewBookmarks.value.length === 0],
+  [() => fork.value?.id, () => viewBookmarks.value.length === 0],
   () => (bookmarksOpen.value = false),
 );
 const drafts = computed<Comment[]>((previous) =>
