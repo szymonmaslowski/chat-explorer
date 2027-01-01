@@ -2783,7 +2783,9 @@ export class ChatStore {
   }
 
   // A new note goes at the end of its category, or of the group.
-  createNote(explorationId: string, input: NewNote) {
+  // The creating device is the note's last editor, so its own edit, based on the time the page gave
+  // the note before the daemon stored it, is not taken for another device's.
+  createNote(explorationId: string, input: NewNote, device: string | null = null) {
     const id = input.id ? withPrefix('note', input.id) : newPrefixedId('note');
     const existing = input.id ? this.existingRow<NoteRow>('notes', id, explorationId) : null;
     if (existing) return toNote(existing);
@@ -2802,6 +2804,7 @@ export class ChatStore {
         description,
         category: categoryName(input.category),
         createdBy: 'user',
+        device,
       }),
     );
     this.publish(events);
@@ -3179,6 +3182,7 @@ export class ChatStore {
     description: string;
     category?: string | null;
     createdBy: NoteAuthor;
+    device?: string | null;
     source?: {
       forkId: string;
       messageId: string;
@@ -3193,8 +3197,8 @@ export class ChatStore {
     this.db.run(
       `INSERT INTO notes (id, exploration_id, group_id, topic, description, position,
          source_fork_id, source_message_id, source_quote, source_start_offset, source_end_offset,
-         source_comment_id, created_by, created_at, updated_at, category)
-       VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         source_comment_id, created_by, created_at, updated_at, updated_device, category)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       input.id,
       group.exploration_id,
       group.id,
@@ -3209,6 +3213,7 @@ export class ChatStore {
       input.createdBy,
       createdAt,
       createdAt,
+      input.device ?? null,
       input.category ?? null,
     );
     const noteIds = this.moveToBottomOfCategory(group.id, input.id, input.category ?? null, 'end')!;

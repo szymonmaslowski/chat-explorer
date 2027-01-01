@@ -784,7 +784,7 @@ export function createApp(options: AppOptions) {
 
   app.post('/api/explorations/:id/notes', async (context) => {
     const body = newNoteBody.parse(await context.req.json());
-    return context.json(store.createNote(context.req.param('id'), body), 201);
+    return context.json(store.createNote(context.req.param('id'), body, deviceOf(context)), 201);
   });
 
   app.patch('/api/notes/:id', async (context) => {

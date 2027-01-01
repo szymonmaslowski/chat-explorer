@@ -88,6 +88,29 @@ describe('changes made offline', () => {
     expect(store.snapshot(explorationId).notes).toHaveLength(1);
   });
 
+  // The page gives a note it creates its own time, a moment before the daemon stores it.
+  it('sees no conflict in a device editing a note it created, from before the daemon had it', async () => {
+    const { request, store } = createTestApp();
+    const { explorationId } = seedConversation(store);
+    const group = store.createNoteGroup(explorationId, {});
+    const headers = { cookie: 'ce_device=phone.1' };
+    const created = await (
+      await request(`/api/explorations/${explorationId}/notes`, {
+        method: 'POST',
+        headers,
+        json: { groupId: group.id, topic: 'Milk' },
+      })
+    ).json();
+
+    await request(`/api/notes/${created.id}`, {
+      method: 'PATCH',
+      headers,
+      json: { topic: 'Oat milk', baseUpdatedAt: created.updatedAt - 50 },
+    });
+
+    expect(store.snapshot(explorationId).notes).toMatchObject([{ topic: 'Oat milk' }]);
+  });
+
   it('gives each browser a lasting device id in a cookie the page can read', async () => {
     const { request } = createTestApp();
     const first = await request('/api/health');
