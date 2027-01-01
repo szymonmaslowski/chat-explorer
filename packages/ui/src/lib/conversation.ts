@@ -49,7 +49,7 @@ const withBodies = new WeakMap<MessageHead, Message>();
 export function withBody(head: MessageHead, content: string) {
   const kept = withBodies.get(head);
   if (kept?.content === content) return kept;
-  const { answers: _answers, ...fields } = head;
+  const { answers: _answers, contentLength: _contentLength, ...fields } = head;
   const message: Message = { ...fields, content };
   withBodies.set(head, message);
   return message;
