@@ -23,8 +23,25 @@ interface StreamUsage {
   cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number };
 }
 
+// A background task on the stream's task events: `task_id` and `description`, as the engine's SDK
+// names them. No recorded stream holds these events yet, so the likely alternatives are read too.
+interface StreamTask {
+  task_id?: string;
+  id?: string;
+  description?: string;
+  command?: string;
+  summary?: string;
+}
+
 type StreamLine =
   | { type: 'system'; subtype: 'init'; session_id: string; model: string }
+  | ({ type: 'system'; subtype: 'task_started' | 'task_notification' } & StreamTask)
+  | {
+      type: 'system';
+      subtype: 'background_tasks_changed';
+      tasks?: StreamTask[];
+      background_tasks?: StreamTask[];
+    }
   | {
       type: 'assistant';
       parent_tool_use_id: string | null;
@@ -63,6 +80,12 @@ const cacheLifetimeOf = (usage: StreamUsage) => {
   return null;
 };
 
+const taskOf = (task: StreamTask) => {
+  const taskId = task.task_id ?? task.id;
+  if (!taskId) return null;
+  return { taskId, command: task.command ?? task.description ?? task.summary ?? '' };
+};
+
 // Turns one line of `claude -p --output-format stream-json --verbose` into runner events. Lines
 // from subagents only add activity: their usage is not the fork's context.
 export function parseClaudeStreamLine(raw: string): EngineEvent[] {
@@ -74,9 +97,29 @@ export function parseClaudeStreamLine(raw: string): EngineEvent[] {
   }
   switch (line.type) {
     case 'system':
-      return line.subtype === 'init'
-        ? [{ type: 'session', sessionId: line.session_id, model: line.model }]
-        : [];
+      switch (line.subtype) {
+        case 'init':
+          return [{ type: 'session', sessionId: line.session_id, model: line.model }];
+        case 'task_started': {
+          const task = taskOf(line);
+          return task ? [{ type: 'task-started', ...task }] : [];
+        }
+        case 'task_notification': {
+          const task = taskOf(line);
+          return task ? [{ type: 'task-ended', taskId: task.taskId }] : [];
+        }
+        case 'background_tasks_changed': {
+          // The whole set replaces the runner's, so only a list read in full counts: a line in a
+          // shape not understood says nothing, and the started and ended events keep the set.
+          const listed = line.tasks ?? line.background_tasks;
+          if (!Array.isArray(listed)) return [];
+          const tasks = listed.map(taskOf);
+          if (tasks.some((task) => task === null)) return [];
+          return [{ type: 'tasks-changed', tasks: tasks.filter((task) => task !== null) }];
+        }
+        default:
+          return [];
+      }
     case 'assistant': {
       const events: EngineEvent[] = [];
       for (const block of line.message.content) {

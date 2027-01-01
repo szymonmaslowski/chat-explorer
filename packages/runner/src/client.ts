@@ -1,3 +1,4 @@
+import type { BackgroundTask } from '@chat-explorer/shared/types.js';
 import type {
   Activity,
   ActivityKind,
@@ -165,6 +166,11 @@ export class RunnerClient {
 
   workspaceSize(lease: Lease, bytes: number) {
     return this.fork(lease, 'workspace-size', { bytes });
+  }
+
+  // The engine's background tasks still running, all of them, each time the set changes.
+  backgroundTasks(lease: Lease, tasks: BackgroundTask[]) {
+    return this.fork(lease, 'background-tasks', { tasks });
   }
 
   usage(lease: Lease, usage: RunUsage) {

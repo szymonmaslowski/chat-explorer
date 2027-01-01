@@ -17,6 +17,12 @@ export type EngineEvent =
   | { type: 'rate-limited'; resetsAt: number | null }
   // A tool call is still running; nothing to show, but the turn is not stuck.
   | { type: 'heartbeat' }
+  // A command the engine runs in the background, apart from its turns: it outlives the turn that
+  // started it, and when it ends the engine starts a turn of its own to speak about it.
+  | { type: 'task-started'; taskId: string; command: string }
+  // The background tasks still running, all of them, as the engine lists them.
+  | { type: 'tasks-changed'; tasks: { taskId: string; command: string }[] }
+  | { type: 'task-ended'; taskId: string }
   // A block of an answer outside a subagent, with the answer's id: the turn's last answer is where
   // it ended in the session.
   | { type: 'answer-part'; answerId: string };

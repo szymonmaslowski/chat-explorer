@@ -43,3 +43,62 @@ describe("reading a tool call's result from Claude Code stream-json", () => {
     ]);
   });
 });
+
+describe('reading background tasks from Claude Code stream-json', () => {
+  const system = (subtype: string, fields: object) =>
+    JSON.stringify({ type: 'system', subtype, session_id: 's', ...fields });
+
+  it('reads a task that started, with what it runs', () => {
+    const line = system('task_started', { task_id: 'b1', description: 'pnpm test --watch' });
+
+    expect(parseClaudeStreamLine(line)).toEqual([
+      { type: 'task-started', taskId: 'b1', command: 'pnpm test --watch' },
+    ]);
+  });
+
+  it('reads the tasks still running whenever they change', () => {
+    const line = system('background_tasks_changed', {
+      tasks: [
+        { task_id: 'b1', description: 'pnpm test --watch' },
+        { id: 'b2', command: 'sleep 600' },
+      ],
+    });
+
+    expect(parseClaudeStreamLine(line)).toEqual([
+      {
+        type: 'tasks-changed',
+        tasks: [
+          { taskId: 'b1', command: 'pnpm test --watch' },
+          { taskId: 'b2', command: 'sleep 600' },
+        ],
+      },
+    ]);
+  });
+
+  it('reads no running tasks from an empty list, which says none runs', () => {
+    expect(parseClaudeStreamLine(system('background_tasks_changed', { tasks: [] }))).toEqual([
+      { type: 'tasks-changed', tasks: [] },
+    ]);
+  });
+
+  it.each([
+    ['a list under a name it does not know', { running: [{ task_id: 'b1' }] }],
+    ['a task that has no id', { tasks: [{ task_id: 'b1' }, { description: 'sleep 600' }] }],
+  ])('reads nothing from a change of the running tasks with %s', (_shape, fields) => {
+    expect(parseClaudeStreamLine(system('background_tasks_changed', fields))).toEqual([]);
+  });
+
+  it('reads the notice of a task that ended', () => {
+    const line = system('task_notification', {
+      task_id: 'b1',
+      status: 'completed',
+      summary: 'Done',
+    });
+
+    expect(parseClaudeStreamLine(line)).toEqual([{ type: 'task-ended', taskId: 'b1' }]);
+  });
+
+  it('reads nothing from a task event that names no task', () => {
+    expect(parseClaudeStreamLine(system('task_started', { description: 'x' }))).toEqual([]);
+  });
+});
