@@ -56,10 +56,11 @@ const activityBody = leaseBody.extend({
 });
 const sessionBody = leaseBody.extend({ sessionId: z.string().min(1) });
 const sessionUnusableBody = leaseBody.extend({ reason: z.string() });
-const writtenBriefBody = leaseBody.extend({
+const briefWrittenBody = z.object({
   pointId: z.string(),
   text: z.string().max(100_000).nullable(),
 });
+const writtenBriefBody = leaseBody.extend(briefWrittenBody.shape);
 const usageBody = leaseBody.extend({
   model: z.string().min(1),
   contextTokens: z.number().int().min(0),
@@ -173,6 +174,27 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
       context.req.raw.signal,
     );
     return context.json({ notes: notes ?? [] });
+  });
+
+  // Briefs the writer writes apart from any run, as for the fork a split took messages from.
+  app.post('/api/runner/brief-writes', async (context) => {
+    const { waitMs } = waitBody.parse(await context.req.json());
+    const writes = await waitUntil(
+      bus,
+      () => {
+        const taken = runs.takeBriefWrites();
+        return taken.length > 0 ? taken : null;
+      },
+      waitMs,
+      context.req.raw.signal,
+    );
+    return context.json({ writes: writes ?? [] });
+  });
+
+  app.post('/api/runner/brief-writes/:forkId', async (context) => {
+    const { pointId, text } = briefWrittenBody.parse(await context.req.json());
+    runs.briefWritten(context.req.param('forkId'), pointId, text);
+    return context.json({ ok: true });
   });
 
   app.post('/api/runner/notes/:noteId/topic', async (context) => {

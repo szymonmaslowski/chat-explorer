@@ -129,6 +129,7 @@ export class Runner {
   start() {
     this.claiming = this.claimLoop();
     void this.noteTopicLoop();
+    void this.briefWriteLoop();
     if (this.options.factory && this.options.engine.startPhase) {
       this.claimingFactory = this.factoryLoop();
     }
@@ -290,6 +291,33 @@ export class Runner {
             failed.add(note.noteId);
             this.options.onError?.(error);
           }
+        }
+      } catch (error) {
+        if (this.stopped) return;
+        if (error instanceof RunnerReplacedError) return this.options.onReplaced?.(error.message);
+        this.options.onError?.(error);
+        await sleep(this.timings.retryMs);
+      }
+    }
+  }
+
+  // Briefs the daemon wants written apart from a fork's run, as for the fork a split took messages
+  // from. A write that fails is reported as null, and the fork then writes its own with its next
+  // reply.
+  private async briefWriteLoop() {
+    const { client, engine } = this.options;
+    while (!this.stopped) {
+      try {
+        const writes = await client.briefWrites(this.timings.claimWaitMs, this.abort.signal);
+        for (const { forkId, pointId, prompt, model } of writes) {
+          let text: string | null = null;
+          try {
+            await engine.ready?.();
+            text = await engine.complete(prompt, { model });
+          } catch (error) {
+            this.options.onError?.(error);
+          }
+          await client.briefWritten(forkId, pointId, text);
         }
       } catch (error) {
         if (this.stopped) return;

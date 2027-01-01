@@ -7,6 +7,7 @@ import type {
 import {
   runnerIdHeader,
   runnerReplacedError,
+  type BriefWrite,
   type Lease,
   type RunContext,
   type RunInput,
@@ -71,6 +72,20 @@ export class RunnerClient {
       signal,
     );
     return notes;
+  }
+
+  async briefWrites(waitMs: number, signal?: AbortSignal) {
+    const { writes } = await this.post<{ writes: BriefWrite[] }>(
+      '/api/runner/brief-writes',
+      { waitMs },
+      signal,
+    );
+    return writes;
+  }
+
+  // The writer's reply for a fork's Brief as of `pointId`; null when writing it failed.
+  briefWritten(forkId: string, pointId: string, text: string | null) {
+    return this.post(`/api/runner/brief-writes/${forkId}`, { pointId, text });
   }
 
   setNoteTopic(noteId: string, topic: string) {

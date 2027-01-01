@@ -310,6 +310,26 @@ describe('the runner', () => {
     await runner.stop();
   });
 
+  it("writes a fork's Brief the daemon asks for apart from any run, as after a split", async () => {
+    const { runner, engine, runs, store, database, mainForkId, answer, completionModels } = setup();
+    engine.complete = async (_prompt, options) => {
+      completionModels.push(options?.model);
+      return '<brief>\nWritten by the writer.\n</brief>';
+    };
+    database.run('DELETE FROM fork_briefs WHERE fork_id = ?', mainForkId);
+    runs.queueBriefWrite(mainForkId, answer.id, null);
+
+    runner.start();
+    await until(() => store.forkBrief(mainForkId) !== null);
+
+    expect(completionModels).toEqual(['sonnet']);
+    expect(store.forkBrief(mainForkId)).toMatchObject({
+      text: 'Written by the writer.',
+      coversMessageId: answer.id,
+    });
+    await runner.stop();
+  });
+
   it('fails the attempt rather than start a session the daemon still wants a Brief for', async () => {
     const { runner, engineRuns, database, store, explorationId, mainForkId } = setup({}, false, {
       // A daemon that asks for a Brief to be written on every context call.

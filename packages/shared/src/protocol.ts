@@ -71,6 +71,11 @@ export interface BriefToWrite {
   model: CompletionModel;
 }
 
+// A Brief the writer writes for a fork of its own, as after a split, apart from any run of it.
+export interface BriefWrite extends BriefToWrite {
+  forkId: string;
+}
+
 // What a running engine gets next: new messages, or a stop the reader asked for.
 export interface RunInput {
   messages: PendingMessage[];
