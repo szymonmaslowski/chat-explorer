@@ -15,6 +15,7 @@ import { referenceLookup } from '../lib/reference-lookup';
 import LinkedText from './LinkedText.vue';
 import { formatDateTime } from '../lib/date-time';
 import { isUnread } from '../lib/read-state';
+import { updateLabel } from '../lib/updates';
 import { bringToReadingLine, scrollToStart } from '../lib/reading-line';
 import { speechBlocks, type SpokenElement } from '../lib/speech-blocks';
 import { openExploration } from '../stores/exploration';
@@ -130,7 +131,6 @@ const senderLabels: Record<MessageSender, string> = {
   coordinator: 'Coordinator',
 };
 // An update answers nothing, so its header says what it is rather than who answered.
-const updateLabel = 'Update';
 // A message the page kept offline from before senders were stored has none.
 const author = computed(() => {
   if (props.message.kind === 'update') return updateLabel;
