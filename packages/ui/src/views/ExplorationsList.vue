@@ -8,6 +8,8 @@ import MediaIcon from '../components/MediaIcon.vue';
 import NewExploration from '../components/NewExploration.vue';
 import ThemeSwitch from '../components/ThemeSwitch.vue';
 import { relativeTime } from '@shared/time';
+import { snoozedUntil } from '../lib/background-task-snoozes';
+import { chatHasOverdueTask, overdueTaskMark } from '../lib/background-tasks';
 import { chatHomePath } from '../lib/conversation';
 import { rememberChats, rememberStoredChats } from '../lib/known-chats';
 import { openEventStream } from '../lib/event-stream';
@@ -75,6 +77,14 @@ onBeforeUnmount(() => {
   stream.close();
 });
 
+// A task passes the limit with no event to say so: a clock moves the marks on.
+const now = ref(Date.now());
+const clock = setInterval(() => (now.value = Date.now()), 60_000);
+onBeforeUnmount(() => clearInterval(clock));
+// A list kept on the device from before tasks were listed has none.
+const hasOverdueTask = (exploration: ExplorationListItem) =>
+  chatHasOverdueTask(exploration.backgroundTasks ?? [], now.value, snoozedUntil);
+
 const attentionOf = (exploration: ExplorationListItem) =>
   exploration.waitingRequests ? 'request' : exploration.hasUnread ? 'unread' : null;
 
@@ -120,6 +130,7 @@ async function removeFromList(explorationId: string, change: (id: string) => Pro
         <RouterLink :to="chatHomePath(exploration)" class="open">
           <span class="title">{{ exploration.title || 'Untitled chat' }}</span>
           <span v-if="exploration.summary" class="summary">{{ exploration.summary }}</span>
+          <span v-if="hasOverdueTask(exploration)" class="task-mark">{{ overdueTaskMark }}</span>
           <span class="meta muted">
             {{ exploration.forkCount }} fork{{ exploration.forkCount === 1 ? '' : 's' }} ·
             {{ relativeTime(exploration.updatedAt) }} · <code>{{ exploration.id }}</code>
@@ -230,6 +241,11 @@ async function removeFromList(explorationId: string, change: (id: string) => Pro
 
 .meta {
   font-size: 0.8rem;
+}
+
+.task-mark {
+  font-size: 0.8rem;
+  color: var(--warning);
 }
 
 .actions {

@@ -63,6 +63,8 @@ export interface ExplorationListItem extends Exploration {
   awaitingAnswer: boolean;
   // A request of Claude's waits for the user's approval in one of its forks.
   waitingRequests: boolean;
+  // The background tasks running in the chat's forks, for the mark of one that runs long.
+  backgroundTasks: (BackgroundTask & { forkId: string })[];
 }
 
 // What a split changed: the new fork, the old one and the forks moved under the new one, and
@@ -336,8 +338,21 @@ export interface ForkRun {
   tooLongBrief: { text: string; length: number } | null;
   // A coding fork's workspace as the runner last measured it, after a turn; null before that.
   workspaceSize: { bytes: number; measuredAt: number } | null;
+  // Commands the fork's engine runs in the background, oldest first. They outlive the turn that
+  // started them; the runner reports them while its container holds them, and none are kept.
+  backgroundTasks: BackgroundTask[];
   updatedAt: number;
 }
+
+export interface BackgroundTask {
+  id: string;
+  // What runs, cut to `backgroundTaskCommandLength`.
+  command: string;
+  // When the runner saw it start.
+  startedAt: number;
+}
+
+export const backgroundTaskCommandLength = 200;
 
 // One step of what an agent did, as a transcript shows it, in the conversation or in a factory
 // phase: its text, a tool call by a summary of its input, a note such as a disk warning, or where

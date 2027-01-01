@@ -22,6 +22,7 @@ const forkRun = (changes: Partial<ForkRun> = {}): ForkRun => ({
   contextWindow: null,
   tooLongBrief: null,
   workspaceSize: null,
+  backgroundTasks: [],
   updatedAt: 0,
   ...changes,
 });

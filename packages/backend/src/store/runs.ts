@@ -9,10 +9,13 @@ import {
   type ForkRunRow,
   type MessageRow,
 } from '../db/rows.js';
-import type {
-  ActivityKind,
-  CodingCapacity,
-  RunnerCapabilities,
+import {
+  backgroundTaskCommandLength,
+  type ActivityKind,
+  type BackgroundTask,
+  type CodingCapacity,
+  type ForkRun,
+  type RunnerCapabilities,
 } from '@chat-explorer/shared/types.js';
 import { appendsToOpenAnswer, type OpenAnswer } from './answer-parts.js';
 import { StoreError } from './errors.js';
@@ -145,6 +148,12 @@ export class RunStore {
 
   // Per runner fork, the answer its parts go into while it stays open (answer-parts.ts).
   private readonly openAnswers = new Map<string, OpenAnswer>();
+  // Per runner fork, the background tasks its engine runs, as the lease holding it last reported.
+  // A run shows them only while that lease holds the fork.
+  private readonly backgroundTasks = new Map<
+    string,
+    { leaseId: string; tasks: BackgroundTask[] }
+  >();
 
   // The forks' factory runs, which restart a fork's container when a run starts and ends.
   readonly factory: FactoryStore;
@@ -157,6 +166,7 @@ export class RunStore {
     private readonly chats: ChatStore,
     private readonly now: () => number = Date.now,
   ) {
+    chats.backgroundTasksOf = (row) => this.backgroundTasksOf(row);
     this.factory = new FactoryStore(
       db,
       chats,
@@ -445,7 +455,7 @@ export class RunStore {
     const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
     if (!row?.lease_id || toForkRun(row).heldByTerminal) return false;
     this.restarts.add(row.lease_id);
-    this.bus.publish(row.exploration_id, { type: 'fork-run.updated', run: toForkRun(row) });
+    this.bus.publish(row.exploration_id, { type: 'fork-run.updated', run: this.runOf(row) });
     return true;
   }
 
@@ -1435,6 +1445,37 @@ export class RunStore {
   private publishRun(forkId: string) {
     const row = this.db.get<ForkRunRow>('SELECT * FROM fork_runs WHERE fork_id = ?', forkId);
     if (row)
-      this.bus.publish(row.exploration_id, { type: 'fork-run.updated', run: toForkRun(row) });
+      this.bus.publish(row.exploration_id, { type: 'fork-run.updated', run: this.runOf(row) });
+  }
+
+  // The background tasks running in a chat's forks, with the fork each runs in.
+  backgroundTasksIn(explorationId: string) {
+    return this.db
+      .all<ForkRunRow>('SELECT * FROM fork_runs WHERE exploration_id = ?', explorationId)
+      .flatMap((row) =>
+        this.backgroundTasksOf(row).map((task) => ({ ...task, forkId: row.fork_id })),
+      );
+  }
+
+  private runOf(row: ForkRunRow): ForkRun {
+    return { ...toForkRun(row), backgroundTasks: this.backgroundTasksOf(row) };
+  }
+
+  private backgroundTasksOf(row: ForkRunRow) {
+    const reported = this.backgroundTasks.get(row.fork_id);
+    return reported && reported.leaseId === row.lease_id ? reported.tasks : [];
+  }
+
+  // The engine's background tasks still running, all of them, oldest first, each time the set
+  // changes. The run's row is touched, so a page that catches up from the change log gets them.
+  setBackgroundTasks(forkId: string, leaseId: string, tasks: BackgroundTask[]) {
+    this.requireLease(forkId, leaseId);
+    const kept = tasks
+      .map((task) => ({ ...task, command: task.command.slice(0, backgroundTaskCommandLength) }))
+      .sort((first, second) => first.startedAt - second.startedAt);
+    this.backgroundTasks.set(forkId, { leaseId, tasks: kept });
+    this.db.run('UPDATE fork_runs SET updated_at = ? WHERE fork_id = ?', this.now(), forkId);
+    this.publishRun(forkId);
+    return kept;
   }
 }

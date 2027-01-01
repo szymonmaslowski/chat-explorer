@@ -390,6 +390,9 @@ class ForkWorker {
   // By the engine's id of a tool call whose result hasn't come yet, the step the daemon made of it.
   private readonly stepsAwaitingResult = new Map<string, string>();
   private contextWindow: number | null = null;
+  // The engine's background tasks still running, by id. They outlive the turn that started them,
+  // so while any runs the fork is neither idle nor stuck, and its container stays.
+  private readonly runningTasks = new Map<string, { command: string; startedAt: number }>();
   private lastUsage: {
     model: string;
     contextTokens: number;
@@ -600,7 +603,8 @@ class ForkWorker {
   // or null while it starts, works or ends.
   idleSince() {
     const answered = this.engineRun !== null && this.newestSentId !== null;
-    const busy = this.turnOpen || this.finished || this.closing || this.stopping;
+    const busy =
+      this.turnOpen || this.finished || this.closing || this.stopping || this.runningTasks.size > 0;
     return answered && !busy ? this.idleSinceAt : null;
   }
 
@@ -654,7 +658,7 @@ class ForkWorker {
       if (input.messages.length > 0 && (containerChanged || this.restartAfterTurn)) {
         this.restartAfterTurn = true;
         await this.waitForTurnEnd(this.timings.inputWaitMs);
-        if (this.turnOpen && Date.now() - this.lastEventAt > this.timings.stuckMs) {
+        if (this.isStuck(Date.now())) {
           await this.failAndStop(stuckReason);
           return;
         }
@@ -674,15 +678,24 @@ class ForkWorker {
         continue;
       }
       const now = Date.now();
-      if (this.turnOpen && now - this.lastEventAt > this.timings.stuckMs) {
+      if (this.isStuck(now)) {
         await this.failAndStop(stuckReason);
         return;
       }
-      if (!this.turnOpen && now - this.idleSinceAt > this.timings.idleCloseMs) {
+      const idle = !this.turnOpen && this.runningTasks.size === 0;
+      if (idle && now - this.idleSinceAt > this.timings.idleCloseMs) {
         await this.close();
         return;
       }
     }
+  }
+
+  // A turn that made no sign of life for too long, unless a background task runs: the engine may
+  // wait for it in silence.
+  private isStuck(now: number) {
+    return (
+      this.turnOpen && this.runningTasks.size === 0 && now - this.lastEventAt > this.timings.stuckMs
+    );
   }
 
   // Resolves when the open turn ends, the worker stops, or `ms` pass, whichever comes first.
@@ -761,6 +774,7 @@ class ForkWorker {
     // Claude Code prints `system/init` at the start of every turn, so a follow-up turn shows itself
     // at once, however slowly its first answer comes. A rate limit means it started too.
     if (['session', 'text', 'tool', 'usage', 'rate-limited'].includes(event.type)) {
+      if (!this.turnOpen) await this.openTurnOfItsOwn();
       this.turnActive = true;
       this.clearFollowUpTimer();
     }
@@ -805,6 +819,26 @@ class ForkWorker {
         return;
       case 'heartbeat':
         return;
+      case 'task-started':
+        this.runningTasks.set(event.taskId, { command: event.command, startedAt: Date.now() });
+        await this.reportTasks();
+        return;
+      case 'tasks-changed': {
+        const running = new Map(
+          event.tasks.map(({ taskId, command }) => [
+            taskId,
+            this.runningTasks.get(taskId) ?? { command, startedAt: Date.now() },
+          ]),
+        );
+        this.runningTasks.clear();
+        for (const [taskId, task] of running) this.runningTasks.set(taskId, task);
+        await this.reportTasks();
+        return;
+      }
+      case 'task-ended':
+        this.runningTasks.delete(event.taskId);
+        await this.reportTasks();
+        return;
       case 'answer-part':
         this.turnAnswer =
           this.turnAnswer?.id === event.answerId
@@ -841,6 +875,26 @@ class ForkWorker {
         }
         await this.endTurn();
     }
+  }
+
+  // The engine speaks with no message to answer, as when a background task ended: a turn of its
+  // own, which answers nothing new and posts what it says as any turn does.
+  private async openTurnOfItsOwn() {
+    if (this.finished || this.closing || this.stopping || this.newestSentId === null) return;
+    this.turnOpen = true;
+    this.coveredId = this.newestSentId;
+    this.turnActive = false;
+    await this.options.client.startTurn(this.lease);
+  }
+
+  // Each change of the running tasks goes to the daemon. Once the last one ends, the fork counts
+  // as idle from then.
+  private async reportTasks() {
+    if (this.runningTasks.size === 0) this.idleSinceAt = Date.now();
+    await this.options.client.backgroundTasks(
+      this.lease,
+      [...this.runningTasks].map(([id, { command, startedAt }]) => ({ id, command, startedAt })),
+    );
   }
 
   // A turn ended. It answered the messages sent before it showed any sign of life. Messages sent

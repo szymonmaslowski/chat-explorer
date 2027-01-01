@@ -27,6 +27,7 @@ import SpeechPlayer from '../components/SpeechPlayer.vue';
 import StepTranscript from '../components/StepTranscript.vue';
 import AttentionDot from '../components/AttentionDot.vue';
 import ForkRunStatus from '../components/ForkRunStatus.vue';
+import BackgroundTasks from '../components/BackgroundTasks.vue';
 import CodingRoomHint from '../components/CodingRoomHint.vue';
 import MediaIcon from '../components/MediaIcon.vue';
 import UpdateGroupLine from '../components/UpdateGroupLine.vue';
@@ -858,6 +859,11 @@ watch(
             :waits-for-runner="waitsForRunner"
             :coding="fork.coding"
             :terminal-attached="state.terminalAttached"
+          />
+          <BackgroundTasks
+            v-if="forkRun?.backgroundTasks?.length"
+            :fork-id="fork.id"
+            :tasks="forkRun.backgroundTasks"
           />
           <p v-if="notListeningLine" class="terminal-paused terminal-not-listening" role="status">
             {{ notListeningLine }}

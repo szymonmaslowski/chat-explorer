@@ -636,3 +636,71 @@ describe("a runner fork's missed updates", () => {
     expect(input.body).toMatchObject({ messages: [{ text: 'What now?' }], others: null });
   });
 });
+
+describe("a runner fork's background tasks, as the runner reports them", () => {
+  async function claimed() {
+    const context = setup();
+    const { runner, store, explorationId, mainForkId } = context;
+    store.submit(explorationId, mainForkId, 'Watch the tests');
+    const { leaseId } = (await runner('claim', { runnerId: 'runner-a' })).body.lease;
+    const report = (tasks: object[]) =>
+      runner(`forks/${mainForkId}/background-tasks`, { leaseId, tasks });
+    return { ...context, leaseId, report };
+  }
+
+  it("go on the fork's run, oldest first, each command cut, in the event the page gets", async () => {
+    const { report, events } = await claimed();
+
+    await report([
+      { id: 'b2', command: 'x'.repeat(300), startedAt: 2_000 },
+      { id: 'b1', command: 'pnpm test --watch', startedAt: 1_000 },
+    ]);
+
+    const run = events.filter((event) => event.type === 'fork-run.updated').at(-1);
+    expect(run).toMatchObject({
+      run: {
+        backgroundTasks: [
+          { id: 'b1', command: 'pnpm test --watch', startedAt: 1_000 },
+          { id: 'b2', command: 'x'.repeat(200), startedAt: 2_000 },
+        ],
+      },
+    });
+  });
+
+  it('come with the chat the page loads, and in its catch-up', async () => {
+    const { report, request, explorationId } = await claimed();
+    const before = (await (await request(`/api/explorations/${explorationId}?light`)).json()).seq;
+
+    await report([{ id: 'b1', command: 'pnpm test --watch', startedAt: 1_000 }]);
+
+    const light = await (await request(`/api/explorations/${explorationId}?light`)).json();
+    const changes = await (
+      await request(`/api/explorations/${explorationId}/changes?after=${before}`)
+    ).json();
+    const tasksOf = (runs: { backgroundTasks: unknown[] }[]) => runs[0]?.backgroundTasks;
+    expect([tasksOf(light.forkRuns), tasksOf(changes.forkRuns)]).toEqual([
+      [{ id: 'b1', command: 'pnpm test --watch', startedAt: 1_000 }],
+      [{ id: 'b1', command: 'pnpm test --watch', startedAt: 1_000 }],
+    ]);
+  });
+
+  it('come with the chat on the chats list, with the fork each runs in', async () => {
+    const { report, request, mainForkId } = await claimed();
+
+    await report([{ id: 'b1', command: 'pnpm test --watch', startedAt: 1_000 }]);
+
+    const [chat] = await (await request('/api/explorations')).json();
+    expect(chat.backgroundTasks).toEqual([
+      { id: 'b1', command: 'pnpm test --watch', startedAt: 1_000, forkId: mainForkId },
+    ]);
+  });
+
+  it('go once the lease that reported them no longer holds the fork', async () => {
+    const { report, runner, store, leaseId, explorationId, mainForkId } = await claimed();
+    await report([{ id: 'b1', command: 'pnpm test --watch', startedAt: 1_000 }]);
+
+    await runner(`forks/${mainForkId}/release`, { leaseId });
+
+    expect(store.snapshot(explorationId).forkRuns[0]!.backgroundTasks).toEqual([]);
+  });
+});

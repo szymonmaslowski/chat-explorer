@@ -71,6 +71,11 @@ const usageBody = leaseBody.extend({
   cacheLifetimeMs: z.number().int().positive().nullable().optional(),
 });
 const waitingBody = leaseBody.extend({ until: z.string() });
+const backgroundTasksBody = leaseBody.extend({
+  tasks: z.array(
+    z.object({ id: z.string().min(1), command: z.string(), startedAt: z.number().int() }),
+  ),
+});
 const waitingMemoryBody = leaseBody.extend({ reason: z.string().min(1) });
 const hostList = z.array(z.string().max(300)).max(500);
 const capabilitiesBody = z.object({
@@ -410,6 +415,13 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
     const { leaseId, ...usage } = usageBody.parse(await context.req.json());
     runs.recordUsage(context.req.param('forkId'), leaseId, usage);
     return context.json({ ok: true });
+  });
+
+  app.post('/api/runner/forks/:forkId/background-tasks', async (context) => {
+    const { leaseId, tasks } = backgroundTasksBody.parse(await context.req.json());
+    return context.json({
+      tasks: runs.setBackgroundTasks(context.req.param('forkId'), leaseId, tasks),
+    });
   });
 
   app.post('/api/runner/forks/:forkId/waiting', async (context) => {

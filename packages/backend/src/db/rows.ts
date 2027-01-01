@@ -426,6 +426,8 @@ export const toForkRun = (row: ForkRunRow): ForkRun => ({
     row.workspace_size_bytes === null || row.workspace_measured_at === null
       ? null
       : { bytes: row.workspace_size_bytes, measuredAt: row.workspace_measured_at },
+  // Kept in memory by the run store, which adds them where it knows them.
+  backgroundTasks: [],
   updatedAt: row.updated_at,
 });
 
