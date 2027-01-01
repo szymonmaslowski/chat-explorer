@@ -41,6 +41,7 @@ const noChanges = (changes: Partial<ChangeSet>): ChangeSet => ({
   sessionStatus: 'listening',
   runnerOffline: false,
   terminalAttached: false,
+  notListeningSince: null,
   ...changes,
 });
 

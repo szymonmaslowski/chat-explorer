@@ -89,18 +89,20 @@ it('keeps a Save made here when the older "created" notice arrives after it', ()
   expect(state.comments.get('c000000001')).toMatchObject({ body: 'Whole', editBody: null });
 });
 
-it('learns from the session status whether the runner is offline and a terminal attached', () => {
+it('learns from the session status whether the runner is offline, a terminal attached and since when it has not listened', () => {
   const state = { explorationId: 'e', runnerOffline: false } as ExplorationState;
   applyServerEvent(state, {
     type: 'session.status',
     status: 'paused',
     runnerOffline: true,
     terminalAttached: true,
+    notListeningSince: 5_000,
   });
   expect(state).toMatchObject({
     sessionStatus: 'paused',
     runnerOffline: true,
     terminalAttached: true,
+    notListeningSince: 5_000,
   });
 });
 
