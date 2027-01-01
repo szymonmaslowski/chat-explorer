@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import type { FactoryRunSummary } from '@shared/factory';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../api';
 import { formatDateTime } from '../lib/date-time';
 import { formatDuration, runFailed, stopReasonText } from '../lib/factory-run';
+import { followingPageEnd, scrollPageToEnd } from '../lib/page-scroll';
 import { onFactoryEvent } from '../stores/factory-events';
 
-// A fork's factory runs, newest first, each a link to its own view. A run's state changes come
-// live, and the list loads again whenever the chat's live connection comes back.
+// A fork's factory runs, read like the chat: oldest first, opening at the newest, each a link to its
+// own view. A run's state changes come live, and the list stays at the newest while the reader is
+// there. It loads again whenever the chat's live connection comes back.
 const props = defineProps<{ forkId: string; connected: boolean }>();
 const emit = defineEmits<{ open: [runId: string] }>();
 
@@ -16,8 +18,15 @@ const failedToLoad = ref(false);
 
 async function load() {
   try {
-    runs.value = await api.factoryRuns(props.forkId);
+    // The daemon sends them newest first.
+    const loaded = (await api.factoryRuns(props.forkId)).reverse();
+    const opening = runs.value === null;
+    await followingPageEnd(() => (runs.value = loaded));
     failedToLoad.value = false;
+    if (opening) {
+      await nextTick();
+      scrollPageToEnd();
+    }
   } catch {
     failedToLoad.value = runs.value === null;
   }
@@ -32,8 +41,13 @@ const stopListening = onFactoryEvent((event) => {
   if (event.type !== 'factory-run.updated' || event.run.forkId !== props.forkId || !runs.value) {
     return;
   }
-  const others = runs.value.filter((run) => run.id !== event.run.id);
-  runs.value = [event.run, ...others].sort((first, second) => second.createdAt - first.createdAt);
+  const { run } = event;
+  const known = runs.value.some((each) => each.id === run.id);
+  // A run the list hasn't seen has just started, so it is the newest.
+  const next = known
+    ? runs.value.map((each) => (each.id === run.id ? run : each))
+    : [...runs.value, run];
+  void followingPageEnd(() => (runs.value = next));
 });
 onBeforeUnmount(stopListening);
 
@@ -50,15 +64,27 @@ const stateText: Record<FactoryRunSummary['state'], string> = {
 };
 
 const items = computed(() =>
-  (runs.value ?? []).map((run) => ({
-    run,
-    failed: runFailed(run),
-    state: `${stateText[run.state]}${run.active && run.round > 0 ? `, round ${run.round}` : ''}`,
-    reason: run.stopReason ? stopReasonText[run.stopReason] : null,
-    time: run.endedAt
-      ? `${formatDateTime(run.createdAt)} · took ${formatDuration(run.endedAt - run.createdAt)}`
-      : `${formatDateTime(run.createdAt)} · running for ${formatDuration(now.value - run.createdAt)}`,
-  })),
+  (runs.value ?? []).map((run) => {
+    const started = formatDateTime(run.createdAt);
+    const length = run.endedAt
+      ? `took ${formatDuration(run.endedAt - run.createdAt)}`
+      : `running for ${formatDuration(now.value - run.createdAt)}`;
+    const status = [
+      `${stateText[run.state]}${run.active && run.round > 0 ? `, round ${run.round}` : ''}`,
+      run.stopReason ? stopReasonText[run.stopReason] : null,
+      run.round > 0 && !run.active
+        ? `${run.round} review round${run.round === 1 ? '' : 's'}`
+        : null,
+    ].filter((part) => part !== null);
+    return {
+      run,
+      failed: runFailed(run),
+      time: `${started} · ${length}`,
+      status: status.join(' · '),
+      // What tells runs apart to a screen reader, as the box no longer shows the task.
+      label: `Run started ${started}, ${length}, ${status.join(', ')}`,
+    };
+  }),
 );
 </script>
 
@@ -79,17 +105,14 @@ const items = computed(() =>
             active: item.run.active,
             done: item.run.state === 'done',
           }"
+          :aria-label="item.label"
           @click="emit('open', item.run.id)"
         >
-          <span class="title">{{ item.run.title }}</span>
+          <span class="time">{{ item.time }}</span>
           <span class="state">
             <span v-if="item.run.active" class="pulse" aria-hidden="true" />
-            {{ item.state }}<template v-if="item.reason"> · {{ item.reason }}</template>
-            <template v-if="item.run.round > 0 && !item.run.active">
-              · {{ item.run.round }} review round{{ item.run.round === 1 ? '' : 's' }}
-            </template>
+            {{ item.status }}
           </span>
-          <span class="time">{{ item.time }}</span>
         </button>
       </li>
     </ol>
@@ -132,11 +155,6 @@ const items = computed(() =>
 
 .run:hover {
   border-color: var(--accent);
-}
-
-.title {
-  overflow-wrap: anywhere;
-  font-weight: 600;
 }
 
 .state {

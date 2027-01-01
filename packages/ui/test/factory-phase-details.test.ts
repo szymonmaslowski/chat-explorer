@@ -35,7 +35,5 @@ it('says a phase was resumed once, and why its container stopped', () => {
     props: { phase, resolvedIn: new Map(), connected: true },
   });
 
-  expect(view.get('.resumed').text()).toBe(
-    'Resumed once after: the computer slept during the phase',
-  );
+  expect(view.get('.badge').text()).toBe('Resumed once after: the computer slept during the phase');
 });

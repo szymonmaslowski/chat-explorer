@@ -2,8 +2,14 @@ import { expect, type Page } from '@playwright/test';
 import { doneRun, factoryFork, failedRun, runningRun } from './factory-helpers';
 import { test } from './helpers';
 
-const runItem = (page: Page, title: string | RegExp) =>
-  page.getByRole('region', { name: 'Factory runs' }).getByRole('button', { name: title });
+// A run's box, named by when it started and its state, as a screen reader hears it.
+const runItem = (page: Page, name: RegExp) =>
+  page.getByRole('region', { name: 'Factory runs' }).getByRole('button', { name });
+
+const distanceFromEnd = (page: Page) =>
+  page
+    .locator('[data-scroll-area]')
+    .evaluate((area) => area.scrollHeight - area.scrollTop - area.clientHeight);
 
 const stateHeaders = (page: Page) => page.locator('.state-header h3');
 
@@ -19,7 +25,7 @@ test('opens the factory runs from the header, and the conversation button goes b
   await page.getByRole('button', { name: 'Factory runs' }).click();
 
   await expect(page).toHaveURL(/view=factory/);
-  await expect(runItem(page, /Add a save button/)).toBeVisible();
+  await expect(runItem(page, /Done/)).toBeVisible();
   await page.getByRole('button', { name: 'Show the Thread' }).click();
   await expect(page).not.toHaveURL(/view=factory/);
   await expect(page.getByText('I started the factory.')).toBeVisible();
@@ -37,10 +43,10 @@ test('puts the factory runs in the fork actions menu on a narrow screen', async 
   await page.getByRole('button', { name: 'Fork actions' }).click();
   await page.getByRole('menuitem', { name: 'Factory runs' }).click();
 
-  await expect(runItem(page, /Add a save button/)).toBeVisible();
+  await expect(runItem(page, /Done/)).toBeVisible();
 });
 
-test('marks a failed run and a running run in the list, newest first', async ({
+test('marks a failed run and a running run in the list, oldest first', async ({
   page,
   request,
 }) => {
@@ -51,20 +57,38 @@ test('marks a failed run and a running run in the list, newest first', async ({
 
   await page.goto(`/e/${explorationId}/f/${forkId}?view=factory`);
 
-  const items = page.getByRole('region', { name: 'Factory runs' }).locator('.run .title');
-  await expect(items).toHaveText([
-    'Add a reset button',
-    'Add a cancel button',
-    'Add a save button',
+  const states = page.getByRole('region', { name: 'Factory runs' }).locator('.run .state');
+  await expect(states).toHaveText([
+    'Done · 2 review rounds',
+    'Stopped · A phase failed',
+    'Building',
   ]);
-  await expect(runItem(page, /Add a cancel button/)).toHaveClass(/failed/);
-  await expect(runItem(page, /Add a cancel button/)).toContainText('A phase failed');
-  await expect(runItem(page, /Add a reset button/)).toHaveClass(/active/);
-  await expect(runItem(page, /Add a reset button/).locator('.pulse')).toBeVisible();
-  await expect(runItem(page, /Add a save button/)).not.toHaveClass(/failed|active/);
+  await expect(runItem(page, /A phase failed/)).toHaveClass(/failed/);
+  await expect(runItem(page, /Building/)).toHaveClass(/active/);
+  await expect(runItem(page, /Building/).locator('.pulse')).toBeVisible();
+  await expect(runItem(page, /Done/)).not.toHaveClass(/failed|active/);
 });
 
-test("shows a run's states in order with their times, opens at the newest, and keeps the state in sight", async ({
+test('opens the list of runs at the newest, and stays there when a run starts live', async ({
+  page,
+  request,
+}) => {
+  const { explorationId, forkId, startRun } = await factoryFork(request);
+  for (let run = 0; run < 8; run += 1) await failedRun(await startRun('Add a cancel button'));
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto(`/e/${explorationId}/f/${forkId}?view=factory`);
+  const boxes = page.getByRole('region', { name: 'Factory runs' }).locator('.run');
+  await expect(boxes).toHaveCount(8);
+  await expect.poll(() => distanceFromEnd(page)).toBeLessThan(2);
+
+  await startRun('Add a reset button');
+
+  await expect(boxes).toHaveCount(9);
+  await expect(boxes.last()).toHaveClass(/active/);
+  await expect.poll(() => distanceFromEnd(page)).toBeLessThan(2);
+});
+
+test("shows a run's states in order with their times, and opens at the newest", async ({
   page,
   request,
 }) => {
@@ -73,7 +97,7 @@ test("shows a run's states in order with their times, opens at the newest, and k
   await page.setViewportSize({ width: 390, height: 640 });
   await page.goto(`/e/${explorationId}/f/${forkId}?view=factory`);
 
-  await runItem(page, /Add a save button/).click();
+  await runItem(page, /Done/).click();
 
   await expect(stateHeaders(page)).toHaveText([
     'Building',
@@ -83,20 +107,40 @@ test("shows a run's states in order with their times, opens at the newest, and k
     'Done',
   ]);
   await expect(page.locator('.state-header .times').first()).toContainText(' to ');
-  const scroller = page.locator('[data-scroll-area]');
-  await expect
-    .poll(() => scroller.evaluate((area) => area.scrollHeight - area.scrollTop - area.clientHeight))
-    .toBeLessThan(2);
-  // Scrolled into the first state's details, its header stays at the top of the scroll area.
-  await page.locator('.factory-phase').first().getByText('Message it received').click();
-  await scroller.evaluate((area) => (area.scrollTop = 0));
-  await scroller.evaluate((area) => (area.scrollTop = 200));
-  const areaTop = await scroller.evaluate((area) => area.getBoundingClientRect().top);
-  const headerTop = await page
-    .locator('[data-state="Building"] .state-header')
-    .evaluate((header) => header.getBoundingClientRect().top);
-  expect(Math.abs(headerTop - areaTop)).toBeLessThan(2);
+  await expect.poll(() => distanceFromEnd(page)).toBeLessThan(2);
 });
+
+for (const [screen, viewport] of [
+  ['narrow', { width: 390, height: 640 }],
+  ['wide', { width: 1440, height: 640 }],
+] as const) {
+  test(`keeps the way back and the state in sight while a run scrolls, on a ${screen} screen`, async ({
+    page,
+    request,
+  }) => {
+    const { explorationId, forkId, startRun } = await factoryFork(request);
+    const driver = await startRun('Add a save button');
+    await doneRun(driver);
+    await page.setViewportSize(viewport);
+    await page.goto(`/e/${explorationId}/f/${forkId}?view=factory&run=${driver.runId}`);
+    const scroller = page.locator('[data-scroll-area]');
+    const box = (selector: string) =>
+      page.locator(selector).evaluate((element) => element.getBoundingClientRect());
+    await page.locator('.factory-phase').first().getByText('Message it received').click();
+
+    // Into the first state's details, well past where the way back was.
+    await scroller.evaluate((area) => (area.scrollTop = 0));
+    await scroller.evaluate((area) => (area.scrollTop = 300));
+
+    await expect(page.getByRole('button', { name: 'All runs' })).toBeInViewport();
+    const area = await scroller.evaluate((element) => element.getBoundingClientRect());
+    const bar = await box('.run-bar');
+    const header = await box('[data-state="Building"] .state-header');
+    expect(await scroller.evaluate((element) => element.scrollTop)).toBe(300);
+    expect(Math.abs(bar.top - area.top)).toBeLessThan(2);
+    expect(Math.abs(header.top - bar.bottom)).toBeLessThan(2);
+  });
+}
 
 test("opens a phase's message, its findings and its transcript, down to a step's result", async ({
   page,
@@ -161,7 +205,7 @@ test('goes back from a run to the list of runs', async ({ page, request }) => {
   await page.getByRole('button', { name: 'All runs' }).click();
 
   await expect(page).not.toHaveURL(/run=/);
-  await expect(runItem(page, /Add a save button/)).toBeVisible();
+  await expect(runItem(page, /Done/)).toBeVisible();
 });
 
 test('lets a running run be stopped, but not while offline', async ({ page, request, context }) => {
