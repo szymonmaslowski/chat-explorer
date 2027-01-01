@@ -49,10 +49,10 @@ const explanations: Record<SessionStatus, string> = {
 const factoryDetail = computed(() => props.run?.factoryDetail ?? null);
 const label = computed(() => {
   if (!props.connected) return 'reconnecting…';
-  if (runState.value === 'building' && factoryDetail.value) {
-    return `building · ${factoryDetail.value}`;
-  }
-  return runState.value ? runLabels[runState.value] : props.status;
+  if (!runState.value) return props.status;
+  // Building, or working while the factory runs: where the run is, on a touch screen too.
+  const shown = runLabels[runState.value];
+  return factoryDetail.value ? `${shown} · ${factoryDetail.value}` : shown;
 });
 const title = computed(() => {
   if (props.connected && runState.value) {
