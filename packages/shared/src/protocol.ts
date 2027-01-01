@@ -21,6 +21,9 @@ export interface Lease {
   // The run resumes `sessionId` cut after this entry, into a new session, as for the half of a split
   // that keeps the fork. Missing or null to resume it whole.
   cutAtEntryId?: string | null;
+  // The fork whose workspace the runner copies into this fork's before anything else, as for the
+  // new half of a coding fork's split. Missing or null when there is nothing to copy.
+  workspaceCopyFrom?: string | null;
 }
 
 // Where a fork's engine session stood when a turn ended: the turn's last entry in it, which a later

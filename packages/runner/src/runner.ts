@@ -8,7 +8,9 @@ import {
   type PendingMessage,
   type RunInput,
 } from '@chat-explorer/shared/protocol.js';
+import { prefixedIdPattern } from '@chat-explorer/shared/ids.js';
 import type { DiskGuard } from './disk-guard.js';
+import { copyWorkspace } from './workspace-copy.js';
 import type { MemoryGate } from './memory-gate.js';
 import type { RunnerConfig } from './runner-config.js';
 import { checkedAccess, checkedCopySource, checkedRunSpec, RunRefusedError } from './run-spec.js';
@@ -47,6 +49,8 @@ export interface RunnerOptions {
   maxParallel: number;
   // Measures coding forks' disk use; none in tests that don't need it.
   diskGuard?: DiskGuard;
+  // Where a coding fork's workspace is; none where coding is off.
+  workspaceOf?: (fork: { forkId: string; explorationId: string }) => string;
   // Keeps coding containers within Docker's memory; none in tests that don't need it.
   memoryGate?: MemoryGate;
   timings?: Partial<RunnerTimings>;
@@ -415,6 +419,7 @@ class ForkWorker {
   // The turn's last answer as the stream showed it, which the turn's session entry must end.
   private turnAnswer: TurnAnswer | null = null;
   private sessionStarted = false;
+  private spec: EngineRunSpec | null = null;
 
   constructor(
     private readonly lease: Lease,
@@ -458,6 +463,8 @@ class ForkWorker {
           .then(({ stop }) => stop && this.stopTurn())
           .catch((error: unknown) => this.onReportError(error));
       }, this.timings.heartbeatMs);
+      const workspaceSource = this.lease.workspaceCopyFrom ?? null;
+      if (workspaceSource && !(await this.copyWorkspace(workspaceSource))) return;
       const copySource = checkedCopySource(this.lease);
       if (copySource && !(await this.copySession(copySource))) return;
       const resume = this.lease.sessionId !== null;
@@ -476,6 +483,7 @@ class ForkWorker {
         config: this.options.config,
       });
       this.cutting = spec.cutAtEntryId !== null;
+      this.spec = spec;
       const { diskGuard, memoryGate } = this.options;
       if (spec.coding && memoryGate) {
         this.releaseMemory = await memoryGate.acquire(
@@ -536,6 +544,34 @@ class ForkWorker {
     }
     await client.session(this.lease, sessionId);
     return true;
+  }
+
+  // A coding fork's workspace comes from another fork, as for the new half of a split: copied
+  // before anything else. The fork is claimed for it even with nothing to answer, and then lets go.
+  // A failed copy leaves the fork an empty workspace, which its notices tell it.
+  private async copyWorkspace(fromForkId: string) {
+    const { client, workspaceOf, diskGuard } = this.options;
+    const { forkId, explorationId } = this.lease;
+    let error: string | null = null;
+    try {
+      // The ids name the folders copied from and to.
+      if (![fromForkId, forkId, explorationId].every((id) => prefixedIdPattern.test(id))) {
+        throw new Error('The fork to copy the workspace from is not valid.');
+      }
+      if (!workspaceOf) throw new Error('Coding is off on this runner.');
+      await copyWorkspace(
+        workspaceOf({ forkId: fromForkId, explorationId }),
+        workspaceOf({ forkId, explorationId }),
+        diskGuard,
+      );
+    } catch (copyError) {
+      error = copyError instanceof Error ? copyError.message : String(copyError);
+    }
+    const { pending } = await client.workspaceCopied(this.lease, error);
+    if (pending) return true;
+    this.finished = true;
+    await client.release(this.lease);
+    return false;
   }
 
   // The lease goes back with the fork's session given up, so its next run starts a new one.
@@ -823,6 +859,7 @@ class ForkWorker {
       sessionEntry: this.askingBrief ? undefined : await this.sessionEntry(),
     });
     this.turnAnswer = null;
+    this.reportWorkspaceSize();
     // Asked again after a reply to the ask whose Brief was too long; the daemon asks that once.
     if (briefAsk && !this.restartAfterTurn) {
       await this.askForBrief(briefAsk);
@@ -837,6 +874,14 @@ class ForkWorker {
     this.turnEnded();
     if (this.restartAfterTurn) void this.close();
     else this.onIdle();
+  }
+
+  // A coding fork's workspace size after each turn, for the page to say what a split would copy.
+  private reportWorkspaceSize() {
+    const { diskGuard, client } = this.options;
+    const spec = this.spec;
+    if (!diskGuard || !spec?.coding) return;
+    this.report(async () => client.workspaceSize(this.lease, await diskGuard.size(spec)));
   }
 
   // Where the session stands at the end of a turn, so a later run can cut it there. The Brief ask's

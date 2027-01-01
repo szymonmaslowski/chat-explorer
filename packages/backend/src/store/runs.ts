@@ -18,7 +18,7 @@ import { StoreError } from './errors.js';
 import { FactoryStore } from './factory.js';
 import type { EventBus } from './event-bus.js';
 import { newId } from './ids.js';
-import type { ChatStore, SplitSession } from './store.js';
+import { workspaceCopyNotice, type ChatStore, type SplitSession } from './store.js';
 import { briefToWrite, writtenBriefText } from './brief-writer.js';
 import { briefWriteWaitMs } from './starting-brief.js';
 import {
@@ -185,6 +185,8 @@ export class RunStore {
              WHERE source.fork_id = fork_runs.session_copy_from
                AND source.lease_id IS NOT NULL AND source.lease_expires_at > ?
            )
+           -- Nor may a workspace another fork's runner is to copy.
+           AND NOT EXISTS (SELECT 1 FROM fork_runs AS copy WHERE copy.workspace_copy_from = forks.id)
            AND (
              EXISTS (
                SELECT 1 FROM messages
@@ -195,12 +197,15 @@ export class RunStore {
                SELECT 1 FROM submissions WHERE fork_id = forks.id AND status = 'queued'
              )
              OR forks.id IN (SELECT value FROM json_each(?))
+             OR (fork_runs.workspace_copy_from IS NOT NULL AND ?)
            )
          ORDER BY forks.created_at, forks.rowid`,
         this.now(),
         this.now(),
-        // An ask for a fresh Brief is the runner's: the terminal has no way to ask it.
+        // An ask for a fresh Brief is the runner's: the terminal has no way to ask it. So is a
+        // workspace copy.
         JSON.stringify(attachedShimId === undefined ? [...this.briefAsks] : []),
+        attachedShimId === undefined ? 1 : 0,
       )
       .filter((row) => this.answerable(row.fork_id, row.exploration_id, attachedShimId))
       .map((row) => ({ forkId: row.fork_id, explorationId: row.exploration_id }));
@@ -381,6 +386,7 @@ export class RunStore {
         cutOff,
         sessionCopyFrom: row.session_copy_from,
         cutAtEntryId: row.cut_at_entry_id,
+        workspaceCopyFrom: row.workspace_copy_from,
       };
     });
     this.publishRun(forkId);
@@ -931,6 +937,31 @@ export class RunStore {
       return;
     }
     this.chats.keepWrittenBrief(forkId, pointId, text, write.briefSince);
+  }
+
+  // The runner copied the workspace the lease asked for, or failed to with `error`, in which case
+  // the fork starts with an empty one. Either way its notices say so, and the fork it was copied
+  // from may take turns again. `pending`: whether the fork has anything to answer, or the runner
+  // lets it go.
+  workspaceCopied(forkId: string, leaseId: string, error: string | null) {
+    const row = this.requireLease(forkId, leaseId);
+    const from = row.workspace_copy_from;
+    if (from === null) return { pending: this.hasWork(forkId) };
+    this.update(forkId, { workspace_copy_from: null });
+    this.chats.addNotice(forkId, workspaceCopyNotice(forkId, from, error));
+    if (error !== null) {
+      console.warn(`The workspace of fork ${from} wasn't copied to fork ${forkId}: ${error}`);
+    }
+    this.publishRun(forkId);
+    this.publishRun(from);
+    return { pending: this.hasWork(forkId) };
+  }
+
+  // Measured by the runner after a turn of a coding fork, for the split's confirmation.
+  recordWorkspaceSize(forkId: string, leaseId: string, bytes: number) {
+    this.requireLease(forkId, leaseId);
+    this.update(forkId, { workspace_size_bytes: bytes, workspace_measured_at: this.now() });
+    this.publishRun(forkId);
   }
 
   recordUsage(forkId: string, leaseId: string, usage: RunUsage) {

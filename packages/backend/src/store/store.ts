@@ -155,10 +155,15 @@ function splitNoticeForNewFork(fork: ForkRow, newForkId: string, lastKeptId: str
   return [
     `This fork was split off from fork ${fork.id}: it is fork ${newForkId} now, a child of fork ${fork.id} that starts after its message ${lastKeptId}. The messages from there on are this fork's. Use ${newForkId} wherever you name this fork, as in links and read_fork.`,
     'Give this fork a summary with set_fork_summary.',
-    ...(fork.coding === 1
-      ? [`This fork's workspace starts empty: the files stay in fork ${fork.id}'s workspace.`]
-      : []),
   ].join(' ');
+}
+
+// What the new half of a coding fork's split is told of its workspace, which the runner copied
+// from the fork it split from, or failed to.
+export function workspaceCopyNotice(forkId: string, fromForkId: string, error: string | null) {
+  return error === null
+    ? `This fork's workspace is a copy of fork ${fromForkId}'s, with its branch checked out: create a branch of your own, fork/${forkId}/<topic>, before you commit.`
+    : `This fork's workspace starts empty: the copy of fork ${fromForkId}'s failed (${error.slice(0, 500)}). Its files are still in fork ${fromForkId}'s workspace.`;
 }
 
 // What the fork a split took messages from is told in front of its next message.
@@ -2029,13 +2034,15 @@ export class ChatStore {
       // the runner must not take the moved messages it already answered for new ones.
       this.db.run(
         `INSERT INTO fork_runs (fork_id, exploration_id, engine, others_seen_rowid, input_cursor,
-           updated_at)
+           workspace_copy_from, updated_at)
          SELECT ?, ?, coalesce(runs.engine, 'claude-code'), runs.others_seen_rowid,
-           CASE WHEN runs.input_cursor IN ${moved} THEN runs.input_cursor END, ?
+           CASE WHEN runs.input_cursor IN ${moved} THEN runs.input_cursor END, ?, ?
          FROM (SELECT 1) LEFT JOIN fork_runs AS runs ON runs.fork_id = ?`,
         created.id,
         explorationId,
         movedIds,
+        // The runner copies a coding fork's workspace, as the daemon can't reach it.
+        fork.coding === 1 ? fork.id : null,
         now,
         fork.id,
       );
@@ -2100,7 +2107,7 @@ export class ChatStore {
   }
 
   // Said once to the fork's agent, in front of its next message, after what waits already.
-  private addNotice(forkId: string, notice: string) {
+  addNotice(forkId: string, notice: string) {
     this.db.run(
       `UPDATE forks SET notices = CASE WHEN notices IS NULL THEN ? ELSE notices || char(10, 10) || ? END
        WHERE id = ?`,

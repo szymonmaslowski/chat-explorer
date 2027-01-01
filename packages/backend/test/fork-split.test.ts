@@ -406,3 +406,62 @@ describe('the notices of a split', () => {
     expect([handedNotices(handed), handedNotices(handedAgain)]).toEqual([notices, null]);
   });
 });
+
+describe("the workspace of a coding fork's split", () => {
+  // A coding fork split at its third question, with the runner about to copy its workspace.
+  async function codingSplit() {
+    const context = setup();
+    const { store, splits, mainForkId } = context;
+    const third = answerWithRunner(context, mainForkId, 'Third');
+    store.setForkCoding(mainForkId, true);
+    // A warm fork would be claimed to be asked for its Brief.
+    context.clock.now += 60 * 60_000;
+    context.runs.runnerSeen();
+    const { fork } = await splits.split(third.questionId);
+    return { ...context, fork };
+  }
+
+  it('refuses while no runner is online, as the runner copies the workspace', async () => {
+    const context = setup();
+    const { store, splits, clock, mainForkId } = context;
+    const third = answerWithRunner(context, mainForkId, 'Third');
+    store.setForkCoding(mainForkId, true);
+    clock.now += 60 * 60_000;
+
+    await expect(splits.split(third.questionId)).rejects.toThrow(
+      'Start the runner to split a coding fork: it copies the workspace.',
+    );
+  });
+
+  it('has the runner claim the new fork to copy it, though it has nothing to answer', async () => {
+    const { runs, fork, mainForkId } = await codingSplit();
+
+    const lease = runs.claim(fork.id, 'runner-test');
+
+    expect(lease).toMatchObject({ workspaceCopyFrom: mainForkId });
+    expect(runs.workspaceCopied(fork.id, lease!.leaseId, null)).toEqual({ pending: false });
+  });
+
+  it('keeps both forks from taking a turn until the copy is done', async () => {
+    const { store, runs, fork, explorationId, mainForkId } = await codingSplit();
+    store.submit(explorationId, mainForkId, 'Changing files meanwhile');
+    const lease = runs.claim(fork.id, 'runner-test')!;
+    expect(runs.claimable()).toEqual([]);
+
+    runs.workspaceCopied(fork.id, lease.leaseId, null);
+    runs.release(fork.id, lease.leaseId);
+
+    expect(runs.claimable().map((candidate) => candidate.forkId)).toEqual([mainForkId]);
+  });
+
+  it('tells the new fork when the copy failed, and frees the fork it was copied from', async () => {
+    const { store, runs, fork, explorationId, mainForkId } = await codingSplit();
+    store.submit(explorationId, mainForkId, 'Back here');
+    const lease = runs.claim(fork.id, 'runner-test')!;
+
+    runs.workspaceCopied(fork.id, lease.leaseId, 'No space left on device');
+
+    expect(store.takeNotices(fork.id)).toContain('No space left on device');
+    expect(runs.claimable().map((candidate) => candidate.forkId)).toEqual([mainForkId]);
+  });
+});

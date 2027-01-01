@@ -152,6 +152,16 @@ export class RunnerClient {
     return this.fork(lease, 'session-unusable', { reason });
   }
 
+  // The workspace the lease asked to copy is copied, or failed to be with `error`. `pending`: the
+  // fork has something to answer, or the lease goes back.
+  workspaceCopied(lease: Lease, error: string | null) {
+    return this.fork<{ pending: boolean }>(lease, 'workspace-copied', { error });
+  }
+
+  workspaceSize(lease: Lease, bytes: number) {
+    return this.fork(lease, 'workspace-size', { bytes });
+  }
+
   usage(lease: Lease, usage: RunUsage) {
     return this.fork(lease, 'usage', usage);
   }

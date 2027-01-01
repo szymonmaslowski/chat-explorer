@@ -195,6 +195,7 @@ export async function startRunner(options: StartRunnerOptions) {
     toolsUrl: toolsUrl(options.toolsPort),
     maxParallel: options.maxParallel,
     memoryGate,
+    ...(config.coding.enabled ? { workspaceOf } : {}),
     diskGuard: diskGuard({
       limits: config.coding,
       workspacesPath: options.workspacesPath,

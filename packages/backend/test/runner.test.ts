@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RunnerClient } from '@chat-explorer/runner/client.js';
 import type {
@@ -133,6 +136,7 @@ interface SetupExtras {
   credentials?: Credential[];
   maxParallel?: number;
   exitDelayMs?: number;
+  workspaceOf?: (fork: { forkId: string; explorationId: string }) => string;
   // Changes what the daemon answers the runner, as a daemon that misbehaves would.
   answer?: (url: string, response: Response) => Promise<Response>;
 }
@@ -150,7 +154,15 @@ function memoryForOne() {
 }
 
 function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
-  const { diskGuard, memoryGate, credentials = [], maxParallel = 2, exitDelayMs, answer } = extras;
+  const {
+    diskGuard,
+    memoryGate,
+    credentials = [],
+    maxParallel = 2,
+    exitDelayMs,
+    answer,
+    workspaceOf,
+  } = extras;
   const context = createTestApp();
   const conversation = seedConversation(context.store);
   // A fork with a fresh Brief, so no reminder for one is added to the turns these tests read.
@@ -199,6 +211,7 @@ function setup(timings = {}, coding = false, extras: SetupExtras = {}) {
       },
       diskGuard,
       memoryGate,
+      workspaceOf,
       toolsUrl: 'http://host.docker.internal:4999/api/tools/mcp',
       maxParallel,
       timings: {
@@ -1029,6 +1042,69 @@ describe('the runner', () => {
     await until(() => engineRuns[0]!.stopped);
     await until(() => store.snapshot(explorationId).forkRuns[0]?.status !== 'working');
     await runner.stop();
+  });
+
+  it("reports a coding fork's workspace size after each turn", async () => {
+    const guard: DiskGuard = {
+      refusal: async () => null,
+      check: async () => ({}),
+      size: async () => 123_456,
+      copyRefusal: async () => null,
+    };
+    const { runner, engineRuns, store, explorationId, mainForkId, clock } = setup({}, true, {
+      diskGuard: guard,
+    });
+    store.setForkCoding(mainForkId, true);
+    runner.start();
+    store.submit(explorationId, mainForkId, 'Build it');
+    await until(() => engineRuns[0]?.sent.length === 1);
+
+    engineRuns[0]!.emit({
+      type: 'turn-finished',
+      answer: 'Built.',
+      failed: false,
+      contextWindow: 1e6,
+    });
+
+    await until(() => store.snapshot(explorationId).forkRuns[0]?.workspaceSize !== null);
+    expect(store.snapshot(explorationId).forkRuns[0]!.workspaceSize).toEqual({
+      bytes: 123_456,
+      measuredAt: clock.now,
+    });
+    await runner.stop();
+  });
+
+  it("copies a coding fork's workspace into the new half of its split, then lets it go", async () => {
+    const root = mkdtempSync(join(tmpdir(), 'runner-workspaces-'));
+    const workspaceOf = ({ forkId }: { forkId: string }) => join(root, forkId);
+    const { runner, runs, engineRuns, store, explorationId, mainForkId } = setup({}, true, {
+      workspaceOf,
+    });
+    mkdirSync(workspaceOf({ forkId: mainForkId }));
+    writeFileSync(join(workspaceOf({ forkId: mainForkId }), 'notes.txt'), 'From the fork.');
+    store.setForkCoding(mainForkId, true);
+    store.submit(explorationId, mainForkId, 'Second question');
+    store.deliverQueued(explorationId);
+    const moved = store.readFork(mainForkId).messages.at(-1)!;
+    store.addRunnerAnswer(mainForkId, 'Second answer');
+    const { fork } = store.splitFork(moved.id);
+
+    runner.start();
+    await until(() =>
+      store
+        .snapshot(explorationId)
+        .forkRuns.some(
+          (run) => run.forkId === fork.id && run.attempt === 1 && run.status === 'idle',
+        ),
+    );
+
+    expect(readFileSync(join(workspaceOf({ forkId: fork.id }), 'notes.txt'), 'utf8')).toBe(
+      'From the fork.',
+    );
+    expect(engineRuns).toEqual([]);
+    expect(runs.holdsLease(fork.id)).toBe(false);
+    await runner.stop();
+    rmSync(root, { recursive: true, force: true });
   });
 
   it('keeps a turn alive while its tool call sends heartbeats, past the stuck limit', async () => {

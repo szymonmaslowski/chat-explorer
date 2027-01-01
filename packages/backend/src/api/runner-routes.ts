@@ -56,6 +56,8 @@ const activityBody = leaseBody.extend({
 });
 const sessionBody = leaseBody.extend({ sessionId: z.string().min(1) });
 const sessionUnusableBody = leaseBody.extend({ reason: z.string() });
+const workspaceCopiedBody = leaseBody.extend({ error: z.string().max(10_000).nullable() });
+const workspaceSizeBody = leaseBody.extend({ bytes: z.number().int().min(0) });
 const briefWrittenBody = z.object({
   pointId: z.string(),
   text: z.string().max(100_000).nullable(),
@@ -382,6 +384,17 @@ export function registerRunnerRoutes(app: Hono, options: RunnerRoutesOptions) {
   app.post('/api/runner/forks/:forkId/session-unusable', async (context) => {
     const { leaseId, reason } = sessionUnusableBody.parse(await context.req.json());
     runs.dropSession(context.req.param('forkId'), leaseId, reason);
+    return context.json({ ok: true });
+  });
+
+  app.post('/api/runner/forks/:forkId/workspace-copied', async (context) => {
+    const { leaseId, error } = workspaceCopiedBody.parse(await context.req.json());
+    return context.json(runs.workspaceCopied(context.req.param('forkId'), leaseId, error));
+  });
+
+  app.post('/api/runner/forks/:forkId/workspace-size', async (context) => {
+    const { leaseId, bytes } = workspaceSizeBody.parse(await context.req.json());
+    runs.recordWorkspaceSize(context.req.param('forkId'), leaseId, bytes);
     return context.json({ ok: true });
   });
 

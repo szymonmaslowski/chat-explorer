@@ -24,6 +24,12 @@ export class ForkSplits {
     const done = options.forkId ? this.store.existingSplit(messageId, options.forkId) : null;
     if (done) return done;
     const forkId = this.store.splittableFork(messageId);
+    if (this.store.fork(forkId).coding && !this.runs.runnerOnline()) {
+      throw new StoreError(
+        'invalid',
+        'Start the runner to split a coding fork: it copies the workspace.',
+      );
+    }
     // The new fork takes the fork's Brief, so one that is behind is brought up to date first,
     // while that is a cheap read of a warm session.
     const { tipMessageId } = this.store.fork(forkId);

@@ -327,6 +327,8 @@ export interface ForkRun {
   // once a Brief is kept. A reply to the ask is never posted, so the page shows it from here. The
   // text is cut to `tooLongBriefShownLength`; `length` is the whole Brief's.
   tooLongBrief: { text: string; length: number } | null;
+  // A coding fork's workspace as the runner last measured it, after a turn; null before that.
+  workspaceSize: { bytes: number; measuredAt: number } | null;
   updatedAt: number;
 }
 
