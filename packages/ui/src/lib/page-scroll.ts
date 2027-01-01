@@ -1,3 +1,5 @@
+import { nextTick } from 'vue';
+
 // A fork's page scrolls only the area between its header and its reply box, so both stay put;
 // other pages scroll as a whole. Everything that scrolls "the page" goes through here, so it moves
 // whichever of the two the page shown has.
@@ -41,4 +43,22 @@ export function onPageScroll(listener: () => void) {
 export function observePageContent(observer: ResizeObserver) {
   observer.observe(document.body);
   for (const child of scrollArea()?.children ?? []) observer.observe(child);
+}
+
+// Within this of the end, the reader is at the newest and follows what comes.
+const atEndWithinPx = 48;
+const pageAtEnd = () => {
+  const scroller = pageScroller();
+  return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < atEndWithinPx;
+};
+
+export const scrollPageToEnd = () => scrollPageTo({ top: pageScroller().scrollHeight });
+
+// Keeps the reader at the newest, as a list read oldest first has it, when a change comes while
+// they are there.
+export async function followingPageEnd(change: () => void) {
+  const wasAtEnd = pageAtEnd();
+  change();
+  await nextTick();
+  if (wasAtEnd) scrollPageToEnd();
 }

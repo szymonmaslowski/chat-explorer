@@ -14,7 +14,7 @@ import {
   stopReasonText,
 } from '../lib/factory-run';
 import { notOffline, offline } from '../lib/online';
-import { pageScroller, scrollPageTo } from '../lib/page-scroll';
+import { followingPageEnd, scrollPageToEnd } from '../lib/page-scroll';
 import { onFactoryEvent } from '../stores/factory-events';
 import ConfirmButton from './ConfirmButton.vue';
 import FactoryPhaseDetails from './FactoryPhaseDetails.vue';
@@ -28,21 +28,6 @@ const emit = defineEmits<{ back: [] }>();
 
 const detail = ref<FactoryRunDetail | null>(null);
 const failedToLoad = ref(false);
-
-// Within this of the end, the reader follows what comes.
-const atEndWithinPx = 48;
-const atEnd = () => {
-  const scroller = pageScroller();
-  return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < atEndWithinPx;
-};
-const toEnd = () => scrollPageTo({ top: pageScroller().scrollHeight });
-// Keeps the reader at the newest when a change comes while they are there.
-async function following(change: () => void) {
-  const wasAtEnd = atEnd();
-  change();
-  await nextTick();
-  if (wasAtEnd) toEnd();
-}
 
 // Every phase that came live, kept so a read can't take one back: the run's update that starts a
 // read can come just before a new phase, which the read may predate.
@@ -58,13 +43,13 @@ async function load() {
     if (read < readShown) return;
     readShown = read;
     const opening = detail.value === null;
-    await following(
+    await followingPageEnd(
       () => (detail.value = { ...loaded, phases: mergePhases(loaded.phases, livePhases.values()) }),
     );
     failedToLoad.value = false;
     if (opening) {
       await nextTick();
-      toEnd();
+      scrollPageToEnd();
     }
   } catch {
     failedToLoad.value = detail.value === null;
@@ -83,7 +68,7 @@ const stopListening = onFactoryEvent((event) => {
     livePhases.set(phase.id, phase);
     const current = detail.value;
     if (current) {
-      void following(() => {
+      void followingPageEnd(() => {
         detail.value = { ...current, phases: mergePhases(current.phases, [phase]) };
       });
     }
@@ -93,7 +78,7 @@ const stopListening = onFactoryEvent((event) => {
   if (event.type === 'factory-run.updated' && event.run.id === props.runId) void load();
 });
 onBeforeUnmount(stopListening);
-const onGrew = () => void following(() => {});
+const onGrew = () => void followingPageEnd(() => {});
 
 const run = computed(() => detail.value?.run ?? null);
 const active = computed(
