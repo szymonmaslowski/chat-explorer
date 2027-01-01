@@ -65,10 +65,12 @@ const noLease = {
 } as const;
 
 // The user messages of a fork after this rowid have not been answered: after the newest one a turn
-// answered, or for a fork no runner has answered yet, after its newest answer.
+// answered, or for a fork no runner has answered yet, after its newest answer. An update answers
+// nothing.
 const unansweredAfter = `COALESCE(
   (SELECT rowid FROM messages WHERE id = fork_runs.input_cursor),
-  (SELECT max(rowid) FROM messages WHERE fork_id = forks.id AND role = 'assistant'),
+  (SELECT max(rowid) FROM messages
+    WHERE fork_id = forks.id AND role = 'assistant' AND kind = 'reply'),
   0
 )`;
 

@@ -77,7 +77,7 @@ async function connectClient() {
       value: result.isError ? null : JSON.parse(text),
     };
   };
-  return { call, openedUrls };
+  return { call, openedUrls, client };
 }
 
 const daemonRequest = (path: string, json?: object) =>
@@ -242,6 +242,52 @@ describe('MCP shim', () => {
     for (const result of refused) {
       expect(result).toMatchObject({ isError: true, text: expect.stringContaining('not found') });
     }
+  });
+
+  it('offers add_message with inReplyTo required only by a reply, in the tool schema', async () => {
+    const { client } = await connectClient();
+
+    const { tools } = await client.listTools();
+
+    expect(tools.find((tool) => tool.name === 'add_message')?.inputSchema).toMatchObject({
+      properties: { kind: { enum: ['reply', 'update'] }, inReplyTo: { type: 'string' } },
+      required: ['forkId', 'content'],
+    });
+  });
+
+  it('posts an update with add_message, without inReplyTo', async () => {
+    const { call } = await connectClient();
+    const { value: started } = await call('start_exploration', { sessionId: 'session-a' });
+
+    const posted = await call('add_message', {
+      forkId: started.mainForkId,
+      kind: 'update',
+      content: 'The timer is done.',
+    });
+
+    const { value: read } = await call('read_fork', { forkId: started.mainForkId });
+    expect(read.messages).toEqual([
+      {
+        id: posted.value.messageId,
+        forkId: started.mainForkId,
+        role: 'assistant',
+        text: 'The timer is done.',
+        kind: 'update',
+        createdAt: expect.any(Number),
+      },
+    ]);
+  });
+
+  it('refuses a reply from add_message without inReplyTo', async () => {
+    const { call } = await connectClient();
+    const { value: started } = await call('start_exploration', { sessionId: 'session-a' });
+
+    const refused = await call('add_message', { forkId: started.mainForkId, content: 'Hi.' });
+
+    expect(refused).toMatchObject({
+      isError: true,
+      text: expect.stringContaining("A reply needs inReplyTo: the fork's last user message."),
+    });
   });
 
   it('returns timeout when nothing arrives', async () => {

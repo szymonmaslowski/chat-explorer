@@ -623,6 +623,140 @@ describe('answers', () => {
   });
 });
 
+describe('terminal updates', () => {
+  // The main fork with a question from the reader it hasn't answered yet.
+  function setupWithQuestion() {
+    const context = setup();
+    context.store.submit(context.explorationId, context.mainForkId, 'Start a timer');
+    context.store.deliverQueued(context.explorationId);
+    const question = context.store.readFork(context.mainForkId).messages.at(-1)!;
+    return { ...context, question };
+  }
+  const postUpdate = (
+    store: ReturnType<typeof setup>['store'],
+    forkId: string,
+    content = 'The timer is done.',
+  ) => store.addTerminalUpdate({ shimId: 'shim-a', forkId, content });
+
+  it.each([
+    ['a user message', setupWithQuestion],
+    ['an answer', setup],
+  ])('goes after %s, marked as an update', (_tip, arrange) => {
+    const { store, mainForkId } = arrange();
+    const tipBefore = store.fork(mainForkId).tipMessageId;
+
+    const update = postUpdate(store, mainForkId);
+
+    expect(update).toMatchObject({
+      role: 'assistant',
+      kind: 'update',
+      parentId: tipBefore,
+      readAt: null,
+    });
+    expect(store.readFork(mainForkId).messages.at(-1)).toEqual({
+      id: update.id,
+      forkId: mainForkId,
+      role: 'assistant',
+      text: 'The timer is done.',
+      kind: 'update',
+      createdAt: update.createdAt,
+    });
+  });
+
+  it.each([
+    ['a Brief block', 'Timer done.\n\n<brief>\nWatches a timer.\n</brief>'],
+    ['the unchanged marker', 'Timer done.\n\n<brief-unchanged/>'],
+  ])('refuses an update that ends with %s, and keeps the Brief as it was', (_ending, content) => {
+    const { store, mainForkId } = setup();
+    store.addRunnerAnswer(mainForkId, 'More.\n\n<brief>\nThe main thread.\n</brief>');
+    const before = store.forkBrief(mainForkId);
+
+    expect(() => postUpdate(store, mainForkId, content)).toThrow(
+      expect.objectContaining({
+        code: 'invalid',
+        message: expect.stringContaining("can't carry a Brief"),
+      }),
+    );
+    expect(store.forkBrief(mainForkId)).toEqual(before);
+  });
+
+  it('refuses an update from a session that is not attached', () => {
+    const { store, mainForkId } = setup();
+
+    expect(() =>
+      store.addTerminalUpdate({ shimId: 'shim-b', forkId: mainForkId, content: 'Done.' }),
+    ).toThrow(expect.objectContaining({ code: 'detached' }));
+  });
+
+  it('leaves a fork that ends with a user message waiting for its answer', () => {
+    const { store, explorationId, mainForkId, question } = setupWithQuestion();
+
+    postUpdate(store, mainForkId);
+
+    expect(store.forkMap(explorationId)[0]!.awaitingAnswer).toBe(true);
+    expect(store.pendingForks(explorationId)).toMatchObject([
+      { forkId: mainForkId, inReplyTo: question.id, userMessages: [{ text: 'Start a timer' }] },
+    ]);
+  });
+
+  it('keeps the user messages on both sides of an update waiting for one reply', () => {
+    const { store, explorationId, mainForkId } = setupWithQuestion();
+    postUpdate(store, mainForkId);
+    store.submit(explorationId, mainForkId, 'And another one');
+    store.deliverQueued(explorationId);
+
+    const [pending] = store.pendingForks(explorationId);
+
+    expect(pending).toMatchObject({
+      userMessages: [{ text: 'Start a timer' }, { text: 'And another one' }],
+      repliesTo: { excerpt: 'Answer one with some text to quote' },
+    });
+  });
+
+  it('lets the reply answer the user message the update came after', () => {
+    const { store, explorationId, mainForkId, question } = setupWithQuestion();
+    const update = postUpdate(store, mainForkId);
+
+    const reply = store.addTerminalReply({
+      shimId: 'shim-a',
+      forkId: mainForkId,
+      inReplyTo: question.id,
+      content: 'Started it.',
+    });
+
+    expect(reply).toMatchObject({ kind: 'reply', parentId: update.id });
+    expect(store.forkMap(explorationId)[0]!.awaitingAnswer).toBe(false);
+  });
+
+  it('keeps a reply that names the update as stale', () => {
+    const { store, mainForkId, question } = setupWithQuestion();
+    const update = postUpdate(store, mainForkId);
+
+    expect(() =>
+      store.addTerminalReply({
+        shimId: 'shim-a',
+        forkId: mainForkId,
+        inReplyTo: update.id,
+        content: 'Started it.',
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: 'stale_tip',
+        message: expect.stringContaining(`ends with message ${question.id}`),
+      }),
+    );
+  });
+
+  it('asks for no Brief of its own in the next reply', () => {
+    const { store, mainForkId } = setup();
+    store.addRunnerAnswer(mainForkId, 'More.\n\n<brief>\nThe main thread.\n</brief>');
+
+    postUpdate(store, mainForkId);
+
+    expect(store.briefReminder(mainForkId)).toBeNull();
+  });
+});
+
 describe('attachment', () => {
   it('refuses a second live session unless it takes over', () => {
     const { store, explorationId } = setup();

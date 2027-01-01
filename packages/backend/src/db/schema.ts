@@ -737,4 +737,10 @@ export const migrations = [
   ALTER TABLE fork_runs ADD COLUMN session_copy_from TEXT;
   ALTER TABLE fork_runs ADD COLUMN cut_at_entry_id TEXT;
   `,
+  `
+  -- An update is an answer of the agent's that no user message asked for, such as the result of a
+  -- timer or a finished background task; every other message is a reply, as before.
+  ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'reply'
+    CHECK (kind IN ('reply', 'update'));
+  `,
 ];
