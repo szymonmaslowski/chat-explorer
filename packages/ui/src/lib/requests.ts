@@ -1,4 +1,9 @@
-import type { ActionRequest, RequestAction, RequestItem } from '@shared/requests';
+import {
+  waitingItems,
+  type ActionRequest,
+  type RequestAction,
+  type RequestItem,
+} from '@shared/requests';
 import type { MessageHead } from '@shared/types';
 
 // Where each of a fork's request cards shows: after the message Claude asked under and the
@@ -21,17 +26,24 @@ export function requestPlacement(requests: ActionRequest[], path: MessageHead[])
   return placed;
 }
 
+// A card with an item no one has decided yet, though others may be.
+const hasWaitingItems = (request: ActionRequest) => waitingItems(request).length > 0;
+
 export const waitingRequests = (requests: Iterable<ActionRequest>, forkId: string) =>
   [...requests]
-    .filter((request) => request.forkId === forkId && request.status === 'waiting')
+    .filter((request) => request.forkId === forkId && hasWaitingItems(request))
     .sort((a, b) => a.createdAt - b.createdAt);
 
 // Forks with a card waiting for the user, by id.
 export function forksWithWaitingRequests(requests: Iterable<ActionRequest>) {
   const forkIds = new Set<string>();
-  for (const request of requests) if (request.status === 'waiting') forkIds.add(request.forkId);
+  for (const request of requests) if (hasWaitingItems(request)) forkIds.add(request.forkId);
   return forkIds;
 }
+
+// The items waiting for the user on these cards.
+export const waitingItemCount = (requests: readonly ActionRequest[]) =>
+  requests.reduce((total, request) => total + waitingItems(request).length, 0);
 
 // A message as a branch point: who wrote it, when, and its first words when the page has them.
 export function branchPointLabel(message: MessageHead, bodies: Map<string, string>) {
@@ -53,6 +65,8 @@ const time = (at: number) =>
 export function decisionSummary(request: ActionRequest) {
   if (request.status === 'waiting') {
     const count = request.items.length;
+    const waiting = waitingItems(request).length;
+    if (waiting < count) return `${count - waiting} of ${count} decided · ${waiting} waiting`;
     return `${count} request${count === 1 ? '' : 's'} · waiting for you`;
   }
   const at = request.decidedAt === null ? '' : ` · ${time(request.decidedAt)}`;
@@ -86,7 +100,8 @@ export function outcomeLabel(item: RequestItem, deferred = false) {
     case 'unticked':
       return 'Not requested';
     case 'rejected':
-      return 'Rejected';
+      // Rejected along with the item that was to create what it works on, when it says so.
+      return item.detail ?? 'Rejected';
     default:
       return '';
   }
@@ -94,8 +109,7 @@ export function outcomeLabel(item: RequestItem, deferred = false) {
 
 // A card with nothing left for the user to decide, and nothing left to run: an approved card that
 // waits for the asking turn to end stays open, saying so, until it has run.
-export const isHandled = (request: ActionRequest) =>
-  request.status !== 'waiting' && !request.deferred;
+export const isHandled = (request: ActionRequest) => !hasWaitingItems(request) && !request.deferred;
 
 // The cards at one spot of the conversation, in order: each run of handled cards next to each
 // other is one group, and a card still waiting, or one kept open, stands alone between them.
