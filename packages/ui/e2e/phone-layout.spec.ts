@@ -143,9 +143,10 @@ test('keeps a fork header short, with every action in one menu', async ({
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(fork.id);
   await expect(menu.getByRole('menuitem', { name: /Copied/ })).toBeVisible();
 
-  // The bookmarks open from the badge by the name, not from the menu.
-  await header.locator('.title-group').getByRole('button', { name: 'Bookmarks (1)' }).click();
+  // The bookmarks open from the badge by the name, not from the menu, which can hang over the badge.
+  await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
+  await header.locator('.title-group').getByRole('button', { name: 'Bookmarks (1)' }).click();
   await expect(page.getByRole('list', { name: 'Bookmarks' })).toBeVisible();
 
   // Archiving still asks to confirm, then closes the menu.

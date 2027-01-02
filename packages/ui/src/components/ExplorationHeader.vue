@@ -12,13 +12,15 @@ import { shownRun } from '../lib/read-state';
 import { vTitleWhenClipped } from '../lib/title-when-clipped';
 import type { ExplorationState } from '../stores/exploration';
 import ConfirmButton from './ConfirmButton.vue';
+import LinkedText from './LinkedText.vue';
 import MediaIcon from './MediaIcon.vue';
 import OutboxFailures from './OutboxFailures.vue';
 import SessionStatusBar from './SessionStatusBar.vue';
 import ThemeSwitch from './ThemeSwitch.vue';
 import { notOffline, offline } from '../lib/online';
 
-// With a fork, the title is the fork's, under the path to it: the chat, then the forks above it.
+// With a fork, the title is the fork's. Any fork but the main one has the path to it above: the
+// chat, then the forks between the main fork and it, as chips.
 // Beside the main column, as `side`, the status and theme stay with the main column's header.
 // On a fork's page, `view` is the part shown, which the Brief toggle changes, and from the factory
 // runs, takes back to the Thread.
@@ -111,9 +113,11 @@ watch(actionsInMenu, (inMenu) => {
 });
 
 const chatTitle = computed(() => props.state.exploration?.title || 'Untitled chat');
-const forksBetween = computed(() =>
-  props.fork ? forkLineage(props.fork, props.state.forks).slice(1, -1) : [],
-);
+const pathIds = computed(() => {
+  if (!props.fork?.parentForkId) return [];
+  const forksBetween = forkLineage(props.fork, props.state.forks).slice(1, -1);
+  return [props.state.explorationId, ...forksBetween.map((ancestor) => ancestor.id)];
+});
 </script>
 
 <template>
@@ -159,24 +163,11 @@ const forksBetween = computed(() =>
     <template v-if="state.exploration">
       <div class="title-row">
         <div class="title-column">
-          <p v-if="fork" class="fork-path">
-            <RouterLink
-              v-if="fork.parentForkId"
-              :to="`/e/${state.explorationId}`"
-              :title="chatTitle"
-            >
-              {{ chatTitle }}
-            </RouterLink>
-            <span v-else :title="chatTitle">{{ chatTitle }}</span>
-            <span class="separator">/</span>
-            <template v-for="ancestor in forksBetween" :key="ancestor.id">
-              <RouterLink
-                :to="`/e/${state.explorationId}/f/${ancestor.id}`"
-                :title="forkTitle(ancestor)"
-              >
-                {{ forkTitle(ancestor) }}
-              </RouterLink>
-              <span class="separator">/</span>
+          <p v-if="pathIds.length" class="fork-path">
+            <template v-for="id in pathIds" :key="id">
+              <span class="level"
+                ><LinkedText :text="id" :exploration-id="state.explorationId" /> /</span
+              >{{ ' ' }}
             </template>
           </p>
           <div class="title-group">
@@ -357,29 +348,16 @@ const forksBetween = computed(() =>
 }
 
 .fork-path {
-  display: flex;
-  align-items: baseline;
-  gap: 0.25rem;
-  min-width: 0;
   margin: 0 0 0.1rem;
-  font-size: 0.75rem;
+  /* Room for the "/" after a chip as wide as the line. */
+  padding-right: 1.25em;
+  line-height: 1.8;
   color: var(--text-muted);
 }
 
-/* The chat and the forks above are cut short, so only the fork shown has its whole name; the
-   full name shows on hover. */
-.fork-path a,
-.fork-path span:not(.separator) {
-  min-width: 0;
-  max-width: 10rem;
-  overflow: hidden;
+/* Lines wrap between levels, never between a chip and its "/". */
+.level {
   white-space: nowrap;
-  text-overflow: ellipsis;
-  color: inherit;
-}
-
-.separator {
-  flex: none;
 }
 
 .title-actions {
