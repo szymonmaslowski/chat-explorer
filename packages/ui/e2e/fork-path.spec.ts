@@ -100,28 +100,35 @@ test.describe('on a phone', () => {
 
   const longTitle = (name: string) => `${name}: a title much too long for one line of a phone`;
 
+  async function openDeepFork(page: Page, request: APIRequestContext, width: number) {
+    await page.setViewportSize({ width, height: 780 });
+    const { explorationId, forkIds } = await nestedForks(request, longTitle('Chat'), [
+      longTitle('First'),
+      'Short',
+      longTitle('Third'),
+      longTitle('Fourth'),
+    ]);
+    await page.goto(`/e/${explorationId}/f/${forkIds[3]}`);
+    const levels = path(page).locator('.level');
+    await expect(levels).toHaveCount(4);
+    return { forkIds, levels };
+  }
+
+  const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth);
+  const pathRight = async (page: Page) => {
+    const box = (await path(page).boundingBox())!;
+    return box.x + box.width;
+  };
+
   for (const width of [360, 390]) {
-    test(`every level of a long path fits the screen and answers a touch, at ${width} px`, async ({
+    test(`every level of a long path fits the screen, at ${width} px`, async ({
       page,
       request,
     }) => {
-      await page.setViewportSize({ width, height: 780 });
-      const { explorationId, forkIds } = await nestedForks(request, longTitle('Chat'), [
-        longTitle('First'),
-        'Short',
-        longTitle('Third'),
-        longTitle('Fourth'),
-      ]);
+      const { levels } = await openDeepFork(page, request, width);
 
-      await page.goto(`/e/${explorationId}/f/${forkIds[3]}`);
-
-      const levels = path(page).locator('.level');
-      await expect(levels).toHaveCount(4);
-      const pathBox = (await path(page).boundingBox())!;
-      const pathRight = pathBox.x + pathBox.width;
-      expect(pathRight).toBeLessThanOrEqual(
-        (await page.locator('.title-actions').boundingBox())!.x,
-      );
+      const right = await pathRight(page);
+      expect(right).toBeLessThanOrEqual((await page.locator('.title-actions').boundingBox())!.x);
       for (const level of await levels.all()) {
         const chip = (await level.locator('a.ref-chip').boundingBox())!;
         const separator = await separatorBox(level);
@@ -130,10 +137,16 @@ test.describe('on a phone', () => {
         expect(separatorMiddle).toBeLessThan(chip.y + chip.height);
         expect(chip.x).toBeGreaterThanOrEqual(16);
         expect(separator.left).toBeGreaterThanOrEqual(chip.x + chip.width);
-        expect(separator.right).toBeLessThanOrEqual(pathRight);
+        expect(separator.right).toBeLessThanOrEqual(right);
       }
-      const pageWidth = () => page.evaluate(() => document.documentElement.scrollWidth);
-      expect(await pageWidth()).toBe(width);
+      expect(await pageWidth(page)).toBe(width);
+    });
+
+    test(`an armed chip in the path keeps its buttons in reach, at ${width} px`, async ({
+      page,
+      request,
+    }) => {
+      const { forkIds, levels } = await openDeepFork(page, request, width);
 
       // Each chip's buttons stand out of its line, and nothing in the header covers or cuts them.
       for (const level of await levels.all()) {
@@ -151,8 +164,8 @@ test.describe('on a phone', () => {
           });
           expect(reached).toEqual([true, true, true]);
         }
-        expect((await separatorBox(level)).right).toBeLessThanOrEqual(pathRight);
-        expect(await pageWidth()).toBe(width);
+        expect((await separatorBox(level)).right).toBeLessThanOrEqual(await pathRight(page));
+        expect(await pageWidth(page)).toBe(width);
       }
 
       await levels.nth(1).locator('.ref-id').tap();
