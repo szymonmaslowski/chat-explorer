@@ -164,7 +164,9 @@ for (const viewport of [
       await scrollPageTo(page, 'end');
       await page.locator('.reply-fork', { hasText: 'A side question' }).click();
       await expect(page.locator('.fork-title')).toHaveText('A side question');
-      expect(await box(header(page)), 'on another fork').toEqual(atStart);
+      // Only its height differs: the main fork has no path above its title, and this one has.
+      const { height: _height, ...placeAtStart } = atStart;
+      expect(await box(header(page)), 'on another fork').toMatchObject(placeAtStart);
     });
   });
 }
